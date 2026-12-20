@@ -248,7 +248,7 @@ public partial class RepairShop : Area3D
             r.Elapsed += dt;
             _currentRepair = r;
 
-            if (r.Elapsed >= RepairDuration)
+            if (r.Elapsed >= GetRepairDurationForPeer(r.PeerId))
             {
                 CompleteRepair();
             }
@@ -276,16 +276,28 @@ public partial class RepairShop : Area3D
         {
             GD.Print($"RepairShop: peer {repair.PeerId} boarded mid-repair; refunding cost.");
         }
-        else if (GameManager.Instance != null && GameManager.Instance.TryPurchaseRepair(repair.PeerId, repair.Cost))
+        else if (GameManager.Instance != null)
         {
-            kart.BroadcastFareCompletedAudio();
-            kart.TriggerSpeechBubble($"PIT STOP — ${repair.Cost}");
-            GD.Print($"RepairShop: peer {repair.PeerId} repaired for ${repair.Cost}.");
-        }
-        else
-        {
-            kart.TriggerSpeechBubble("REPAIR DENIED — INSUFFICIENT CASH");
-            GD.Print($"RepairShop: peer {repair.PeerId} could not afford ${repair.Cost}.");
+            int hp = GameManager.Instance.GetPlayerHealth(repair.PeerId);
+            bool didRepair = false;
+            bool didReload = false;
+            if (hp < 100 && GameManager.Instance.TryPurchaseRepair(repair.PeerId, repair.Cost))
+                didRepair = true;
+            var wep = GameManager.Instance.GetPlayerWeapon(repair.PeerId);
+            if (wep != null && wep.Ammo < Mathf.Max(wep.MaxAmmo, 1) && GameManager.Instance.TryPurchaseAmmo(repair.PeerId, WeaponCatalog.AmmoReloadCost))
+                didReload = true;
+
+            if (didRepair || didReload)
+            {
+                kart.BroadcastFareCompletedAudio();
+                string msg = didRepair && didReload ? "REPAIRED & RELOADED" : didReload ? $"AMMO RELOADED — ${WeaponCatalog.AmmoReloadCost}" : $"PIT STOP — ${repair.Cost}";
+                kart.TriggerSpeechBubble(msg);
+            }
+            else
+            {
+                kart.TriggerSpeechBubble("REPAIR DENIED — INSUFFICIENT CASH");
+                GD.Print($"RepairShop: peer {repair.PeerId} could not afford ${repair.Cost}.");
+            }
         }
 
         kart.SetControlsEnabled(true);
@@ -297,11 +309,14 @@ public partial class RepairShop : Area3D
         int peerId = kart.OwnerPeerId;
 
         if (kart.ActivePassenger.HasValue) return "DROP OFF PASSENGER FIRST";
-        if (GameManager.Instance.GetPlayerHealth(peerId) >= 100) return "ALREADY AT FULL HEALTH";
+        bool needsRepair = GameManager.Instance.GetPlayerHealth(peerId) < 100;
+        var wep = GameManager.Instance.GetPlayerWeapon(peerId);
+        bool needsAmmo = wep != null && wep.Ammo < Mathf.Max(wep.MaxAmmo, 1);
+        if (!needsRepair && !needsAmmo) return "ALREADY AT FULL HEALTH";
 
-        int cost = ComputeCost(peerId);
-        if (GameManager.Instance.GetPlayerMoney(peerId) < cost) return $"NEED ${cost} TO REPAIR";
-        if (kart.LinearVelocity.Length() >= StopSpeedThreshold) return "STOP TO REPAIR";
+        int cost = (needsRepair ? ComputeCost(peerId) : 0) + (needsAmmo ? WeaponCatalog.AmmoReloadCost : 0);
+        if (GameManager.Instance.GetPlayerMoney(peerId) < cost) return $"NEED ${cost} FOR PIT STOP";
+        if (kart.LinearVelocity.Length() >= StopSpeedThreshold) return needsAmmo && !needsRepair ? "STOP TO RELOAD" : "STOP TO REPAIR";
 
         return $"PIT STOP — REPAIR FOR ${cost}";
     }
@@ -336,7 +351,8 @@ public partial class RepairShop : Area3D
 
         // Bay busy — show progress.
         ActiveRepair r = _currentRepair!.Value;
-        float t = Mathf.Clamp(r.Elapsed / RepairDuration, 0.0f, 1.0f);
+        float duration = GetRepairDurationForPeer(r.PeerId);
+        float t = Mathf.Clamp(r.Elapsed / duration, 0.0f, 1.0f);
 
         _progressBarBacking.Visible = true;
         _progressBarFill.Visible = true;
@@ -347,7 +363,7 @@ public partial class RepairShop : Area3D
         float offset = -(fullWidth - currentWidth) * 0.5f;
         _progressBarFill.Position = new Vector3(offset, _progressBarBacking.Position.Y, _progressBarBacking.Position.Z + 0.01f);
 
-        float remaining = Mathf.Max(0.0f, RepairDuration - r.Elapsed);
+        float remaining = Mathf.Max(0.0f, duration - r.Elapsed);
         _statusLabel.Text = $"REPAIRING... {remaining:0.0}s";
     }
 
@@ -371,9 +387,10 @@ public partial class RepairShop : Area3D
         // Active repair for the local kart?
         if (_currentRepair.HasValue && _currentRepair.Value.PeerId == 1)
         {
+            float duration = GetRepairDurationForPeer(1);
             inProgress = true;
-            progress = Mathf.Clamp(_currentRepair.Value.Elapsed / RepairDuration, 0.0f, 1.0f);
-            text = $"REPAIRING... {Mathf.Max(0.0f, RepairDuration - _currentRepair.Value.Elapsed):0.0}s";
+            progress = Mathf.Clamp(_currentRepair.Value.Elapsed / duration, 0.0f, 1.0f);
+            text = $"REPAIRING... {Mathf.Max(0.0f, duration - _currentRepair.Value.Elapsed):0.0}s";
             return true;
         }
 
@@ -480,12 +497,18 @@ public partial class RepairShop : Area3D
         }
     }
 
+    private float GetRepairDurationForPeer(int peerId)
+    {
+        bool hasPass = GameManager.Instance?.HasSkill(peerId, "turbo_bay_pass") ?? false;
+        return hasPass ? 1.2f : RepairDuration;
+    }
+
     private int ComputeCost(int peerId)
     {
         if (GameManager.Instance == null) return 0;
         int health = GameManager.Instance.GetPlayerHealth(peerId);
-        int missing = Mathf.Max(0, 100 - health);
-        int raw = BaseServiceFee + missing * PerMissingHealthCost;
-        return Mathf.Min(raw, MaxRepairCost);
+        int vehicleIdx = GameManager.Instance.GetKart(peerId)?.VehicleOption ?? 0;
+        bool hasPass = GameManager.Instance.HasSkill(peerId, "turbo_bay_pass");
+        return CabPerkRules.ComputeRepairCost(BaseServiceFee, PerMissingHealthCost, MaxRepairCost, health, vehicleIdx, hasPass);
     }
 }

@@ -20,6 +20,7 @@ public partial class EndlessRoadMode : Node
     public static EndlessRoadMode Instance { get; private set; }
 
     public event Action<RunState, RunState> StateChanged;
+    public event Action<int> SectorChanged;
 
     [Export] public EndlessRoadSettings Settings = new();
 
@@ -44,11 +45,17 @@ public partial class EndlessRoadMode : Node
     /// above 2^24, which would make distinct eight-digit seeds collide.
     /// </summary>
     public int RunSeed { get; private set; }
+    public int TakedownCount { get; private set; }
+    public int NearMissCount { get; private set; }
+    public int CurrentSector { get; private set; }
+    public ProgressionRules.RunProgressionSummary LastProgressionSummary { get; private set; }
 
     private float _stateTimer;
     private Kart _kart;
     private float _chainTimer;
     private float _invulnerabilityTimer;
+    private float _sectorBonusScrap;
+    private int _sectorBonusXp;
 
     public override void _EnterTree()
     {
@@ -73,8 +80,14 @@ public partial class EndlessRoadMode : Node
         _kart = kart;
         RunSeed = seed;
         _stateTimer = CountdownSeconds;
+        var records = RunRecordManager.Load();
+        int masteryLv = CabPerkRules.ComputeMasteryLevel(
+            records.CabMasteryXp[Mathf.Clamp(kart.VehicleOption, 0, CabPerkRules.VehicleCount - 1)]);
+        if (CabPerkRules.GrantsStartingNitrous(masteryLv))
+            Boost = Mathf.Min(Settings.BoostMaxCharge, Boost + 0.35f);
         kart.ResetForRun(new Transform3D(Basis.Identity, new Vector3(0, Settings.StartHeight, Settings.StartZ)));
         GameManager.Instance?.SetAllKartControlsEnabled(false);
+        EndlessRoadChunk.ApplySectorPalette(0);
         SetState(RunState.Countdown);
     }
 
@@ -86,6 +99,12 @@ public partial class EndlessRoadMode : Node
         Multiplier = 1;
         Health = Settings.VehicleHealth;
         Boost = Settings.BoostMaxCharge;
+        TakedownCount = 0;
+        NearMissCount = 0;
+        CurrentSector = 0;
+        _sectorBonusScrap = 0.0f;
+        _sectorBonusXp = 0;
+        LastProgressionSummary = default;
         _chainTimer = _invulnerabilityTimer = 0;
         IsBoosting = false;
         SetState(RunState.Idle);
@@ -95,8 +114,40 @@ public partial class EndlessRoadMode : Node
     {
         if (State == next) return;
         RunState previous = State;
+        if (next == RunState.GameOver && previous != RunState.GameOver)
+        {
+            int meters = Mathf.RoundToInt(DistanceMeters);
+            int xp = ProgressionRules.ComputeEndlessRunXp(meters, TakedownCount, NearMissCount) + _sectorBonusXp;
+            int scrap = ProgressionRules.ComputeEndlessRunScrap(meters, TakedownCount) + Mathf.RoundToInt(_sectorBonusScrap);
+            int vehicleOpt = IsInstanceValid(_kart) ? _kart.VehicleOption : -1;
+            RunRecordManager.AwardProgression(xp, scrap, 0, TakedownCount, vehicleOpt, out var summary);
+            LastProgressionSummary = summary;
+        }
         State = next;
         StateChanged?.Invoke(previous, next);
+    }
+
+    public void RecordTakedown()
+    {
+        if (State != RunState.Running)
+            return;
+
+        TakedownCount++;
+        float scrapMult = DistrictRules.SectorTakedownScrapMultiplier(CurrentSector);
+        if (scrapMult > 1.0f)
+            _sectorBonusScrap += 15.0f * (scrapMult - 1.0f);
+        if (CurrentSector == 3)
+            _sectorBonusXp += 45;
+    }
+
+    public void RecordNearMiss()
+    {
+        if (State != RunState.Running)
+            return;
+
+        NearMissCount++;
+        if (CurrentSector == 3)
+            _sectorBonusXp += 8;
     }
 
     public override void _PhysicsProcess(double delta)
@@ -119,6 +170,13 @@ public partial class EndlessRoadMode : Node
         // The road runs along +Z. Count each metre once, even after a spin or a rebound.
         float z = _kart.GlobalPosition.Z;
         if (Health > 0) DistanceMeters = Mathf.Max(DistanceMeters, z - Settings.StartZ);
+        int sector = DistrictRules.SelectHighwaySector(DistanceMeters);
+        if (sector != CurrentSector)
+        {
+            CurrentSector = sector;
+            EndlessRoadChunk.ApplySectorPalette(sector);
+            SectorChanged?.Invoke(sector);
+        }
         EndlessRoadStreamer.Instance?.UpdateStream(z);
 
         if (State == RunState.ImpactRecovery)
@@ -155,6 +213,14 @@ public partial class EndlessRoadMode : Node
         if (State != RunState.Running || _invulnerabilityTimer > 0.0f)
             return;
 
+        if (IsInstanceValid(_kart))
+        {
+            if (_kart.VehicleOption == 1 && severity == Kart.ImpactSeverity.Glance)
+                return;
+            if (_kart.SlipstreamGraceTimer > 0.0f)
+                return;
+        }
+
         float damage = severity switch
         {
             Kart.ImpactSeverity.Glance => Settings.ImpactDamageGlance,
@@ -176,7 +242,8 @@ public partial class EndlessRoadMode : Node
     public void AddScore(int basePoints)
     {
         if (Health <= 0) return;
-        int awarded = basePoints * Multiplier;
+        float multScale = DistrictRules.SectorScoreMultiplier(CurrentSector);
+        int awarded = Mathf.RoundToInt(basePoints * Multiplier * multScale);
         Score += awarded;
         Multiplier = Mathf.Min(Settings.MaxMultiplier, Multiplier + 1);
         _chainTimer = Settings.ChainWindowSeconds;
@@ -187,7 +254,8 @@ public partial class EndlessRoadMode : Node
         if (amount <= 0.0f)
             return;
 
-        Boost = Mathf.Min(Settings.BoostMaxCharge, Boost + amount);
+        float sectorBoost = amount * DistrictRules.SectorDriftBoostMultiplier(CurrentSector);
+        Boost = Mathf.Min(Settings.BoostMaxCharge, Boost + sectorBoost);
     }
 
     public void ActivateBoost()

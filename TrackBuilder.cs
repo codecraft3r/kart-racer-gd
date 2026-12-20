@@ -144,6 +144,8 @@ public partial class TrackBuilder : Node3D
 
     public IReadOnlyList<Vector3> IntersectionPositions => _intersectionPositions;
     public IReadOnlyList<RepairShop> RepairShops => _repairShops;
+    public float MaxHalfX { get; private set; } = 120.0f;
+    public float MaxHalfZ { get; private set; } = 80.0f;
 
     /// <summary>
     /// Endless Road starts at the same origin as the taxi depot. Keep the depot's large neon
@@ -413,6 +415,16 @@ public partial class TrackBuilder : Node3D
                 _intersectionPositions.Add(pos);
             }
         }
+
+        float maxX = 40.0f;
+        float maxZ = 40.0f;
+        foreach (Vector3 pos in _intersectionPositions)
+        {
+            maxX = Math.Max(maxX, Math.Abs(pos.X));
+            maxZ = Math.Max(maxZ, Math.Abs(pos.Z));
+        }
+        MaxHalfX = maxX;
+        MaxHalfZ = maxZ;
     }
 
     public Transform3D GetSpawnTransform(int slot)
@@ -908,7 +920,6 @@ public partial class TrackBuilder : Node3D
     /// material and holds no gameplay state, so one draw call per group replaces several
     /// hundred nodes in the colour pass and again in the shadow pass.
     /// </summary>
-    internal Action<string, Mesh, Material, IEnumerable<Transform3D>> BatchObserver;
     private void FlushInstancedBatches()
     {
         AddInstancedBatch("RoadSurfaceBatch", _roadBatch, _roadMaterial);
@@ -938,7 +949,6 @@ public partial class TrackBuilder : Node3D
         for (int index = 0; index < transforms.Count; index++)
             multimesh.SetInstanceTransform(index, transforms[index]);
 
-        BatchObserver?.Invoke(name, multimesh.Mesh, material, transforms);
         var batchNode = new MultiMeshInstance3D
         {
             Name = name,
@@ -979,7 +989,6 @@ public partial class TrackBuilder : Node3D
             CustomAabb = ComputeMeshInstanceBounds(batch.Mesh, batch.Transforms)
         };
 
-        BatchObserver?.Invoke(name, batch.Mesh, batch.Material, batch.Transforms);
         for (int index = 0; index < batch.Transforms.Count; index++)
             multimesh.SetInstanceTransform(index, batch.Transforms[index]);
 
@@ -1095,9 +1104,17 @@ public partial class TrackBuilder : Node3D
             else
                 _lightHeadBatch.Add(headTransform);
             
+            DistrictRules.DistrictId district = DistrictRules.Classify(position.X, position.Z, MaxHalfX, MaxHalfZ);
+            Color lampColor = district switch
+            {
+                DistrictRules.DistrictId.Harbor => i % 3 == 0 ? new Color(0.22f, 0.98f, 0.84f) : new Color(0.0f, 0.94f, 1.0f),
+                DistrictRules.DistrictId.Docks => i % 3 == 0 ? new Color(1.0f, 0.27f, 0.0f) : new Color(1.0f, 0.54f, 0.12f),
+                DistrictRules.DistrictId.Ringway => i % 3 == 0 ? new Color(0.66f, 0.33f, 0.97f) : new Color(1.0f, 0.12f, 0.34f),
+                _ => i % 3 == 0 ? new Color(0.96f, 0.77f, 0.32f) : new Color(1.0f, 0.18f, 0.48f),
+            };
             var light = new OmniLight3D
             {
-                LightColor = i % 3 == 0 ? new Color(0.08f, 0.76f, 1.0f) : new Color(1.0f, 0.5f, 0.16f),
+                LightColor = lampColor,
                 LightEnergy = TrackLightEnergy * (i % 3 == 0 ? 0.82f : 1.0f),
                 OmniRange = TrackLightRange,
                 ShadowEnabled = false,

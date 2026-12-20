@@ -175,6 +175,19 @@ public partial class Kart : RigidBody3D
     public GameManager.FarePayoutBreakdown LastFarePayout { get; private set; }
     public ulong LastFarePayoutMs { get; private set; }
     public float BoardingProgress { get; private set; } = 0.0f;
+    public int LastAttackerPeerId { get; private set; }
+    public ulong LastAttackAtMs { get; private set; }
+    public int PendingBrawlEvents { get; private set; }
+    public float StunTimer { get; private set; }
+    public bool HasMeterHustleActive { get; private set; }
+    public float SlipstreamTimer { get; private set; }
+    public float SlipstreamGraceTimer { get; private set; }
+    public RivalArchetypeRules.RivalArchetype RivalArchetype { get; set; } = RivalArchetypeRules.RivalArchetype.Hustler;
+    public float ArchetypeSpeedScale { get; set; } = 1.0f;
+    public float ArchetypeRamDamageMultiplier { get; set; } = 1.0f;
+    public float EmpSlowTimer { get; private set; }
+    private float _driftCapacitorSeconds = 0.0f;
+    private float _cityNearMissCooldown = 0.0f;
     private float _airtimeAccumulator = 0.0f;
     private int _lastBoardingAudioStep = -1;
     private ulong _lastCollisionAudioMs;
@@ -336,6 +349,35 @@ public partial class Kart : RigidBody3D
         }
 
         float dt = (float)delta;
+        if (StunTimer > 0.0f)
+        {
+            StunTimer = Mathf.Max(0.0f, StunTimer - dt);
+            if (IsAI)
+                _forwardInput = 0.0f;
+        }
+        SlipstreamTimer = Mathf.Max(0.0f, SlipstreamTimer - dt);
+        SlipstreamGraceTimer = Mathf.Max(0.0f, SlipstreamGraceTimer - dt);
+        EmpSlowTimer = Mathf.Max(0.0f, EmpSlowTimer - dt);
+        _cityNearMissCooldown = Mathf.Max(0.0f, _cityNearMissCooldown - dt);
+        if (VehicleOption == 3 && !IsAI && ControlsEnabled
+            && EndlessRoadMode.Instance?.State != EndlessRoadMode.RunState.Running
+            && _cityNearMissCooldown <= 0.0f && LinearVelocity.Length() >= 14.0f
+            && GameManager.Instance != null)
+        {
+            foreach (int peerId in GameManager.Instance.GetRegisteredPlayerIds())
+            {
+                if (peerId == OwnerPeerId) continue;
+                Kart other = GameManager.Instance.GetKart(peerId);
+                if (other == null || !GodotObject.IsInstanceValid(other)) continue;
+                float dist = GlobalPosition.DistanceTo(other.GlobalPosition);
+                if (dist >= 1.6f && dist <= 2.4f)
+                {
+                    _cityNearMissCooldown = 1.0f;
+                    TriggerSlipstreamPhase();
+                    break;
+                }
+            }
+        }
         UpdateGroundContact(dt);
 
         if (Multiplayer.IsServer() || IsOffline())
@@ -392,14 +434,26 @@ public partial class Kart : RigidBody3D
 
             if (IsAI)
             {
-                speedLimit *= AISpeedScale;
-                driveAcceleration *= AISpeedScale;
+                speedLimit *= AISpeedScale * ArchetypeSpeedScale;
+                driveAcceleration *= AISpeedScale * ArchetypeSpeedScale;
             }
-
-            else if (_forwardInput > 0 && EndlessRoadMode.Instance is { IsBoosting: true } road)
+            else if (EndlessRoadMode.Instance is { IsBoosting: true } road && _forwardInput > 0)
             {
                 speedLimit *= road.Settings.BoostSpeedFactor;
                 driveAcceleration *= road.Settings.BoostAccelerationFactor;
+            }
+            if (!IsAI && _forwardInput > 0 && SlipstreamTimer > 0.0f)
+                speedLimit *= 1.18f;
+            if (EmpSlowTimer > 0.0f)
+            {
+                speedLimit *= 0.65f;
+                driveAcceleration *= 0.70f;
+            }
+            if (!IsAI && CurrentDriftPhase != DriftPhase.None && TaxiMode.Instance != null
+                && TaxiMode.Instance.CurrentPlayerDistrict == (int)DistrictRules.DistrictId.Harbor
+                && TaxiMode.Instance.HasLocalPermitForDistrict((int)DistrictRules.DistrictId.Harbor))
+            {
+                speedLimit *= 1.15f;
             }
 
             float thrust = DriveForces.Longitudinal(forwardSpeed, _forwardInput, speedLimit, driveAcceleration, SpeedLimitApproachRange, braking);
@@ -549,7 +603,20 @@ public partial class Kart : RigidBody3D
             float chargeRate = GetCurrentArchetype().DriftChargeMultiplier;
             DriftCharge = Mathf.Min(DriftMaxChargeTime, DriftCharge + dt * chargeRate);
             if (DriftCharge >= 0.4f)
+            {
                 CurrentDriftPhase = DriftPhase.Holding;
+                if (!IsAI && EndlessRoadMode.Instance?.State != EndlessRoadMode.RunState.Running
+                    && (GameManager.Instance?.HasSkill(OwnerPeerId, "drift_capacitor") ?? false))
+                {
+                    _driftCapacitorSeconds += dt;
+                    if (_driftCapacitorSeconds >= 4.0f)
+                    {
+                        _driftCapacitorSeconds -= 4.0f;
+                        if (GameManager.Instance.TryGrantNitrous(OwnerPeerId, 1, 3))
+                            TriggerSpeechBubble("CAPACITOR +1 NOS!");
+                    }
+                }
+            }
             _driftTimer = DriftDuration;
         }
         else if (_driftWasHeld && CurrentDriftPhase != DriftPhase.None)
@@ -558,7 +625,8 @@ public partial class Kart : RigidBody3D
             {
                 int earnedTip = Mathf.RoundToInt(Mathf.Clamp((DriftCharge - 0.4f) / (DriftMaxChargeTime - 0.4f), 0.0f, 1.0f) * 45.0f);
                 PendingStyleTip += earnedTip;
-                ApplyCentralImpulse(forwardDirection * (DriftExitAcceleration * Mass));
+                float exitScale = VehicleOption == 2 ? 1.20f : 1.0f;
+                ApplyCentralImpulse(forwardDirection * (DriftExitAcceleration * exitScale * Mass));
                 DriftReleased?.Invoke();
                 TriggerSpeechBubble(earnedTip > 0 ? $"SMOOTH! +${earnedTip}" : "NICE TURN!");
             }
@@ -575,6 +643,7 @@ public partial class Kart : RigidBody3D
         DriftCharge = 0.0f;
         PendingStyleTip = 0;
         _driftTimer = 0.0f;
+        _driftCapacitorSeconds = 0.0f;
         _driftWasHeld = false;
     }
 
@@ -583,6 +652,53 @@ public partial class Kart : RigidBody3D
         int tip = PendingStyleTip;
         PendingStyleTip = 0;
         return tip;
+    }
+
+    public void RecordAttacker(int attackerPeerId)
+    {
+        if (attackerPeerId <= 0 || attackerPeerId == OwnerPeerId)
+            return;
+        LastAttackerPeerId = attackerPeerId;
+        LastAttackAtMs = Time.GetTicksMsec();
+    }
+
+    public bool TryGetRecentAttacker(out int attackerPeerId, ulong windowMs = 5000)
+    {
+        attackerPeerId = LastAttackerPeerId;
+        if (LastAttackerPeerId <= 0)
+            return false;
+        return Time.GetTicksMsec() - LastAttackAtMs <= windowMs;
+    }
+
+    public void ApplyStun(float seconds)
+    {
+        StunTimer = Mathf.Max(StunTimer, seconds);
+    }
+
+    public void TriggerSlipstreamPhase()
+    {
+        SlipstreamTimer = Mathf.Max(SlipstreamTimer, 2.0f);
+        SlipstreamGraceTimer = Mathf.Max(SlipstreamGraceTimer, 0.75f);
+        TriggerSpeechBubble("SLIPSTREAM +18%!");
+    }
+
+    public void ApplyEmpSlow(float duration)
+    {
+        EmpSlowTimer = Mathf.Max(EmpSlowTimer, duration);
+        TriggerSpeechBubble("EMP SLOWED!");
+    }
+
+    public void RecordBrawlEvent()
+    {
+        if (ActivePassenger.HasValue && ActivePassenger.Value.Archetype == GameManager.CustomerArchetype.ThrillSeeker)
+            PendingBrawlEvents = Mathf.Min(ProgressionRules.ThrillBrawlMaxEvents, PendingBrawlEvents + 1);
+    }
+
+    public int ConsumeBrawlEvents()
+    {
+        int count = PendingBrawlEvents;
+        PendingBrawlEvents = 0;
+        return count;
     }
 
     public void SetLastFarePayout(GameManager.FarePayoutBreakdown breakdown)
@@ -654,6 +770,16 @@ public partial class Kart : RigidBody3D
         BoardingProgress = 0.0f;
         ActivePassenger = null;
         PanicMeter = 0.0f;
+        PendingBrawlEvents = 0;
+        StunTimer = 0.0f;
+        EmpSlowTimer = 0.0f;
+        HasMeterHustleActive = false;
+        SlipstreamTimer = 0.0f;
+        SlipstreamGraceTimer = 0.0f;
+        _driftCapacitorSeconds = 0.0f;
+        _cityNearMissCooldown = 0.0f;
+        LastAttackerPeerId = 0;
+        LastAttackAtMs = 0;
         _airtimeAccumulator = 0.0f;
         _groundGraceTimer = 0.0f;
         _driftTimer = 0.0f;
@@ -1031,6 +1157,9 @@ public partial class Kart : RigidBody3D
                 return;
             _collisionCooldowns[key] = now;
             ImpactSeverity severity = impactSpeed >= 13.0f ? ImpactSeverity.Crash : impactSpeed >= 6.0f ? ImpactSeverity.Bump : ImpactSeverity.Glance;
+            if ((VehicleOption == 1 && severity == ImpactSeverity.Glance) || SlipstreamGraceTimer > 0.0f)
+                return;
+
             ApplyCrownImpact(impact.Point, impactSpeed);
             if (now - _lastCollisionAudioMs >= 140)
             {
@@ -1047,9 +1176,11 @@ public partial class Kart : RigidBody3D
                     bool isVip = ActivePassenger.Value.Archetype == GameManager.CustomerArchetype.VIP;
                     bool isThrill = ActivePassenger.Value.Archetype == GameManager.CustomerArchetype.ThrillSeeker;
                     bool hasArmor = GameManager.Instance != null && GameManager.Instance.HasArmorPlating(OwnerPeerId);
+                    bool hasVelvet = GameManager.Instance != null && GameManager.Instance.HasSkill(OwnerPeerId, "velvet_suspension");
 
                     float panicScale = isVip ? 2.0f : isThrill ? 0.5f : 1.0f;
                     if (hasArmor) panicScale *= 0.75f;
+                    if (hasVelvet && severity != ImpactSeverity.Crash) panicScale *= 0.5f;
 
                     float panicIncrease = (severity == ImpactSeverity.Crash ? impactSpeed * 2.0f : impactSpeed * 0.65f) * panicScale;
                     SetPanic(PanicMeter + panicIncrease);
@@ -1060,7 +1191,40 @@ public partial class Kart : RigidBody3D
 
             if (GameManager.Instance != null && severity != ImpactSeverity.Glance)
             {
-                GameManager.Instance.ApplyVehicleDamage(OwnerPeerId, Mathf.RoundToInt(impactSpeed * (severity == ImpactSeverity.Crash ? 1.1f : 0.25f)));
+                int attackerId = body is Kart otherKart && impactSpeed >= 8.0f ? otherKart.OwnerPeerId : 0;
+                int damage = Mathf.RoundToInt(impactSpeed * (severity == ImpactSeverity.Crash ? 1.1f : 0.25f));
+                if (IsAI && body is Kart rammer && !rammer.IsAI && impactSpeed >= 8.0f)
+                {
+                    damage = Mathf.Max(damage, Mathf.RoundToInt(impactSpeed * 1.6f));
+                    attackerId = rammer.OwnerPeerId;
+
+                    if (rammer.VehicleOption == 1)
+                    {
+                        damage += 10;
+                        Vector3 pushDir = GlobalPosition - rammer.GlobalPosition;
+                        pushDir.Y = 0.0f;
+                        pushDir = pushDir.LengthSquared() > 0.001f ? pushDir.Normalized() : -GetForwardDirection(Vector3.Up);
+                        ApplyCentralImpulse((pushDir + Vector3.Up * 0.15f).Normalized() * (14.0f * Mass));
+                    }
+
+                    if (GameManager.Instance.HasSkill(rammer.OwnerPeerId, "ramming_plow") && impactSpeed >= 12.0f)
+                    {
+                        damage = Mathf.Max(damage, 35);
+                        ApplyStun(1.4f);
+                    }
+                }
+                else if (!IsAI && body is Kart rivalKart && rivalKart.IsAI && impactSpeed >= 8.0f)
+                {
+                    rivalKart.RecordAttacker(OwnerPeerId);
+                    damage = Mathf.Max(1, Mathf.RoundToInt(damage * rivalKart.ArchetypeRamDamageMultiplier));
+                    if (GameManager.Instance.HasSkill(OwnerPeerId, "ramming_plow") && impactSpeed >= 12.0f)
+                        damage = Mathf.Max(1, damage / 2);
+                }
+
+                if (!IsAI && severity == ImpactSeverity.Crash)
+                    TaxiMode.Instance?.AddCityHeat(DistrictRules.HeatCrashGain);
+
+                GameManager.Instance.ApplyVehicleDamageFrom(OwnerPeerId, damage, attackerId);
             }
         }
     }
@@ -1070,8 +1234,12 @@ public partial class Kart : RigidBody3D
         BroadcastAudioCue(AudioManager.Cue.PassengerBoard, -2.0f, (float)GD.RandRange(0.97, 1.03));
         ActivePassenger = data;
         PanicMeter = 0.0f;
+        PendingBrawlEvents = 0;
+        HasMeterHustleActive = GameManager.Instance?.ConsumeMeterHustleBonus(OwnerPeerId) ?? false;
         CancelDriftReward();
         CreateCabinPassenger(data);
+        if (HasMeterHustleActive)
+            TriggerSpeechBubble("METER HUSTLE +15%!");
         if (Multiplayer.IsServer())
         {
             Rpc(nameof(SyncPassengerStateRpc), true, (int)data.Distance, (int)data.Wealth, (int)data.Archetype, data.MaxAcceptableDamage, data.GroupSize, data.LoadTime, 0.0f);
@@ -1242,6 +1410,8 @@ public partial class Kart : RigidBody3D
         bool hadPassenger = ActivePassenger.HasValue;
         ActivePassenger = null;
         PanicMeter = 0.0f;
+        PendingBrawlEvents = 0;
+        HasMeterHustleActive = false;
         if (hadPassenger)
             ReleaseCabinPassenger();
         if (Multiplayer.IsServer())
@@ -1290,7 +1460,14 @@ public partial class Kart : RigidBody3D
             float delta = (panic - PanicMeter) * GetCurrentArchetype().PanicDampener;
             panic = PanicMeter + delta;
         }
-        PanicMeter = Mathf.Clamp(panic, 0.0f, 100.0f);
+        float maxPanic = 100.0f;
+        if (VehicleOption == 4 && ActivePassenger.HasValue && ActivePassenger.Value.Archetype == GameManager.CustomerArchetype.VIP)
+        {
+            int hp = GameManager.Instance?.GetPlayerHealth(OwnerPeerId) ?? 100;
+            if (hp >= 40)
+                maxPanic = 90.0f;
+        }
+        PanicMeter = Mathf.Clamp(panic, 0.0f, maxPanic);
         if (Multiplayer.IsServer())
         {
             Rpc(nameof(SyncPassengerPanicRpc), PanicMeter);
@@ -1535,6 +1712,12 @@ public partial class Kart : RigidBody3D
         ExecuteShot();
     }
 
+    public void TriggerGunnerShot()
+    {
+        if (ControlsEnabled)
+            ExecuteShot();
+    }
+
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     private void RequestFireWeaponRpc(int sequence)
     {
@@ -1566,7 +1749,10 @@ public partial class Kart : RigidBody3D
 
         // One rate limit for both input and replay-style request spam.
         ulong now = Time.GetTicksMsec();
-        if (now - _lastShotMs < FireIntervalMs)
+        ulong fireInterval = (GameManager.Instance?.HasSkill(OwnerPeerId, "overclocked_ordnance") ?? false)
+            ? 78UL
+            : FireIntervalMs;
+        if (now - _lastShotMs < fireInterval)
             return;
 
         _lastShotMs = now;
@@ -1599,6 +1785,21 @@ public partial class Kart : RigidBody3D
             BroadcastAudioCue(AudioManager.Cue.AssaultFire, 0.0f, (float)GD.RandRange(0.95, 1.08));
             FireAssaultShot();
         }
+        else if (weapon.Class == GameManager.WeaponClass.Special && weapon.WeaponId == "emp_shunt")
+        {
+            weapon.Ammo--;
+            BroadcastAudioCue(AudioManager.Cue.Explosion, -4.0f, 1.45f);
+            FireEmpShunt();
+            TriggerSpeechBubble("EMP SHUNT!");
+        }
+        else if (weapon.Class == GameManager.WeaponClass.Special)
+        {
+            weapon.Ammo--;
+            FireCraftedSpecial(weapon);
+        }
+
+        if (!IsAI)
+            TaxiMode.Instance?.AddCityHeat(DistrictRules.HeatWeaponGain);
 
         if (weapon.IsDepleted)
         {
@@ -1609,6 +1810,202 @@ public partial class Kart : RigidBody3D
         {
             GameManager.Instance?.SyncWeaponState(OwnerPeerId);
         }
+    }
+
+    private void FireCraftedSpecial(GameManager.Weapon weapon)
+    {
+        bool mk2 = weapon.Tier >= 2;
+        int dmg = WeaponCatalog.GetDamage(weapon.WeaponId, weapon.Tier);
+        switch (weapon.WeaponId)
+        {
+            case "oil_slick":
+            {
+                var hazard = new OilSlickHazard
+                {
+                    OwnerPeerId = OwnerPeerId,
+                    Damage = dmg,
+                    Radius = mk2 ? 4.4f : 3.2f,
+                    StunSeconds = 2.2f
+                };
+                Vector3 pos = GlobalPosition - GlobalTransform.Basis.Z * 2.8f;
+                pos.Y = 0.05f;
+                GetTree()?.CurrentScene?.AddChild(hazard);
+                hazard.GlobalPosition = pos;
+                TriggerSpeechBubble("OIL SLICK!");
+                break;
+            }
+            case "emp_horn":
+            {
+                float radius = mk2 ? 14.0f : 11.0f;
+                BroadcastAudioCue(AudioManager.Cue.Warning, -2.0f, 1.25f);
+                int hits = 0;
+                if (GameManager.Instance != null)
+                {
+                    foreach (int id in GameManager.Instance.GetRegisteredPlayerIds())
+                    {
+                        if (id == OwnerPeerId) continue;
+                        Kart target = GameManager.Instance.GetKart(id);
+                        if (target == null || !GodotObject.IsInstanceValid(target)) continue;
+                        if (target.GlobalPosition.DistanceTo(GlobalPosition) > radius) continue;
+                        hits++;
+                        target.ApplyStun(2.5f);
+                        GameManager.Instance.ApplyVehicleDamageFrom(id, dmg, OwnerPeerId);
+                        if (mk2) GameManager.Instance.TryGrantNitrous(OwnerPeerId, 1, 3);
+                    }
+                }
+                TriggerSpeechBubble(hits > 0 ? $"EMP HORN ({hits})!" : "EMP HORN!");
+                break;
+            }
+            case "side_flak":
+            {
+                BroadcastAudioCue(AudioManager.Cue.AssaultFire, -1.0f, 0.85f);
+                Vector3 right = GlobalTransform.Basis.X.Normalized();
+                float sideSign = -1.0f; // default driver-side left
+                float bestDist = 24.0f;
+                if (GameManager.Instance != null)
+                {
+                    foreach (int id in GameManager.Instance.GetRegisteredPlayerIds())
+                    {
+                        if (id == OwnerPeerId) continue;
+                        Kart target = GameManager.Instance.GetKart(id);
+                        if (target == null || !GodotObject.IsInstanceValid(target)) continue;
+                        float d = target.GlobalPosition.DistanceTo(GlobalPosition);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            sideSign = (target.GlobalPosition - GlobalPosition).Dot(right) >= 0.0f ? 1.0f : -1.0f;
+                        }
+                    }
+                    Vector3 coneDir = right * sideSign;
+                    float cosHalf = Mathf.Cos(Mathf.DegToRad(22.5f));
+                    foreach (int id in GameManager.Instance.GetRegisteredPlayerIds())
+                    {
+                        if (id == OwnerPeerId) continue;
+                        Kart target = GameManager.Instance.GetKart(id);
+                        if (target == null || !GodotObject.IsInstanceValid(target)) continue;
+                        Vector3 diff = target.GlobalPosition - GlobalPosition;
+                        if (diff.Length() > 24.0f || diff.LengthSquared() < 0.01f) continue;
+                        if (diff.Normalized().Dot(coneDir) >= cosHalf)
+                        {
+                            target.ApplyCentralImpulse(coneDir * 22.0f * target.Mass);
+                            GameManager.Instance.ApplyVehicleDamageFrom(id, dmg, OwnerPeerId);
+                        }
+                    }
+                }
+                TriggerSpeechBubble("SIDE FLAK!");
+                break;
+            }
+            case "magnet_harpoon":
+            {
+                Vector3 fwd = GlobalTransform.Basis.Z.Normalized();
+                float cosHalf = Mathf.Cos(Mathf.DegToRad(14.0f));
+                Kart best = null;
+                float bestDist = 32.0f;
+                if (GameManager.Instance != null)
+                {
+                    foreach (int id in GameManager.Instance.GetRegisteredPlayerIds())
+                    {
+                        if (id == OwnerPeerId) continue;
+                        Kart target = GameManager.Instance.GetKart(id);
+                        if (target == null || !GodotObject.IsInstanceValid(target)) continue;
+                        Vector3 diff = target.GlobalPosition - GlobalPosition;
+                        float d = diff.Length();
+                        if (d <= bestDist && d > 0.01f && diff.Normalized().Dot(fwd) >= cosHalf)
+                        {
+                            bestDist = d;
+                            best = target;
+                        }
+                    }
+                    if (best != null)
+                    {
+                        best.ApplyEmpSlow(2.0f);
+                        GameManager.Instance.ApplyVehicleDamageFrom(best.OwnerPeerId, dmg, OwnerPeerId);
+                        int bounty = mk2 ? WeaponCatalog.HarpoonCashBountyMk2 : WeaponCatalog.HarpoonCashBountyMk1;
+                        GameManager.Instance.AwardPayout(OwnerPeerId, bounty);
+                        TaxiMode.Instance?.AddCashScore(OwnerPeerId, bounty);
+                        RunRecordManager.AwardResources(WeaponCatalog.HarpoonScrapBounty, 0, 0);
+                        TriggerSpeechBubble($"HARPOON +${bounty}!");
+                    }
+                    else
+                    {
+                        TriggerSpeechBubble("HARPOON MISSED");
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    private void FireEmpShunt()
+    {
+        if (GameManager.Instance != null)
+        {
+            foreach (int id in GameManager.Instance.GetRegisteredPlayerIds())
+            {
+                if (id == OwnerPeerId)
+                    continue;
+                Kart target = GameManager.Instance.GetKart(id);
+                if (target == null || !GodotObject.IsInstanceValid(target))
+                    continue;
+
+                Vector3 delta = target.GlobalPosition - GlobalPosition;
+                if (delta.Length() > ProgressionRules.EmpShuntRadius)
+                    continue;
+
+                Vector3 dir = new(delta.X, 0.0f, delta.Z);
+                if (dir.LengthSquared() < 0.001f)
+                    dir = GlobalTransform.Basis.X;
+                else
+                    dir = dir.Normalized();
+
+                target.ApplyCentralImpulse((dir + Vector3.Up * 0.2f).Normalized() * (ProgressionRules.EmpShuntImpulse * target.Mass));
+                target.ApplyStun(ProgressionRules.EmpShuntStunSeconds);
+                target.SetBoardingProgress(0.0f);
+                RecordBrawlEvent();
+                GameManager.Instance.ApplyVehicleDamageFrom(target.OwnerPeerId, ProgressionRules.EmpShuntDamage, OwnerPeerId);
+            }
+        }
+
+        if (Multiplayer.HasMultiplayerPeer())
+            Rpc(nameof(SpawnEmpShuntVfxRpc), GlobalPosition);
+        else
+            SpawnEmpShuntVfx(GlobalPosition);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void SpawnEmpShuntVfxRpc(Vector3 origin) => SpawnEmpShuntVfx(origin);
+
+    private void SpawnEmpShuntVfx(Vector3 origin)
+    {
+        Node vfxParent = TaxiMode.Instance != null ? (Node)TaxiMode.Instance : GetParent();
+        if (vfxParent == null)
+            return;
+
+        var ringRoot = new Node3D { Name = "EmpShuntWave", Position = origin + Vector3.Up * 0.35f };
+        vfxParent.AddChild(ringRoot);
+
+        Color cyan = new(0.10f, 0.92f, 1.0f, 0.85f);
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = cyan,
+            EmissionEnabled = true,
+            Emission = cyan * 1.4f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        };
+        var ring = new MeshInstance3D
+        {
+            Mesh = new TorusMesh { InnerRadius = 0.8f, OuterRadius = 1.15f, Rings = 6, RingSegments = 24 },
+            MaterialOverride = mat
+        };
+        ringRoot.AddChild(ring);
+
+        Tween tween = ringRoot.CreateTween();
+        tween.SetParallel(true);
+        tween.TweenProperty(ringRoot, "scale", Vector3.One * (ProgressionRules.EmpShuntRadius * 0.95f), 0.35f)
+            .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(mat, "albedo_color:a", 0.0f, 0.35f);
+        tween.Chain().TweenCallback(Callable.From(ringRoot.QueueFree));
     }
 
     private void FireAssaultShot()
@@ -1627,7 +2024,8 @@ public partial class Kart : RigidBody3D
         {
             if (targetKart.OwnerPeerId != OwnerPeerId)
             {
-                GameManager.Instance?.ApplyVehicleDamage(targetKart.OwnerPeerId, 10);
+                RecordBrawlEvent();
+                GameManager.Instance?.ApplyVehicleDamageFrom(targetKart.OwnerPeerId, 10, OwnerPeerId);
                 targetKart.ApplyCentralImpulse(forward * 8.0f * targetKart.Mass);
                 if (targetKart.ActivePassenger.HasValue)
                     targetKart.SetPanic(targetKart.PanicMeter + 15.0f);

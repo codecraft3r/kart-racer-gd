@@ -10,6 +10,9 @@ public partial class PickupZone : Area3D
     [Export] public int MaxAcceptableDamage = 30;
     [Export] public int GroupSize = 1;
     [Export] public float LoadTime = 5.0f;
+    [Export] public bool IsRescuedFare = false;
+    [Export] public int DistrictIndex = 0;
+    [Export] public bool RequiresPermitBadge = false;
 
     private readonly List<Kart> _overlappingKarts = new();
     private readonly Dictionary<int, float> _boardingTimers = new();
@@ -114,23 +117,28 @@ public partial class PickupZone : Area3D
             GameManager.CustomerDistance.Moderate => "MID",
             _ => "NEAR"
         };
-        string archetypeBadge = Archetype switch
-        {
-            GameManager.CustomerArchetype.VIP => "★ VIP",
-            GameManager.CustomerArchetype.ThrillSeeker => "⚡ THRILL",
-            GameManager.CustomerArchetype.Commuter => $"👥 GROUP ({GroupSize})",
-            _ => "FARE"
-        };
+        string archetypeBadge = IsRescuedFare
+            ? "★ RESCUED FARE"
+            : Archetype switch
+            {
+                GameManager.CustomerArchetype.VIP => "★ VIP",
+                GameManager.CustomerArchetype.ThrillSeeker => "⚡ THRILL",
+                GameManager.CustomerArchetype.Commuter => $"👥 GROUP ({GroupSize})",
+                _ => "FARE"
+            };
+        string subBadge = IsRescuedFare ? $"{wealthSymbols} • 1.25x" : $"{wealthSymbols} • {distanceBadge}";
+        if (RequiresPermitBadge && DistrictIndex > 0)
+            subBadge = $"{subBadge}\nPERMIT REQ ({DistrictRules.GetDistrictName(DistrictIndex)})";
 
         var hologramLabel = new Label3D
         {
             Name = "FareHologramLabel",
-            Text = $"{archetypeBadge}\n{wealthSymbols} • {distanceBadge}",
+            Text = $"{archetypeBadge}\n{subBadge}",
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             NoDepthTest = true,
             FontSize = 32,
             PixelSize = 0.020f,
-            Modulate = _markerColor,
+            Modulate = RequiresPermitBadge ? new Color(0.75f, 0.72f, 0.65f) : _markerColor,
             OutlineModulate = Colors.Black,
             OutlineSize = 8,
             Position = new Vector3(0.0f, 5.2f, 0.0f)
@@ -189,7 +197,11 @@ public partial class PickupZone : Area3D
         int selectedHealth = int.MinValue;
         foreach (Kart kart in _overlappingKarts)
         {
-            if (!IsInstanceValid(kart) || kart.LinearVelocity.Length() >= 0.8f || kart.ActivePassenger.HasValue)
+            if (!IsInstanceValid(kart) || kart.LinearVelocity.Length() >= 0.8f || kart.StunTimer > 0.0f)
+                continue;
+
+            bool canQueueSecond = kart.ActivePassenger.HasValue && (GameManager.Instance?.CanQueueTrunkFare(kart.OwnerPeerId) ?? false);
+            if (kart.ActivePassenger.HasValue && !canQueueSecond)
                 continue;
 
             int health = GameManager.Instance.GetPlayerHealth(kart.OwnerPeerId);
@@ -257,7 +269,10 @@ public partial class PickupZone : Area3D
             return;
 
         Kart localKart = GameManager.Instance?.GetKart(GetLocalPeerId());
-        if (localKart == null || !GodotObject.IsInstanceValid(localKart) || localKart.ActivePassenger.HasValue)
+        bool canQueueSecond = localKart != null && GodotObject.IsInstanceValid(localKart)
+            && localKart.ActivePassenger.HasValue
+            && (GameManager.Instance?.CanQueueTrunkFare(localKart.OwnerPeerId) ?? false);
+        if (localKart == null || !GodotObject.IsInstanceValid(localKart) || (localKart.ActivePassenger.HasValue && !canQueueSecond))
         {
             _visual.Visible = false;
             return;
@@ -307,11 +322,22 @@ public partial class PickupZone : Area3D
             Archetype = Archetype,
             MaxAcceptableDamage = MaxAcceptableDamage,
             GroupSize = GroupSize,
-            LoadTime = LoadTime
+            LoadTime = LoadTime,
+            RescuedMultiplier = IsRescuedFare ? ProgressionRules.RescuedFareMultiplier : 1.0f,
+            DistrictIndex = DistrictIndex
         };
 
-        kart.BoardPassenger(data);
-        TaxiMode.Instance.OnPassengerBoarded(kart.OwnerPeerId, data);
+        if (kart.ActivePassenger.HasValue && (GameManager.Instance?.TryQueueTrunkFare(kart.OwnerPeerId, data) ?? false))
+        {
+            kart.PlayPickupEnterAudio();
+            kart.TriggerSpeechBubble("TRUNK FARE QUEUED!");
+            TaxiMode.Instance?.RefillPickupZones();
+        }
+        else
+        {
+            kart.BoardPassenger(data);
+            TaxiMode.Instance.OnPassengerBoarded(kart.OwnerPeerId, data);
+        }
 
         // Reset progress on all karts
         foreach (var k in _overlappingKarts)
