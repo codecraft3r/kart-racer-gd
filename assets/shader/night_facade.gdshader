@@ -53,14 +53,39 @@ vec3 harbor(vec2 p, vec3 view_dir) {
 	// reflections with short world-space ripples and fade subpixel detail.
 	float across = view_dir.z / max(abs(view_dir.x), 0.18);
 	float fade = 1.0 - smoothstep(0.8, 3.4, fwidth(p.x));
-	float wave = fract(floor(p.x * 0.78) * 0.618 + floor(p.y * 0.16) * 0.22);
-	float column = across * 6.8 + (wave - 0.5) * 0.43 * fade;
-	float tone = fract(floor(column) * 0.376);
-	float glint = 1.0 - smoothstep(0.04, 0.33, abs(fract(column) - 0.5));
-	vec3 pool = mix(vec3(0.09, 0.025, 0.16), vec3(0.012, 0.12, 0.25), smoothstep(-10.0, 54.0, p.x));
-	vec3 light = mix(vec3(0.09, 0.68, 0.88), vec3(0.93, 0.13, 0.42), step(0.35, tone));
-	light = mix(light, vec3(1.0, 0.52, 0.22), step(0.76, tone));
-	return pool + light * glint * (0.16 + fade * (wave * wave * 0.62 - 0.12));
+	float cell = floor(p.x * 0.78);
+	float drift = floor(p.y * 0.16);
+	float wave = fract(cell * 0.618 + drift * 0.22);
+	float ripple = fract(cell * 0.37 + drift * 0.57);
+	// Irregular spacing/offset breaks stripe cadence while keeping highlights
+	// anchored to their world-space water cells.
+	float column = across * (6.1 + ripple * 1.5) + (wave - 0.5) * 0.62 * fade + (ripple - 0.5) * 0.28;
+	float cid = floor(column);
+	float tone = fract(cid * 0.376 + floor(p.x * 0.21) * 0.13);
+	float slot = abs(fract(column) - 0.5);
+	float width = 0.045 + 0.085 * (1.0 - fade) + 0.04 * wave;
+	float glint = 1.0 - smoothstep(width, width + 0.16, slot);
+	// Broken world-space segments keep reflections from reading as bars.
+	float seg = fract(cell * 0.19 + cid * 0.43 + drift * 0.09);
+	float broken = smoothstep(0.16, 0.38, seg) * (1.0 - smoothstep(0.82, 0.97, seg));
+	glint *= mix(0.32, broken, fade);
+
+	vec3 pool = mix(vec3(0.018, 0.062, 0.105), vec3(0.072, 0.042, 0.145), smoothstep(-14.0, 46.0, p.x));
+	pool += (vec3(-0.006, 0.012, 0.016)) * (wave - 0.5) * fade;
+
+	vec3 light = mix(vec3(0.10, 0.72, 0.86), vec3(0.94, 0.18, 0.46), step(0.35, tone));
+	light = mix(light, vec3(1.0, 0.58, 0.26), step(0.76, tone));
+	light *= 0.78 + 0.22 * step(0.52, ripple); // separate neighbouring hits
+	float sparkle = glint * (0.08 + fade * (0.16 + 0.62 * wave * (0.55 + 0.45 * broken)));
+
+	// Warm narrow dusk-sun reflection, biased toward the sunlit (-X) bearing.
+	float sun_side = 1.0 - smoothstep(-0.30, 0.10, view_dir.x);
+	float sun_offset = (across - 0.05) * 5.2;
+	float sun_band = exp(-sun_offset * sun_offset);
+	float sun_break = 0.60 + 0.40 * smoothstep(0.20, 0.58, fract(cell * 0.27 + drift * 0.13 + ripple * 0.17));
+	float sun = sun_side * sun_band * (0.085 + 0.17 * fade) * sun_break;
+
+	return pool + light * sparkle + vec3(1.0, 0.50, 0.18) * sun;
 }
 
 vec3 building(vec2 uv) {
@@ -76,19 +101,23 @@ vec3 building(vec2 uv) {
 	float windows = mix(0.065, lit * pane.x * pane.y * (0.66 + 0.34 * mullion), detail) * shading.y;
 	float top = (1.0 - smoothstep(0.01, 0.038, uv.y)) * shading.y;
 	float belt = (1.0 - smoothstep(0.01, 0.028, abs(uv.y - 0.83))) * shading.y * facade.x;
+	float crown_split = (1.0 - smoothstep(0.008, 0.026, abs(uv.y - 0.11))) * shading.y * facade.y;
 	float edge = (1.0 - smoothstep(0.009, 0.030 + fwidth(uv.x), min(uv.x, 1.0 - uv.x))) * shading.y;
 	float grooves = mix(smoothstep(0.40, 0.49, local.y), smoothstep(0.36, 0.47, local.x), facade.y) * detail;
 	vec3 plaster = wall_tint * shading.x * (1.21 - 0.51 * uv.y - 0.33 * grooves);
 	// Occasional occupied rooms glow warm against cool neon trim. Reuse
 	// the stable occupancy hash and fade the variation at distance.
 	vec3 lamp = mix(window_light, vec3(1.0, 0.62, 0.26), step(0.87, room) * detail * 0.80);
-	vec3 lights = lamp * windows * 0.66 + window_light * (top * 0.39 + edge * (0.07 + 0.16 * facade.y) + belt * 0.32);
+	vec3 lights = lamp * windows * 0.66 + window_light * (top * 0.39 + edge * (0.07 + 0.16 * facade.y) + belt * 0.32 + crown_split * 0.16);
 	return mix(plaster + lights, wall_tint * 0.48 + window_light * 0.49, facade.z);
 }
 
 void fragment() {
 	if (abs(facade.z - 0.5) < 0.1) {
-		ALBEDO = harbor(grid, mat3(INV_VIEW_MATRIX) * VIEW);
+		// North and south banks use the other axis for their light streaks.
+		vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
+		bool across_z = facade.y > .5;
+		ALBEDO = harbor(across_z ? grid.yx : grid, across_z ? eye.zyx : eye);
 	} else if (abs(facade.z - 0.25) < 0.1) {
 		ALBEDO = wall_tint * (0.81 + 0.19 * NORMAL.y);
 	} else if (abs(facade.z - 0.75) < 0.1) {

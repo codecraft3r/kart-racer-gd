@@ -80,12 +80,14 @@ public partial class EndlessRoadRival : RigidBody3D
         EndlessRoadChunk.Fleet.Equip(body, Colors.Red, rival: true);
         _visual.AddChild(body);
         AddChild(new CollisionShape3D { Name = "RivalCol", Shape = new BoxShape3D { Size = new Vector3(1.55f, 0.95f, 2.9f) }, Position = new Vector3(0, 0.35f, 0) });
-        _telegraphMesh = new MeshInstance3D { Name = "Telegraph", Mesh = new BoxMesh { Size = new Vector3(1.8f, 0.12f, 0.4f) }, Position = new Vector3(0, 1.35f, 0.9f), Visible = false };
-        _telegraphMesh.MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(1, 0.2f, 0.2f), EmissionEnabled = true, Emission = new Color(1, 0.15f, 0.15f) * 1.2f };
+        _telegraphMesh = new MeshInstance3D { Name = "Telegraph", Layers = 2, Mesh = RamSignal.Signal, Position = new Vector3(0, 1.54f, .9f), Visible = false };
+        _telegraphMesh.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        _telegraphMesh.MaterialOverride = HighwayBeacons.SignalMaterial;
         _visual.AddChild(_telegraphMesh);
         var light = new SpotLight3D
         {
             Name = "RivalHeadlight",
+            LightCullMask = 4,
             LightColor = new Color(1, 0.95f, 0.7f),
             LightEnergy = 1.6f,
             SpotRange = 18.0f,
@@ -110,7 +112,13 @@ public partial class EndlessRoadRival : RigidBody3D
         _takedownCooldown = Mathf.Max(0.0f, _takedownCooldown - dt);
         _stateTimer -= dt;
 
-        Vector3 toTarget = _target.GlobalPosition - GlobalPosition;
+        var position = GlobalPosition;
+        if (position.Y < -.35f)
+        {
+            EndlessRoadRivalDirector.Instance?.RecoverBelowDeck(this, mode.Settings);
+            return;
+        }
+        Vector3 toTarget = _target.GlobalPosition - position;
         float dist = toTarget.Length();
         float laneWidth = mode.Settings.LaneWidth;
         float roadHalf = mode.Settings.LaneCount * laneWidth * 0.5f;
@@ -251,7 +259,7 @@ public partial class EndlessRoadRival : RigidBody3D
         {
             mode.AddScore(RivalTakedownScore);
             mode.AddBoost(mode.Settings.BoostAwardTakedown * RivalTakedownBoostShare);
-            mode.RecordTakedown();
+            mode.RecordPackTakedown();
         }
         AudioManager.Instance?.PlayLocal(AudioManager.Cue.CollisionHeavy, -4.0f, 1.05f);
         RetroNeonCabShell.Instance?.TriggerFloatingCash("RIVAL WRECKED!", new Color(1.0f, 0.62f, 0.12f));

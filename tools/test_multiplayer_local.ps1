@@ -14,6 +14,7 @@ function Start-SmokePeer([string]$Role, [string]$LogName) {
     $stderr = Join-Path $logRoot "$LogName.err.log"
     $arguments = @("--headless", "--path", $root, "--log-file", $stdout, "--network-port=$NetworkPort", "--multiplayer-smoke-role=$Role")
     if ($Role -eq "host") { $arguments += "--host" } else { $arguments += "--join=127.0.0.1" }
+    if ($LogName -eq "client-two") { $arguments += "--expect-passenger=yes" }
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = $Godot
     $startInfo.WorkingDirectory = $root
@@ -49,7 +50,13 @@ try {
     Wait-SmokePeer $hostProcess "host"
 
     $logs = (Get-ChildItem -LiteralPath $logRoot -File -Filter "*.log" | Get-Content -Raw) -join [Environment]::NewLine
-    $required = @("MULTIPLAYER_SMOKE_CLIENT_PASS", "MULTIPLAYER_SMOKE_DISCONNECT_PASS", "MULTIPLAYER_SMOKE_RECONNECT_PASS")
+    foreach ($client in "client-one", "client-two") {
+        $clientLog = Get-Content -Raw -LiteralPath (Join-Path $logRoot "$client.out.log")
+        foreach ($expected in "MULTIPLAYER_PANEL_SYNC_PASS", "MULTIPLAYER_REPAIR_SYNC_PASS", "MULTIPLAYER_SMOKE_CLIENT_PASS") {
+            if ($clientLog -notmatch [regex]::Escape($expected)) { throw "$client missing $expected" }
+        }
+    }
+    $required = @("MULTIPLAYER_SEATED_SYNC_PASS", "MULTIPLAYER_SMOKE_DISCONNECT_PASS", "MULTIPLAYER_SMOKE_RECONNECT_PASS")
     foreach ($marker in $required) {
         if ($logs -notmatch [regex]::Escape($marker)) { throw "missing smoke marker: $marker" }
     }

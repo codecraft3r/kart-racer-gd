@@ -47,15 +47,32 @@ public partial class EndlessRoadMode : Node
     public int RunSeed { get; private set; }
     public int TakedownCount { get; private set; }
     public int NearMissCount { get; private set; }
+    public int PackTakedownCount { get; private set; }
     public int CurrentSector { get; private set; }
     public ProgressionRules.RunProgressionSummary LastProgressionSummary { get; private set; }
 
+    /// <summary>Pace checkpoint just crossed, in metres; 0 until the first split.</summary>
+    public int SplitMeters => _pace.LastSplitMeters;
+    public float SplitSeconds => _pace.LastSplitSeconds;
+    /// <summary>Seconds versus the best at this checkpoint on this seed; negative is faster.</summary>
+    public float SplitDelta => _pace.LastSplitDelta;
+    public bool HasSplitReference => _pace.HasLastSplitReference;
+    public float ElapsedSeconds => _pace.ElapsedSeconds;
+
+    public int PreviousBestMeters { get; private set; }
+    public bool DailySetPaid { get; private set; }
+    private readonly RoadPace _pace = new();
     private float _stateTimer;
     private Kart _kart;
     private float _chainTimer;
     private float _invulnerabilityTimer;
     private float _sectorBonusScrap;
     private int _sectorBonusXp;
+    private int _impactsBeforePacifistCrossing;
+
+    private const int PacifistDistanceMeters = 2500;
+    private const int PackWreckerTakedowns = 2;
+    private const int TenKExpressDistanceMeters = 10000;
 
     public override void _EnterTree()
     {
@@ -81,6 +98,8 @@ public partial class EndlessRoadMode : Node
         RunSeed = seed;
         _stateTimer = CountdownSeconds;
         var records = RunRecordManager.Load();
+        records.EndlessSplitsBySeed.TryGetValue(RunRecordManager.RoadKey(seed), out float[] reference);
+        _pace.SetReference(reference);
         int masteryLv = CabPerkRules.ComputeMasteryLevel(
             records.CabMasteryXp[Mathf.Clamp(kart.VehicleOption, 0, CabPerkRules.VehicleCount - 1)]);
         if (CabPerkRules.GrantsStartingNitrous(masteryLv))
@@ -101,10 +120,15 @@ public partial class EndlessRoadMode : Node
         Boost = Settings.BoostMaxCharge;
         TakedownCount = 0;
         NearMissCount = 0;
+        PackTakedownCount = 0;
+        _impactsBeforePacifistCrossing = 0;
         CurrentSector = 0;
         _sectorBonusScrap = 0.0f;
         _sectorBonusXp = 0;
         LastProgressionSummary = default;
+        _pace.Reset();
+        PreviousBestMeters = 0;
+        DailySetPaid = false;
         _chainTimer = _invulnerabilityTimer = 0;
         IsBoosting = false;
         SetState(RunState.Idle);
@@ -120,11 +144,31 @@ public partial class EndlessRoadMode : Node
             int xp = ProgressionRules.ComputeEndlessRunXp(meters, TakedownCount, NearMissCount) + _sectorBonusXp;
             int scrap = ProgressionRules.ComputeEndlessRunScrap(meters, TakedownCount) + Mathf.RoundToInt(_sectorBonusScrap);
             int vehicleOpt = IsInstanceValid(_kart) ? _kart.VehicleOption : -1;
-            RunRecordManager.AwardProgression(xp, scrap, 0, TakedownCount, vehicleOpt, out var summary);
+            RunRecordManager.AwardProgression(xp, scrap, 0, TakedownCount, vehicleOpt, out var summary, records =>
+            {
+                PreviousBestMeters = RunRecordManager.ApplyRoadRecord(records, RunSeed, meters, _pace);
+                DailySetPaid = DailyContracts.Apply(records, DailyContracts.Today, roadMeters: (int)DistanceMeters,
+                    nearMisses: NearMissCount, wrecks: TakedownCount);
+                AwardHighwayAchievements(records);
+            });
             LastProgressionSummary = summary;
         }
         State = next;
         StateChanged?.Invoke(previous, next);
+    }
+
+    /// <summary>
+    /// Pays the native highway achievements from this run's authoritative counters. Runs inside
+    /// the GameOver save so the unlocks share the run's single record write.
+    /// </summary>
+    private void AwardHighwayAchievements(RunRecordManager.RunRecordData records)
+    {
+        if (DistanceMeters >= PacifistDistanceMeters && _impactsBeforePacifistCrossing == 0)
+            RunRecordManager.ApplyAchievement(records, "pacifist_highway");
+        if (PackTakedownCount >= PackWreckerTakedowns)
+            RunRecordManager.ApplyAchievement(records, "pack_wrecker");
+        if (DistanceMeters >= TenKExpressDistanceMeters)
+            RunRecordManager.ApplyAchievement(records, "ten_k_express");
     }
 
     public void RecordTakedown()
@@ -138,6 +182,19 @@ public partial class EndlessRoadMode : Node
             _sectorBonusScrap += 15.0f * (scrapMult - 1.0f);
         if (CurrentSector == 3)
             _sectorBonusXp += 45;
+    }
+
+    /// <summary>
+    /// A takedown scored by the pack wrecking itself rather than by the player's cab. Kept
+    /// separate because pack_wrecker only credits real pack-on-pack hits.
+    /// </summary>
+    public void RecordPackTakedown()
+    {
+        if (State != RunState.Running)
+            return;
+
+        RecordTakedown();
+        PackTakedownCount++;
     }
 
     public void RecordNearMiss()
@@ -178,6 +235,10 @@ public partial class EndlessRoadMode : Node
             SectorChanged?.Invoke(sector);
         }
         EndlessRoadStreamer.Instance?.UpdateStream(z);
+
+        // Countdown and pause never reach here, so the clock runs only while driving.
+        // Impact recovery still counts: the player is in the run, just not in control.
+        _pace.Update(dt, DistanceMeters);
 
         if (State == RunState.ImpactRecovery)
         {
@@ -231,7 +292,13 @@ public partial class EndlessRoadMode : Node
 
         // The cab can coast during the wreck animation. Finish at the impact point.
         DistanceMeters = Mathf.Max(DistanceMeters, _kart.GlobalPosition.Z - Settings.StartZ);
-        Health = Mathf.Max(0.0f, Health - damage);
+        // A fatal impact stops distance updates, so bank any split reached exactly here.
+        _pace.Update(0.0f, DistanceMeters);
+        // Pacifist Expressway counts every damaging impact, but only those landed before the
+        // 2,500 m line: a crash after crossing cannot take the clean run back.
+        if (DistanceMeters < PacifistDistanceMeters)
+            _impactsBeforePacifistCrossing++;
+        Health = Mathf.Max(0.0f, Health - damage * _kart.DamageScale);
         IsBoosting = false;
         _stateTimer = Mathf.Max(0.45f, severity == Kart.ImpactSeverity.Crash ? 1.2f : 0.7f);
         Multiplier = Mathf.Max(1, Multiplier - 2);

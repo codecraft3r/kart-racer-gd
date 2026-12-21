@@ -23,13 +23,15 @@ public partial class TaxiMode : Node3D
         public Vector3 WorldPosition { get; }
         public float Distance { get; }
         public Color Color { get; }
+        public PickupZone Pickup { get; }
 
-        public ObjectiveTarget(ObjectiveKind kind, Vector3 worldPosition, float distance, Color color)
+        public ObjectiveTarget(ObjectiveKind kind, Vector3 worldPosition, float distance, Color color, PickupZone pickup = null)
         {
             Kind = kind;
             WorldPosition = worldPosition;
             Distance = distance;
             Color = color;
+            Pickup = pickup;
         }
     }
 
@@ -83,7 +85,7 @@ public partial class TaxiMode : Node3D
     private readonly List<EndlessRoadHazard> _activeDistrictRamps = new();
     private readonly List<BountyCrate> _activeBounties = new();
     private const float DropoffSettleDuration = 0.5f;
-    private const float DropoffSettleSpeed = 2.2f;
+    public const float DropoffSettleSpeed = 2.2f;
 
     // Stage 01 & Stage 03 telemetry / progression bookmarks
     private int _nearFaresRun;
@@ -114,6 +116,19 @@ public partial class TaxiMode : Node3D
     private int _bankedExtraScrap;
     private int _bankedExtraXp;
     private int _bankedInterceptorsWrecked;
+    // Achievement telemetry (solo/local player only, in-memory).
+    private int _whiteGloveVipRun;
+    private bool _paidRepairUsedRun;
+    private int _shiftStyleTips;
+    private int _shiftRivalWrecksNoRocket;
+    private bool _rocketFiredThisShift;
+    private int _shiftSideFlakHits;
+    private bool _speedDemonEarnedRun;
+    private double _fareSeconds = -1.0;
+    private readonly int[] _masteryByCab = new int[CabPerkRules.VehicleCount];
+    private Node3D _dropoffVisual;
+    private StandardMaterial3D _dropoffMaterial;
+    private float _dropoffAlpha;
     private readonly bool[] _cachedPermits = { true, false, false, false };
     private float _interceptorCooldown;
 
@@ -128,9 +143,16 @@ public partial class TaxiMode : Node3D
     public bool HasLocalPermitForDistrict(int districtIndex)
         => districtIndex <= 0 || (districtIndex < _cachedPermits.Length && _cachedPermits[districtIndex]);
 
+    internal int MasteryForCab(int option)
+        => Math.Max(1, _masteryByCab[Math.Clamp(option, 0, _masteryByCab.Length - 1)]);
+
     public void RefreshPermitCache()
     {
+        // Mastery and permits change between shifts. Keep every fare on the
+        // same rates as the quoted base without disk access during settlement.
         var records = RunRecordManager.Load();
+        for (int i = 0; i < _masteryByCab.Length; i++)
+            _masteryByCab[i] = CabPerkRules.ComputeMasteryLevel(records.CabMasteryXp[i]);
         for (int i = 0; i < DistrictRules.DistrictCount; i++)
             _cachedPermits[i] = RunRecordManager.HasPermitForDistrict(records, i);
     }
@@ -200,6 +222,8 @@ public partial class TaxiMode : Node3D
 
         float dt = (float)delta;
         UpdateDistrictAndHeat(dt);
+        // Only active, unpaused physics ticks count towards the express fare.
+        if (_fareSeconds >= 0) _fareSeconds += delta;
         UpdateDropoffSettles(dt);
 
         _timeRemaining = Math.Max(0.0, _timeRemaining - delta);
@@ -214,18 +238,22 @@ public partial class TaxiMode : Node3D
             BroadcastMatchStateIfDue(delta);
     }
 
+    private static int DriverDistrict(int fallback)
+    {
+        Kart kart = GameManager.Instance?.GetKart(1);
+        TrackBuilder map = TrackBuilder.Instance;
+        if (kart == null || map == null) return fallback;
+        Vector3 pos = kart.GlobalPosition;
+        return (int)DistrictRules.Classify(pos.X, pos.Z, map.MaxHalfX, map.MaxHalfZ);
+    }
+
     private void UpdateDistrictAndHeat(float dt)
     {
-        Kart localKart = GameManager.Instance?.GetKart(1);
-        if (localKart != null && GodotObject.IsInstanceValid(localKart) && TrackBuilder.Instance != null)
+        int district = DriverDistrict(CurrentPlayerDistrict);
+        if (district != CurrentPlayerDistrict)
         {
-            Vector3 pos = localKart.GlobalPosition;
-            int district = (int)DistrictRules.Classify(pos.X, pos.Z, TrackBuilder.Instance.MaxHalfX, TrackBuilder.Instance.MaxHalfZ);
-            if (district != CurrentPlayerDistrict)
-            {
-                CurrentPlayerDistrict = district;
-                DistrictChanged?.Invoke(district);
-            }
+            CurrentPlayerDistrict = district;
+            DistrictChanged?.Invoke(district);
         }
 
         _interceptorCooldown = Mathf.Max(0.0f, _interceptorCooldown - dt);
@@ -262,6 +290,7 @@ public partial class TaxiMode : Node3D
 
         _shiftNumber++;
         _currentCashQuota = WinningCashTarget + ((_shiftNumber - 1) * EndlessQuotaStep);
+        ResetShiftAchievementTelemetry();
         StartMatch();
     }
 
@@ -270,12 +299,14 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer())
             return;
 
+        DailySetPaid = false;
         RefreshPermitCache();
-        CurrentPlayerDistrict = 0;
+        // Spawning on the coast is not a district crossing. Keep the opening
+        // pickup visible and use its district rules from the very first tick.
+        CurrentPlayerDistrict = DriverDistrict(0);
         CityHeat = 0.0f;
         _interceptorCooldown = 0.0f;
         _scores.Clear();
-        _playerDestinations.Clear();
         ClearDropoffAreas();
         ClearPickupZones();
         ClearBountyCrates();
@@ -289,6 +320,7 @@ public partial class TaxiMode : Node3D
         _matchActive = false;
         _phase = _countdownRemaining > 0.0 ? MatchPhase.Countdown : MatchPhase.Active;
 
+        ClearWeaponPickups();
         SpawnPickupZones();
         SpawnWeaponPickups();
         ApplyShiftAtmosphere(_shiftNumber);
@@ -315,13 +347,12 @@ public partial class TaxiMode : Node3D
         CityHeat = 0.0f;
         _interceptorCooldown = 0.0f;
         ResetRunTelemetry();
+        ApplyShiftAtmosphere(1);
         _scores.Clear();
-        _playerDestinations.Clear();
         ClearDropoffAreas();
         ClearPickupZones();
         ClearWeaponPickups();
         ClearBountyCrates();
-        ActiveDestination = Vector3.Zero;
         GameManager.Instance?.SetAllKartControlsEnabled(true);
         PublishLocalEvents();
     }
@@ -353,11 +384,18 @@ public partial class TaxiMode : Node3D
 
         _scores.Remove(peerId);
         _playerDestinations.Remove(peerId);
+        _settlingDropoffs.Remove(peerId);
+        _dropoffSettleSeconds.Remove(peerId);
         if (_playerDropoffAreas.TryGetValue(peerId, out Area3D area) && IsInstanceValid(area))
         {
             area.QueueFree();
         }
         _playerDropoffAreas.Remove(peerId);
+        if (IsLocalPlayer(peerId))
+        {
+            _dropoffVisual = null;
+            _dropoffMaterial = null;
+        }
 
         BroadcastFullState();
     }
@@ -386,6 +424,7 @@ public partial class TaxiMode : Node3D
     public MatchPhase Phase => _phase;
     public int WinnerPeerId => _winnerPeerId;
     public bool EndlessRunActive => _endlessRunActive;
+    public LootRollRules.DropOutcome LastGoldenDrop { get; private set; }
     public int ShiftNumber => _shiftNumber;
     public int CurrentCashQuota => _endlessRunActive ? _currentCashQuota : WinningCashTarget;
     public int TotalRunCash => _totalRunCash;
@@ -416,7 +455,7 @@ public partial class TaxiMode : Node3D
                 ObjectiveKind.Dropoff,
                 destination,
                 kart.GlobalPosition.DistanceTo(destination),
-                WealthColor(kart.ActivePassenger.Value.Wealth));
+                FareColor(kart.ActivePassenger.Value.Wealth, kart.ActivePassenger.Value.IsGolden));
             return true;
         }
 
@@ -470,9 +509,12 @@ public partial class TaxiMode : Node3D
             return false;
         }
 
-        target = new ObjectiveTarget(ObjectiveKind.Pickup, bestZone.GlobalPosition, bestDistance, WealthColor(bestZone.Wealth));
+        target = new ObjectiveTarget(ObjectiveKind.Pickup, bestZone.GlobalPosition, bestDistance, FareColor(bestZone.Wealth, bestZone.IsGolden), bestZone);
         return true;
     }
+
+    public static Color FareColor(GameManager.CustomerWealth wealth, bool golden)
+        => golden ? new Color(1.0f, 0.9f, 0.22f) : WealthColor(wealth);
 
     public static Color WealthColor(GameManager.CustomerWealth wealth)
     {
@@ -490,7 +532,6 @@ public partial class TaxiMode : Node3D
 
         ClearWeaponPickups();
         var intersections = TrackBuilder.Instance.IntersectionPositions;
-        var usedPositions = new List<Vector3>();
         int count = 0;
         bool ringwayPermit = HasLocalPermitForDistrict((int)DistrictRules.DistrictId.Ringway);
         bool docksPermit = HasLocalPermitForDistrict((int)DistrictRules.DistrictId.Docks);
@@ -498,6 +539,7 @@ public partial class TaxiMode : Node3D
 
         foreach (var pos in intersections)
         {
+            if (IsStopOccupied(pos)) continue;
             int district = (int)DistrictRules.Classify(pos.X, pos.Z, TrackBuilder.Instance.MaxHalfX, TrackBuilder.Instance.MaxHalfZ);
             bool spawnBaseline = pos.Length() > 55.0f && count < 6;
             bool spawnRingwayExtra = !spawnBaseline && ringwayPermit && district == (int)DistrictRules.DistrictId.Ringway && extraRingwayRockets < 2;
@@ -511,7 +553,6 @@ public partial class TaxiMode : Node3D
                 };
                 AddChild(weapon);
                 _activeWeaponPickups.Add(weapon);
-                usedPositions.Add(pos);
                 if (spawnBaseline) count++;
                 else extraRingwayRockets++;
             }
@@ -521,23 +562,12 @@ public partial class TaxiMode : Node3D
         int docksRamps = 0;
         foreach (var pos in intersections)
         {
+            if (IsStopOccupied(pos)) continue;
             int district = (int)DistrictRules.Classify(pos.X, pos.Z, TrackBuilder.Instance.MaxHalfX, TrackBuilder.Instance.MaxHalfZ);
             bool docksExtraCrate = docksPermit && district == (int)DistrictRules.DistrictId.Docks && crateCount < 6;
             if (crateCount >= 4 && !docksExtraCrate)
                 continue;
             if (pos.Length() < 90.0f && !docksExtraCrate)
-                continue;
-
-            bool blocked = false;
-            foreach (var used in usedPositions)
-            {
-                if (used.DistanceSquaredTo(pos) < 4.0f)
-                {
-                    blocked = true;
-                    break;
-                }
-            }
-            if (blocked)
                 continue;
 
             RepairShop nearShop = TrackBuilder.Instance.GetNearestRepairShop(pos);
@@ -551,7 +581,6 @@ public partial class TaxiMode : Node3D
             };
             AddChild(crate);
             _activeBumperCrates.Add(crate);
-            usedPositions.Add(pos);
             crateCount++;
 
             if (docksPermit && district == (int)DistrictRules.DistrictId.Docks && docksRamps < 2)
@@ -602,6 +631,22 @@ public partial class TaxiMode : Node3D
 
     public void ApplyShiftAtmosphere(int shift)
     {
+        var scene = GetParent()?.GetParent();
+        scene?.GetNodeOrNull<CameraRainVfx>("Camera3D/CameraRainVfx")?.SetRain(shift == 3);
+        int atmosphere = Mathf.Clamp(shift - 1, 0, 3);
+        TrackBuilder.Instance?.SetFacadeAtmosphere(atmosphere);
+        if (scene?.GetNodeOrNull<WorldEnvironment>("RaceWorldEnvironment")?.Environment is { } world)
+        {
+            if (world.Sky?.SkyMaterial is ShaderMaterial sky)
+                sky.SetShaderParameter("atmosphere", atmosphere);
+            world.FogLightColor = atmosphere switch
+            {
+                1 => new Color(.19f, .21f, .40f),
+                2 => new Color(.22f, .26f, .42f),
+                3 => new Color(.50f, .14f, .28f),
+                _ => new Color(.54f, .27f, .51f)
+            };
+        }
         var dirLight = FindFirstDirectionalLight(GetTree()?.Root);
         if (dirLight == null) return;
 
@@ -662,7 +707,7 @@ public partial class TaxiMode : Node3D
         int spawned = 0;
         while (_activeZones.Count < MaxActiveCustomers)
         {
-            if (!SpawnSinglePickupZone())
+            if (!SpawnSinglePickupZone(opening: !Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer))
                 break;
             spawned++;
         }
@@ -670,7 +715,7 @@ public partial class TaxiMode : Node3D
         GD.Print($"TaxiMode: Initialized {spawned} pickup zones. Total active: {_activeZones.Count}");
     }
 
-    private bool SpawnSinglePickupZone()
+    private bool SpawnSinglePickupZone(bool opening = false)
     {
         var intersections = TrackBuilder.Instance.IntersectionPositions;
         if (intersections.Count == 0) return false;
@@ -680,33 +725,28 @@ public partial class TaxiMode : Node3D
         {
             if (pos.Length() < 35.0f) continue;
 
-            bool occupied = false;
-            foreach (var zone in _activeZones)
-            {
-                if (IsInstanceValid(zone) && !zone.IsQueuedForDeletion() && zone.GlobalPosition.DistanceSquaredTo(pos) < 1.0f)
-                {
-                    occupied = true;
-                    break;
-                }
-            }
-            if (occupied) continue;
-
-            foreach (var dest in _playerDestinations.Values)
-            {
-                if (dest.DistanceSquaredTo(pos) < 1.0f)
-                {
-                    occupied = true;
-                    break;
-                }
-            }
-            if (occupied) continue;
-
+            if (IsStopOccupied(pos)) continue;
             available.Add(pos);
         }
 
         if (available.Count == 0) return false;
 
+        // Give a fresh solo shift a visible first fare on the opening straight.
+        // Keep respawns and multiplayer random and avoid a U-turn at launch.
+        Vector3 start = opening ? TrackBuilder.Instance.GetCoastalStart().Origin : Vector3.Zero;
+        if (opening && available.Count > 1)
+            available.RemoveAll(p => Mathf.Abs(p.X - start.X) < .1f && p.Z < start.Z);
         Vector3 spawnPos = available[GD.RandRange(0, available.Count - 1)];
+        if (opening && _activeZones.Count == 0)
+        {
+            float next = float.MaxValue;
+            foreach (var point in available)
+            {
+                if (Mathf.Abs(point.X - start.X) > .1f || point.Z <= start.Z || point.Z >= next) continue;
+                next = point.Z;
+                spawnPos = point;
+            }
+        }
         int district = TrackBuilder.Instance != null
             ? (int)DistrictRules.Classify(spawnPos.X, spawnPos.Z, TrackBuilder.Instance.MaxHalfX, TrackBuilder.Instance.MaxHalfZ)
             : 0;
@@ -774,6 +814,9 @@ public partial class TaxiMode : Node3D
         var newZone = new PickupZone
         {
             Name = $"PickupZone_{_pickupZoneCounter++}",
+            IsGolden = _endlessRunActive && _shiftNumber >= 2
+                && (!Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer)
+                && GD.Randf() < LootRollRules.GoldenFareChance,
             Distance = customerDist,
             Wealth = customerWealth,
             Archetype = archetype,
@@ -808,45 +851,33 @@ public partial class TaxiMode : Node3D
                 area.QueueFree();
         }
         _playerDropoffAreas.Clear();
+        _dropoffVisual = null;
+        _dropoffMaterial = null;
+        _playerDestinations.Clear();
+        _settlingDropoffs.Clear();
+        _dropoffSettleSeconds.Clear();
+        ActiveDestination = Vector3.Zero;
     }
 
     private void UpdateDropoffMarkerVisuals()
     {
-        int localPeerId = Multiplayer.HasMultiplayerPeer() ? Multiplayer.GetUniqueId() : 1;
-        Kart localKart = GameManager.Instance?.GetKart(localPeerId);
-        if (localKart == null || !GodotObject.IsInstanceValid(localKart))
-            return;
+        if (!IsInstanceValid(_dropoffVisual)) return;
+        int peer = Multiplayer.HasMultiplayerPeer() ? Multiplayer.GetUniqueId() : 1;
+        Kart kart = GameManager.Instance?.GetKart(peer);
+        bool show = IsInstanceValid(kart) && kart.ActivePassenger.HasValue
+            && GetPlayerDestination(peer).DistanceSquaredTo(_dropoffVisual.GlobalPosition) < 0.01f;
+        if (_dropoffVisual.Visible != show) _dropoffVisual.Visible = show;
+        if (!show) return;
 
-        foreach (KeyValuePair<int, Area3D> entry in _playerDropoffAreas)
-        {
-            if (entry.Key != localPeerId) continue;
-            Area3D area = entry.Value;
-            if (!GodotObject.IsInstanceValid(area))
-                continue;
-            Node3D visual = area.GetNodeOrNull<Node3D>("Visual");
-            if (visual == null)
-                continue;
-
-            ObjectiveTarget target = default;
-            bool localObjective = TryGetObjectiveForKart(localKart, out target) &&
-                target.Kind == ObjectiveKind.Dropoff && target.WorldPosition.DistanceSquaredTo(area.GlobalPosition) < 0.01f;
-            visual.Visible = localObjective;
-            if (!localObjective)
-                continue;
-
-            float distance = localKart.GlobalPosition.DistanceTo(area.GlobalPosition);
-            float alpha = distance <= 6.0f ? 0.12f : distance <= 10.0f ? 0.18f : 0.30f;
-            foreach (Node child in visual.GetChildren())
-            {
-                if (child is MeshInstance3D mesh && mesh.MaterialOverride is StandardMaterial3D material)
-                {
-                    material.AlbedoColor = new Color(target.Color.R, target.Color.G, target.Color.B, alpha);
-                    material.Emission = target.Color * (0.25f + alpha);
-                }
-                else if (child is OmniLight3D light)
-                    light.LightEnergy = 0.45f;
-            }
-        }
+        // The ring and all four brackets share a material. Update it only on
+        // entering or leaving one of the two approach bands.
+        float d2 = kart.GlobalPosition.DistanceSquaredTo(_dropoffVisual.GlobalPosition);
+        float alpha = d2 <= 36f ? 0.12f : d2 <= 100f ? 0.18f : 0.30f;
+        if (_dropoffAlpha == alpha) return;
+        _dropoffAlpha = alpha;
+        Color color = _dropoffMaterial.AlbedoColor;
+        _dropoffMaterial.AlbedoColor = new Color(color, alpha);
+        _dropoffMaterial.Emission = new Color(color, 1f) * (0.25f + alpha);
     }
 
     // Called by PickupZone when a player successfully boards a passenger
@@ -855,12 +886,14 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer() || _phase != MatchPhase.Active)
             return;
 
+        if (peerId == 1) _fareSeconds = 0.0;
+
         // Choose a random intersection for drop-off destination
         Vector3 dest = PickRandomDestination(peerId, customer.Distance);
         _playerDestinations[peerId] = dest;
 
         // Create Drop-off Beacon at destination
-        SpawnDropoffBeacon(peerId, dest, customer.Wealth);
+        SpawnDropoffBeacon(peerId, dest, FareColor(customer.Wealth, customer.IsGolden));
 
         NotifyDestination(peerId, dest);
 
@@ -911,24 +944,60 @@ public partial class TaxiMode : Node3D
                 break;
         }
 
-        var candidates = TrackBuilder.Instance.IntersectionPositions
-            .Where(pos => {
-                float dist = pos.DistanceTo(currentPos);
-                return dist >= minRange && dist <= maxRange;
-            })
-            .ToList();
-
+        // Prefer the requested distance. On a small map a free stop outside that
+        // band is safer than immediately boarding a second fare at delivery.
+        var candidates = new List<Vector3>();
+        var fallback = new List<Vector3>();
+        foreach (Vector3 pos in TrackBuilder.Instance.IntersectionPositions)
+        {
+            float distance = pos.DistanceTo(currentPos);
+            if (distance < 12.0f || IsStopOccupied(pos, peerId))
+                continue;
+            if (distance >= minRange && distance <= maxRange)
+                candidates.Add(pos);
+            else
+                fallback.Add(pos);
+        }
+        if (candidates.Count == 0)
+            candidates = fallback;
         if (candidates.Count == 0)
         {
-            // Fallback
-            candidates = TrackBuilder.Instance.IntersectionPositions.ToList();
+            // A fully occupied custom layout must still let the driver finish.
+            return TrackBuilder.Instance.IntersectionPositions.MaxBy(pos => pos.DistanceSquaredTo(currentPos));
         }
-
-        int index = GD.RandRange(0, candidates.Count - 1);
-        return candidates[index];
+        return candidates[GD.RandRange(0, candidates.Count - 1)];
     }
 
-    private void SpawnDropoffBeacon(int peerId, Vector3 position, GameManager.CustomerWealth wealth)
+    private bool IsStopOccupied(Vector3 position, int? replacingPeer = null)
+    {
+        // Reserve two drop-off radii so even adjacent pickup and delivery rings clear.
+        const float clearanceSq = 12.0f * 12.0f;
+        foreach (PickupZone zone in _activeZones)
+        {
+            if (IsInstanceValid(zone) && !zone.IsQueuedForDeletion()
+                && zone.GlobalPosition.DistanceSquaredTo(position) < clearanceSq)
+                return true;
+        }
+        // Never change the driver's weapon simply because they stopped for a fare.
+        foreach (var item in _activeWeaponPickups)
+        {
+            if (IsInstanceValid(item) && item.GlobalPosition.DistanceSquaredTo(position) < clearanceSq)
+                return true;
+        }
+        foreach (var crate in _activeBumperCrates)
+        {
+            if (IsInstanceValid(crate) && crate.GlobalPosition.DistanceSquaredTo(position) < clearanceSq)
+                return true;
+        }
+        foreach (var entry in _playerDestinations)
+        {
+            if (entry.Key != replacingPeer && entry.Value.DistanceSquaredTo(position) < clearanceSq)
+                return true;
+        }
+        return false;
+    }
+
+    private void SpawnDropoffBeacon(int peerId, Vector3 position, Color color)
     {
         // Remove existing area for this player if any
         if (_playerDropoffAreas.TryGetValue(peerId, out Area3D oldArea) && IsInstanceValid(oldArea))
@@ -944,7 +1013,7 @@ public partial class TaxiMode : Node3D
 
         // All fares need a trigger. Only the local driver sees this marker.
         if (IsLocalPlayer(peerId))
-            AddDropoffVisual(area, WealthColor(wealth));
+            AddDropoffVisual(area, color);
 
         area.BodyEntered += (body) => OnDropoffAreaEntered(body, peerId);
         area.BodyExited += (body) => OnDropoffAreaExited(body, peerId);
@@ -953,7 +1022,7 @@ public partial class TaxiMode : Node3D
         _playerDropoffAreas[peerId] = area;
     }
 
-    private static void AddDropoffVisual(Area3D area, Color markerColor)
+    private void AddDropoffVisual(Area3D area, Color markerColor)
     {
         Color beaconColor = new(markerColor.R, markerColor.G, markerColor.B, 0.30f);
         // A thin perimeter and brackets retain the interaction radius without
@@ -961,13 +1030,6 @@ public partial class TaxiMode : Node3D
         var visual = new Node3D { Name = "Visual" };
         area.AddChild(visual);
 
-        var beaconMesh = new TorusMesh
-        {
-            InnerRadius = 5.55f,
-            OuterRadius = 6.0f,
-            Rings = 8,
-            RingSegments = 32
-        };
         var beaconMaterial = new StandardMaterial3D
         {
             AlbedoColor = beaconColor,
@@ -976,29 +1038,21 @@ public partial class TaxiMode : Node3D
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
         };
-        var ring = new MeshInstance3D
+        _dropoffVisual = visual;
+        _dropoffMaterial = beaconMaterial;
+        _dropoffAlpha = -1f;
+        visual.AddChild(new MeshInstance3D
         {
-            Mesh = beaconMesh,
+            Name = "DropoffRing",
+            Mesh = DispatchMark.Dropoff,
             MaterialOverride = beaconMaterial,
-            Position = new Vector3(0, 0.12f, 0)
-        };
-        visual.AddChild(ring);
-
-        for (int index = 0; index < 4; index++)
-        {
-            float angle = index * Mathf.Pi * 0.5f;
-            Vector3 direction = new(Mathf.Cos(angle), 0.0f, Mathf.Sin(angle));
-            visual.AddChild(new MeshInstance3D
-            {
-                Name = $"DropoffBracket{index}",
-                Mesh = new BoxMesh { Size = new Vector3(index % 2 == 0 ? 0.8f : 2.25f, 0.12f, index % 2 == 0 ? 2.25f : 0.8f) },
-                MaterialOverride = beaconMaterial,
-                Position = direction * 5.55f + Vector3.Up * 0.14f
-            });
-        }
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Position = Vector3.Up * .075f
+        });
 
         var light = new OmniLight3D
         {
+            LightCullMask = 4,
             LightColor = beaconColor,
             LightEnergy = 0.45f,
             OmniRange = 10.0f,
@@ -1077,6 +1131,8 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer())
             return;
 
+        if (peerId == 1) _fareSeconds = -1.0;
+
         _playerDestinations.Remove(peerId);
         _settlingDropoffs.Remove(peerId);
         _dropoffSettleSeconds.Remove(peerId);
@@ -1086,6 +1142,11 @@ public partial class TaxiMode : Node3D
             area.QueueFree();
         }
         _playerDropoffAreas.Remove(peerId);
+        if (IsLocalPlayer(peerId))
+        {
+            _dropoffVisual = null;
+            _dropoffMaterial = null;
+        }
 
         NotifyDestination(peerId, Vector3.Zero);
 
@@ -1133,6 +1194,43 @@ public partial class TaxiMode : Node3D
     private int _recordsFaresBanked;
     private int _recordsTipsBanked;
 
+    private void ResetRunAchievementTelemetry()
+    {
+        _whiteGloveVipRun = 0;
+        _paidRepairUsedRun = false;
+        _speedDemonEarnedRun = false;
+    }
+
+    private void ResetShiftAchievementTelemetry()
+    {
+        _fareSeconds = -1.0;
+        _shiftStyleTips = 0;
+        _shiftRivalWrecksNoRocket = 0;
+        _rocketFiredThisShift = false;
+        _shiftSideFlakHits = 0;
+    }
+
+    public void RecordPaidRepair(int peerId)
+    {
+        if (!Multiplayer.IsServer() || peerId != 1 || !_endlessRunActive)
+            return;
+        _paidRepairUsedRun = true;
+    }
+
+    public void RecordRocketFired(int peerId)
+    {
+        if (!Multiplayer.IsServer() || peerId != 1 || !_endlessRunActive || _phase != MatchPhase.Active)
+            return;
+        _rocketFiredThisShift = true;
+    }
+
+    public void RecordSideFlakHit(int attackerPeerId)
+    {
+        if (!Multiplayer.IsServer() || attackerPeerId != 1 || !_endlessRunActive || _phase != MatchPhase.Active)
+            return;
+        _shiftSideFlakHits++;
+    }
+
     private void ResetRunTelemetry()
     {
         _nearFaresRun = 0;
@@ -1166,12 +1264,17 @@ public partial class TaxiMode : Node3D
         _recordsFaresBanked = 0;
         _recordsTipsBanked = 0;
         LastProgressionSummary = default;
+        ResetRunAchievementTelemetry();
+        ResetShiftAchievementTelemetry();
     }
 
     public void RecordFareDelivered(int peerId, GameManager.CustomerData passenger, GameManager.FarePayoutBreakdown breakdown, float panic)
     {
         if (!Multiplayer.IsServer() || peerId != 1)
             return;
+
+        if (passenger.IsGolden && _endlessRunActive)
+            LastGoldenDrop = RunRecordManager.RecordGoldenDelivery(TrackBuilder.Instance?.Seed ?? 1337);
 
         switch (passenger.Distance)
         {
@@ -1181,6 +1284,11 @@ public partial class TaxiMode : Node3D
         }
         if (passenger.Archetype == GameManager.CustomerArchetype.VIP && panic < 25.0f)
             _cleanVipRun++;
+        if (_endlessRunActive && passenger.Archetype == GameManager.CustomerArchetype.VIP && panic < 10.0f)
+            _whiteGloveVipRun++;
+        if (_endlessRunActive && passenger.Distance == GameManager.CustomerDistance.Far
+            && _fareSeconds is >= 0.0 and < 22.0)
+            _speedDemonEarnedRun = true;
 
         int dIdx = Math.Clamp(passenger.DistrictIndex, 0, DistrictRules.DistrictCount - 1);
         _districtFaresRun[dIdx]++;
@@ -1191,7 +1299,10 @@ public partial class TaxiMode : Node3D
         else if (dIdx == (int)DistrictRules.DistrictId.Ringway)
             RunRecordManager.AwardResources(0, 0, WeaponCatalog.RingwayFareTech);
 
-        _styleTipsRun += Math.Max(0, breakdown.StyleTip);
+        int styleTip = Math.Max(0, breakdown.StyleTip);
+        _styleTipsRun += styleTip;
+        if (_endlessRunActive)
+            _shiftStyleTips += breakdown.DriftTip;
         _highestSingleFareRun = Math.Max(_highestSingleFareRun, breakdown.FinalPayout);
     }
 
@@ -1205,6 +1316,14 @@ public partial class TaxiMode : Node3D
         _extraBonusXpRun += Math.Max(0, bonusXp);
     }
 
+    public void RecordBumperCrateBroken(int peerId)
+    {
+        if (!Multiplayer.IsServer() || !_endlessRunActive || peerId != 1)
+            return;
+
+        _cratesBrokenRun++;
+    }
+
     public void OnRivalWrecked(int rivalPeerId, int attackerPeerId, Vector3 wreckPos, GameManager.CustomerData? stolenPassenger)
     {
         if (!Multiplayer.IsServer() || _phase != MatchPhase.Active)
@@ -1214,6 +1333,8 @@ public partial class TaxiMode : Node3D
         {
             _rivalsWreckedRun++;
             AddCityHeat(DistrictRules.HeatWreckGain);
+            if (_endlessRunActive)
+                _shiftRivalWrecksNoRocket++;
         }
 
         Kart wreckedKart = GameManager.Instance?.GetKart(rivalPeerId);
@@ -1227,7 +1348,7 @@ public partial class TaxiMode : Node3D
         bool isInterceptor = archetype == RivalArchetypeRules.RivalArchetype.MetroInterceptor;
         if (isInterceptor)
         {
-            _interceptorsWreckedRun++;
+            if (attackerPeerId == 1) _interceptorsWreckedRun++;
             CityHeat = 0.0f;
             _interceptorCooldown = DistrictRules.InterceptorCooldownSeconds;
             AlertBannerRequested?.Invoke("INTERCEPTOR WRECKED! HEAT CLEARED");
@@ -1279,17 +1400,7 @@ public partial class TaxiMode : Node3D
         float bestDistSq = float.MaxValue;
         foreach (Vector3 pos in TrackBuilder.Instance.IntersectionPositions)
         {
-            bool occupied = false;
-            foreach (var zone in _activeZones)
-            {
-                if (IsInstanceValid(zone) && !zone.IsQueuedForDeletion() && zone.GlobalPosition.DistanceSquaredTo(pos) < 1.0f)
-                {
-                    occupied = true;
-                    break;
-                }
-            }
-            if (occupied) continue;
-
+            if (IsStopOccupied(pos)) continue;
             float dSq = pos.DistanceSquaredTo(nearPos);
             if (dSq < bestDistSq)
             {
@@ -1299,7 +1410,7 @@ public partial class TaxiMode : Node3D
         }
 
         if (bestDistSq == float.MaxValue)
-            bestPos = TrackBuilder.Instance.IntersectionPositions[0];
+            return;
 
         var rescuedWealth = stolen.Wealth < GameManager.CustomerWealth.Medium
             ? GameManager.CustomerWealth.Medium
@@ -1320,6 +1431,38 @@ public partial class TaxiMode : Node3D
         };
         AddChild(rescuedZone);
         _activeZones.Add(rescuedZone);
+    }
+
+    public bool DailySetPaid { get; private set; }
+
+    private void TryAwardSoloCityAchievements(RunRecordManager.RunRecordData records)
+    {
+        if (!_endlessRunActive || records == null)
+            return;
+
+        if (_whiteGloveVipRun >= 3)
+            RunRecordManager.ApplyAchievement(records, "white_glove");
+        if (!_paidRepairUsedRun && _clearedShiftsRun >= 3)
+            RunRecordManager.ApplyAchievement(records, "zero_pit_ironman");
+        if (_shiftStyleTips >= 500)
+            RunRecordManager.ApplyAchievement(records, "drift_king");
+        if (_speedDemonEarnedRun)
+            RunRecordManager.ApplyAchievement(records, "speed_demon");
+        if (_shiftRivalWrecksNoRocket >= 3 && !_rocketFiredThisShift)
+            RunRecordManager.ApplyAchievement(records, "demolition_dispatch");
+        if (_bountiesCollectedRun >= 5)
+            RunRecordManager.ApplyAchievement(records, "bounty_hunter");
+        if (_interceptorsWreckedRun > 0)
+            RunRecordManager.ApplyAchievement(records, "cop_breaker");
+        if (_shiftSideFlakHits >= 3)
+        {
+            RunRecordManager.ApplyAchievement(records, "window_justice");
+            _shiftSideFlakHits = 0;
+        }
+        if (Array.TrueForAll(_districtFaresRun, count => count > 0))
+            RunRecordManager.ApplyAchievement(records, "district_tour");
+        if (_clearedShiftsRun >= 5)
+            RunRecordManager.ApplyAchievement(records, "shift_five_legend");
     }
 
     private void BankPendingProgression()
@@ -1350,10 +1493,19 @@ public partial class TaxiMode : Node3D
         int xp = ProgressionRules.ComputeCityRunXp(dNear, dMod, dFar, dCleanVip, shiftStart, shiftEnd, dBounties, dCrates) + dExtraXp;
         int scrap = ProgressionRules.ComputeCityRunScrap(shiftStart, shiftEnd, dBounties, dCrates) + dScannerScrap + dExtraScrap;
 
-        if (xp > 0 || scrap > 0 || dRivals > 0)
+        // Flak can earn a medal without a wreck or any other progression delta.
+        if (xp > 0 || scrap > 0 || dRivals > 0 || hasDistrictDelta || dInterceptors > 0 || _shiftSideFlakHits >= 3)
         {
             int vehicleOption = GameManager.Instance?.GetKart(1)?.VehicleOption ?? -1;
-            RunRecordManager.AwardProgression(xp, scrap, dRivals, 0, vehicleOption, out var summary);
+            RunRecordManager.AwardProgression(xp, scrap, dRivals, 0, vehicleOption, out var summary, records =>
+            {
+                RunRecordManager.ApplyDistrictProgress(records, dDistricts, dInterceptors);
+                int outer = dDistricts[(int)DistrictRules.DistrictId.Harbor] + dDistricts[(int)DistrictRules.DistrictId.Docks];
+                DailySetPaid |= DailyContracts.Apply(records, DailyContracts.Today,
+                    fares: dNear + dMod + dFar, outerFares: outer, wrecks: dRivals,
+                    clearedShift: shiftEnd >= shiftStart ? shiftEnd : 0);
+                TryAwardSoloCityAchievements(records);
+            });
             LastProgressionSummary = summary;
         }
         else if (LastProgressionSummary.NewRank == 0)
@@ -1361,9 +1513,6 @@ public partial class TaxiMode : Node3D
             var data = RunRecordManager.Load();
             LastProgressionSummary = new ProgressionRules.RunProgressionSummary(0, 0, data.DispatchXp, data.DispatchRank, data.DispatchRank);
         }
-
-        if (hasDistrictDelta || dInterceptors > 0)
-            RunRecordManager.RecordDistrictProgress(dDistricts, dInterceptors);
 
         _bankedNearFares = _nearFaresRun;
         _bankedModFares = _modFaresRun;
@@ -1446,7 +1595,8 @@ public partial class TaxiMode : Node3D
     {
         yield return Multiplayer.GetUniqueId();
         foreach (int peerId in Multiplayer.GetPeers())
-            yield return peerId;
+            if (GameManager.Instance?.IsReadyPeer(peerId) == true)
+                yield return peerId;
     }
 
     private IEnumerable<int> GetMatchPlayerIds()
@@ -1499,6 +1649,8 @@ public partial class TaxiMode : Node3D
     {
         foreach (int id in Multiplayer.GetPeers())
         {
+            if (GameManager.Instance?.IsReadyPeer(id) != true)
+                continue;
             RpcId(id, nameof(SyncMatchStateRpc), _timeRemaining, _matchActive, _winnerPeerId, (int)_phase, _countdownRemaining);
             PerfProbe.Count(PerfEvent.MatchStateRpcSent);
         }
@@ -1519,7 +1671,7 @@ public partial class TaxiMode : Node3D
             return;
         }
 
-        if (Multiplayer.GetPeers().Contains(peerId))
+        if (GameManager.Instance?.IsReadyPeer(peerId) == true)
             RpcId(peerId, nameof(SetDestinationRpc), destination);
     }
 

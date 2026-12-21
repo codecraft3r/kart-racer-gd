@@ -24,23 +24,23 @@ background_mode = 2
 sky = SubResource("Sky_night")
 background_color = Color(0.015, 0.022, 0.095, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.24, 0.28, 0.58, 1)
-ambient_light_energy = 0.54
+ambient_light_color = Color(0.68, 0.56, 0.85, 1)
+ambient_light_energy = 0.79
 tonemap_mode = 2
 glow_enabled = true
 glow_intensity = 0.72
 glow_strength = 0.82
 glow_bloom = 0.16
 fog_enabled = true
-fog_light_color = Color(0.19, 0.065, 0.24, 1)
-fog_density = 0.003
+fog_light_color = Color(0.54, 0.27, 0.51, 1)
+fog_density = 0.0042
 fog_sky_affect = 0.12
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_erduv"]
 render_priority = -1
 shader = ExtResource("3_4swda")
 shader_parameter/pixel_size = 2
-shader_parameter/color_steps = 28.0
+shader_parameter/color_steps = 40.0
 shader_parameter/dither_strength = 0.18
 shader_parameter/contrast = 1.03
 shader_parameter/saturation = 1.08
@@ -61,9 +61,9 @@ size = Vector2(2, 2)
 environment = SubResource("Environment_race")
 
 [node name="RaceSun" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.82, -0.55, 0)
-light_color = Color(1, 0.49, 0.29, 1)
-light_energy = 0.78
+rotation = Vector3(-0.57, 0.4556, 0)
+light_color = Color(1, 0.65, 0.44, 1)
+light_energy = 0.96
 shadow_enabled = true
 directional_shadow_mode = 1
 directional_shadow_split_1 = 0.15
@@ -73,6 +73,7 @@ directional_shadow_blend_splits = true
 position = Vector3(0, 10, -18)
 light_color = Color(0.12, 0.76, 1, 1)
 light_energy = 0.48
+light_cull_mask = 4
 omni_range = 105.0
 
 [node name="Ground" type="CSGBox3D" parent="."]
@@ -129,14 +130,14 @@ script = ExtResource("2_ta3w6")
 TargetVehiclePath = NodePath("../Kart")
 FollowSpeed = 7.0
 LookAtSpeed = 11.0
-BaseDistance = 5.4
-BaseHeight = 2.05
-SpeedPullback = 1.8
+BaseDistance = 4.88
+BaseHeight = 1.73
+SpeedPullback = 1.43
 SpeedLift = 0.45
-LookHeight = 0.8
+LookHeight = 0.88
 LookAheadDistance = 8.0
-MinFov = 64.0
-MaxFov = 86.0
+MinFov = 56.0
+MaxFov = 77.0
 FovLerpSpeed = 6.5
 MaxRollDegrees = 2.8
 RollResponse = 0.176
@@ -153,4 +154,4 @@ script = ExtResource("8_rain_vfx")
 [node name="RetroNeonCabShell" parent="." instance=ExtResource("5_vrua2")]
 KartPath = NodePath("../Kart")
 PostProcessMeshPath = NodePath("../Camera3D/MeshInstance3D")
-DefaultPixelation = 2
+DefaultPixelation = 1

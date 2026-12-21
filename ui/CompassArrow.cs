@@ -4,12 +4,12 @@ using System;
 public partial class CompassArrow : Node3D
 {
     private MeshInstance3D _meshInstance;
+    private StandardMaterial3D _arrowMaterial;
+    private Color? _objectiveColor;
     private float _timeAccumulator = 0.0f;
 
-    // The arrow hugs the roof of the cab. It used to be a 2 m opaque cone sitting 2.6 m up,
-    // and even a 0.72 m cone at 2 m reads as a screen-filling slab because the chase camera
-    // sits only ~5.8 m behind it. Keep it small, low, and translucent.
-    private const float HoverHeight = 1.5f;
+    // Keep the direction silhouette readable even when aimed away from the camera.
+    private const float HoverHeight = 2.78f;
     private const float BobAmplitude = 0.07f;
     private const float BobSpeed = 4.5f;
     private const float HideWithinMeters = 7.0f;
@@ -17,21 +17,46 @@ public partial class CompassArrow : Node3D
 
     public override void _Ready()
     {
-        // 1. Create arrow visual programmatically: a slim hologram chevron, not a solid cone.
-        var arrowMesh = new CylinderMesh
+        using var shape = new SurfaceTool();
+        shape.Begin(Mesh.PrimitiveType.Triangles);
+        // Slightly slimmer silhouette keeps the destination readable with less center occlusion.
+        var points = new Vector2[] { new(0,.34f), new(.33f,.00f), new(.14f,.00f),
+            new(.14f,-.31f), new(-.14f,-.31f), new(-.14f,0), new(-.33f,0) };
+        Color faceCenter = new(0.78f, 0.98f, 0.78f);
+        Color faceEdge = Colors.White;
+        Color sideFront = new(0.30f, 0.56f, 0.26f);
+        Color sideBack = new(0.14f, 0.30f, 0.12f);
+        var back = new Vector3(0, -0.062f, -0.064f);
+        for (int i = 0; i < points.Length; ++i)
         {
-            TopRadius = 0.0f,      // Cone tip pointing forward
-            BottomRadius = 0.17f,
-            Height = 0.46f,
-            RadialSegments = 6
-        };
-
-        var arrowMaterial = new StandardMaterial3D
+            int j = (i + 1) % points.Length;
+            Vector3 a = new(points[i].X, points[i].Y, 0);
+            Vector3 b = new(points[j].X, points[j].Y, 0);
+            // Front face: bright rim with a softer center gives shape without losing loudness.
+            shape.SetColor(faceCenter);
+            shape.AddVertex(Vector3.Zero);
+            shape.SetColor(faceEdge);
+            shape.AddVertex(a);
+            shape.SetColor(faceEdge);
+            shape.AddVertex(b);
+            // Side extrusion: darker back edge gives a crisp bevel against dusk/rain.
+            shape.SetColor(sideFront);
+            shape.AddVertex(a);
+            shape.SetColor(sideBack);
+            shape.AddVertex(a + back);
+            shape.SetColor(sideFront);
+            shape.AddVertex(b);
+            shape.SetColor(sideFront);
+            shape.AddVertex(b);
+            shape.SetColor(sideBack);
+            shape.AddVertex(a + back);
+            shape.SetColor(sideBack);
+            shape.AddVertex(b + back);
+        }
+        var arrowMesh = shape.Commit();
+        _arrowMaterial = new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.0f, 0.95f, 1.0f, 0.42f), // Glowing neon cyan
-            EmissionEnabled = true,
-            Emission = new Color(0.0f, 0.95f, 1.0f) * 1.4f,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            VertexColorUseAsAlbedo = true,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled,
             NoDepthTest = false
@@ -41,10 +66,8 @@ public partial class CompassArrow : Node3D
         {
             Name = "ArrowMesh",
             Mesh = arrowMesh,
-            MaterialOverride = arrowMaterial,
-            // Cylinder stands vertical by default, rotate it so the tip points forward (-Z)
-            Rotation = new Vector3(-Mathf.Pi / 2.0f, 0.0f, 0.0f),
-            Position = new Vector3(0.0f, 0.0f, -0.23f) // Offset so pivot is at the tail
+            MaterialOverride = _arrowMaterial,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         AddChild(_meshInstance);
 
@@ -80,7 +103,7 @@ public partial class CompassArrow : Node3D
         Vector3 targetPos = new(target.WorldPosition.X, GlobalPosition.Y, target.WorldPosition.Z);
         Color arrowColor = target.Color;
 
-        // Fade the cue out as the objective arrives so it never sits on top of the pickup or
+        // Shrink the cue out as the objective arrives so it never sits on top of the pickup or
         // drop-off marker it is pointing at.
         float distance = GlobalPosition.DistanceTo(targetPos);
         if (distance <= HideWithinMeters)
@@ -90,17 +113,23 @@ public partial class CompassArrow : Node3D
         }
 
         Visible = true;
-        float alpha = Mathf.Lerp(0.16f, 0.44f, Mathf.Clamp((distance - HideWithinMeters) / (FullOpacityMeters - HideWithinMeters), 0.0f, 1.0f));
-        if (GlobalPosition.DistanceSquaredTo(targetPos) > 0.2f)
+        var camera = GetViewport().GetCamera3D();
+        if (camera == null) return;
+        // Keep the cue off the vanishing point as the camera pulls back.
+        Position += Vector3.Up * Mathf.Clamp((camera.GlobalPosition.DistanceTo(parentKart.GlobalPosition) - 5.3f) * .36f, 0f, .86f);
+        var basis = camera.GlobalBasis.Orthonormalized();
+        var heading = targetPos - GlobalPosition;
+        var right = basis.X;
+        right.Y = 0f;
+        right = right.Normalized();
+        float angle = Mathf.Atan2(-heading.Dot(right), heading.Dot(Vector3.Up.Cross(right)));
+        float t = Mathf.SmoothStep(HideWithinMeters, FullOpacityMeters, distance);
+        _meshInstance.GlobalBasis = basis * new Basis(Vector3.Back, angle)
+            * Basis.FromScale(Vector3.One * Mathf.Lerp(.42f, .80f, t));
+        if (_objectiveColor != arrowColor)
         {
-            LookAt(targetPos, Vector3.Up);
-
-            var material = _meshInstance?.MaterialOverride as StandardMaterial3D;
-            if (material != null)
-            {
-                material.AlbedoColor = new Color(arrowColor.R, arrowColor.G, arrowColor.B, alpha);
-                material.Emission = arrowColor * 1.2f;
-            }
+            _objectiveColor = arrowColor;
+            _arrowMaterial.AlbedoColor = arrowColor.Lerp(new Color("58ff35"), .70f);
         }
     }
 }

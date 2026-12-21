@@ -28,6 +28,7 @@ public partial class DistantSkyline : Node3D
     private const float BayStart = 100f;
     private const float BayEnd = 320f;
     private enum BuildingStyle { Hotel, DecoTower, GlassTower, Terrace }
+    private enum LandmarkKind { None, DecoSpire, SplitCrownHotel }
     private readonly record struct FacadeInstance(Transform3D Transform, Color Design);
     private Shader _facade;
     private int _towerCount;
@@ -161,6 +162,33 @@ public partial class DistantSkyline : Node3D
         if (_highway != null) _highway.Visible = active;
     }
 
+    // Local to TrackBuilder so these do not drift with the parallax skyline.
+    // Water and launches share the expressway facade shader and one draw call.
+    internal static void AddCityHarbor(Node3D city, Vector3 center, float width, float depth)
+    {
+        const float reach = 200f;
+        var sections = new List<FacadeInstance>(60);
+        foreach (int side in new[] { -1, 1 })
+        {
+            float x = (width + reach) * .5f * side;
+            float z = (depth + reach) * .5f * side;
+            // The thin waterline covers the old support plane outside the rail.
+            sections.Add(BoxInstance(center + new Vector3(x, -.92f, 0),
+                new Vector3(reach, 1, depth + 2 * reach), new Color(0, 0, 0, .5f)));
+            sections.Add(BoxInstance(center + new Vector3(0, -.92f, z),
+                new Vector3(width, 1, reach), new Color(0, 1f / 3f, 0, .5f)));
+            // Deliberate gaps preserve long views between the moorings.
+            AddLaunch(sections, center + new Vector3((width * .5f + 28f) * side, .08f, depth * .29f * side), .98f, true);
+            AddLaunch(sections, center + new Vector3((width * .5f + (side > 0 ? 36f : 15f)) * side, .08f, depth * -.19f * side), 1.26f, false);
+            AddLaunch(sections, center + new Vector3(width * .17f * side, .08f, (depth * .5f + 27f) * side), 1.12f, true);
+            AddLaunch(sections, center + new Vector3(width * -.28f * side, .08f, (depth * .5f + 17f) * side), .90f, false);
+        }
+        var size = new Vector3(width + 2 * reach, 8, depth + 2 * reach);
+        AddInstancedBand(city, "HarborWater", sections,
+            new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/night_facade.gdshader") },
+            new Aabb(center - size * .5f + Vector3.Up, size));
+    }
+
     private static void AddWaterfront(List<FacadeInstance> instances)
     {
         // Use the same opaque box batch as the hotels. Custom alpha 0.5
@@ -287,13 +315,33 @@ public partial class DistantSkyline : Node3D
                 span = Mathf.Sign(span) * (26f + Mathf.Abs(span));
             float depth = radius + random.RandfRange(-16f, 16f);
             Vector3 position = alongX ? new Vector3(span, 0f, side * depth) : new Vector3(side * depth, 0f, span);
+            // Keep the east shore in open water, including at the two ends of the strip.
+            if (!alongX && side > 0 || alongX && span > 134f)
+                position.X = -position.X;
             float height = random.RandfRange(20f, maxHeight);
             float width = random.RandfRange(5f, 12f);
             float depthSize = random.RandfRange(5f, 12f);
 
             BuildingStyle style = (BuildingStyle)((index / 3 + seed) % 4);
+            float palette = index % 17 / 17f;
+            float windows = (index * 7) % 19 / 19f;
+            LandmarkKind landmark = LandmarkKind.None;
+            if (maxHeight >= 60f)
+            {
+                if (index == 5) landmark = LandmarkKind.DecoSpire;
+                else if (index == 23) landmark = LandmarkKind.SplitCrownHotel;
+            }
+
+            if (landmark != LandmarkKind.None)
+            {
+                AddLandmark(towerTransforms, crownTransforms, position,
+                    new Vector3(width, height, depthSize), palette, windows, landmark, side);
+                _towerCount++;
+                continue;
+            }
+
             AddBuilding(towerTransforms, position, new Vector3(width, height, depthSize), style,
-                index % 17 / 17f, (index * 7) % 19 / 19f, profile: true);
+                palette, windows, profile: true);
             _towerCount++;
 
             if (index % 3 == 0)
@@ -312,6 +360,46 @@ public partial class DistantSkyline : Node3D
         AddInstancedBand(band, "SkylineTowers", towerTransforms, bodyMaterial, bandBounds);
         AddInstancedBand(band, "SkylineCrowns", crownTransforms, crownMaterial, bandBounds);
         return crownMaterial;
+    }
+
+    private static void AddLandmark(List<FacadeInstance> towers, List<FacadeInstance> crowns, Vector3 ground,
+        Vector3 size, float palette, float windows, LandmarkKind landmark, float side)
+    {
+        switch (landmark)
+        {
+            case LandmarkKind.DecoSpire:
+            {
+                // Stepped art-deco spire: slim setbacks, central spire, off-center beacon.
+                float w = Mathf.Max(5.5f, size.X * 0.82f);
+                float d = Mathf.Max(5.5f, size.Z * 0.82f);
+                float h = Mathf.Clamp(size.Y + 10f, 52f, 74f);
+                var design = new Color(Mathf.Clamp(palette * 0.55f + 0.18f, 0f, 1f), (float)BuildingStyle.DecoTower / 3f, windows, 0f);
+                towers.Add(BoxInstance(ground, new Vector3(w, h * 0.62f, d), design));
+                towers.Add(BoxInstance(ground + Vector3.Up * (h * 0.62f), new Vector3(w * 0.72f, h * 0.14f, d * 0.76f), design));
+                towers.Add(BoxInstance(ground + Vector3.Up * (h * 0.76f), new Vector3(w * 0.44f, h * 0.12f, d * 0.52f), new Color(design.R, design.G, windows, 1f)));
+                towers.Add(BoxInstance(ground + Vector3.Up * (h * 0.88f), new Vector3(w * 0.18f, h * 0.14f, d * 0.18f), new Color(design.R, 1f / 3f, windows, 1f)));
+                Vector3 beacon = ground + new Vector3(side * w * 0.28f, h * 0.76f, 0f);
+                towers.Add(BoxInstance(beacon, new Vector3(w * 0.10f, h * 0.18f, d * 0.10f), new Color(design.R, 1f / 3f, windows, 0.75f)));
+                crowns.Add(BoxInstance(beacon + Vector3.Up * (h * 0.18f), new Vector3(w * 0.14f, 0.7f, d * 0.14f), Colors.White));
+                break;
+            }
+            case LandmarkKind.SplitCrownHotel:
+            {
+                // Hotel massing with an asymmetrical split-lit crown.
+                float w = size.X * 1.08f;
+                float d = size.Z * 1.02f;
+                float h = Mathf.Clamp(size.Y + 4f, 38f, 62f);
+                var hotel = new Color(Mathf.Clamp(palette + 0.12f, 0f, 1f), (float)BuildingStyle.Hotel / 3f, windows, 0f);
+                towers.Add(BoxInstance(ground, new Vector3(w, h * 0.72f, d), hotel));
+                towers.Add(BoxInstance(ground + Vector3.Up * Mathf.Min(2.8f, h * 0.2f), new Vector3(w * 1.05f, 0.25f, d * 1.05f), new Color(hotel.R, hotel.G, windows, 1f)));
+                // Split crown: one lit cap and one darker service block.
+                towers.Add(BoxInstance(ground + new Vector3(-w * 0.18f, h * 0.72f, 0f), new Vector3(w * 0.52f, h * 0.18f, d * 0.62f), new Color(hotel.R, hotel.G, windows, 1f)));
+                towers.Add(BoxInstance(ground + new Vector3(w * 0.22f, h * 0.72f, 0f), new Vector3(w * 0.34f, h * 0.12f, d * 0.50f), new Color(hotel.R, (float)BuildingStyle.GlassTower / 3f, Mathf.Clamp(windows * 0.5f, 0f, 1f), 0.75f)));
+                // Off-center crown beacon keeps the silhouette readable.
+                crowns.Add(BoxInstance(ground + new Vector3(-w * 0.22f, h * 0.90f, 0f), new Vector3(w * 0.20f, 0.7f, d * 0.20f), Colors.White));
+                break;
+            }
+        }
     }
 
     private static FacadeInstance BoxInstance(Vector3 ground, Vector3 size, Color design)
@@ -477,6 +565,7 @@ public partial class DistantSkyline : Node3D
             float radius = palmRng.RandfRange(128f, 152f);
             float x = Mathf.Sin(angle) * radius;
             float z = Mathf.Cos(angle) * radius;
+            if (x > 104f) continue;
             float heightScale = palmRng.RandfRange(0.95f, 1.55f);
             float widthScale = heightScale * palmRng.RandfRange(0.9f, 1.12f);
             float yaw = palmRng.RandfRange(0f, Mathf.Tau);
@@ -490,7 +579,10 @@ public partial class DistantSkyline : Node3D
 
     private static ArrayMesh _palmMesh;
     private static StandardMaterial3D _palmTrunkMaterial;
-    private static StandardMaterial3D _palmFrondMaterial;
+    private static ShaderMaterial _palmFrondMaterial;
+
+    internal static void SetPalmMotion(bool reduced) =>
+        _palmFrondMaterial?.SetShaderParameter("wind_strength", reduced ? 0f : 1f);
 
     private static void EnsurePalmAssets()
     {
@@ -499,39 +591,37 @@ public partial class DistantSkyline : Node3D
 
         _palmTrunkMaterial = new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.055f, 0.024f, 0.075f),
-            Roughness = 0.85f,
+            AlbedoColor = new Color(0.07f, 0.03f, 0.09f),
+            Roughness = 0.9f,
             EmissionEnabled = true,
-            Emission = new Color(0.16f, 0.045f, 0.14f),
-            EmissionEnergyMultiplier = 0.25f
+            Emission = new Color(0.22f, 0.06f, 0.10f),
+            EmissionEnergyMultiplier = 0.28f
         };
 
-        _palmFrondMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.025f, 0.022f, 0.065f),
-            Roughness = 0.72f,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            EmissionEnabled = true,
-            Emission = new Color(0.05f, 0.12f, 0.18f),
-            EmissionEnergyMultiplier = 0.2f
-        };
+        _palmFrondMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/palm_fronds.gdshader") };
+        SetPalmMotion(AccessibilitySettings.ReducedMotion);
 
         var mesh = new ArrayMesh();
 
-        // Surface 0: curved, segmented palm trunk
+        // Surface 0: thicker leaning segmented trunk (7 segs * 6 sides * 2 tris = 84)
         var trunkSt = new SurfaceTool();
         trunkSt.Begin(Mesh.PrimitiveType.Triangles);
         const int trunkSegments = 7;
-        const int trunkSides = 5;
-        const float trunkHeight = 7.4f;
+        const int trunkSides = 6;
+        const float trunkHeight = 8.0f;
         for (int seg = 0; seg < trunkSegments; seg++)
         {
             float t0 = (float)seg / trunkSegments;
             float t1 = (float)(seg + 1) / trunkSegments;
-            Vector3 c0 = new Vector3(Mathf.Sin(t0 * 1.15f) * 0.42f, t0 * trunkHeight, t0 * 0.22f);
-            Vector3 c1 = new Vector3(Mathf.Sin(t1 * 1.15f) * 0.42f, t1 * trunkHeight, t1 * 0.22f);
-            float r0 = Mathf.Lerp(0.28f, 0.12f, t0);
-            float r1 = Mathf.Lerp(0.28f, 0.12f, t1);
+            // Leaning sweep with a gentle S-curve; segmented bulge at joints.
+            float lean0 = Mathf.Sin(t0 * 1.28f) * 0.48f;
+            float lean1 = Mathf.Sin(t1 * 1.28f) * 0.48f;
+            Vector3 c0 = new Vector3(lean0, t0 * trunkHeight, t0 * 0.18f);
+            Vector3 c1 = new Vector3(lean1, t1 * trunkHeight, t1 * 0.18f);
+            float segBulge0 = 1f + 0.10f * Mathf.Cos(t0 * trunkSegments * Mathf.Pi);
+            float segBulge1 = 1f + 0.10f * Mathf.Cos(t1 * trunkSegments * Mathf.Pi);
+            float r0 = Mathf.Lerp(0.36f, 0.14f, t0) * segBulge0;
+            float r1 = Mathf.Lerp(0.36f, 0.14f, t1) * segBulge1;
             for (int side = 0; side < trunkSides; side++)
             {
                 float a0 = Mathf.Tau * side / trunkSides;
@@ -540,8 +630,8 @@ public partial class DistantSkyline : Node3D
                 Vector3 p01 = c0 + new Vector3(Mathf.Cos(a1) * r0, 0f, Mathf.Sin(a1) * r0);
                 Vector3 p10 = c1 + new Vector3(Mathf.Cos(a0) * r1, 0f, Mathf.Sin(a0) * r1);
                 Vector3 p11 = c1 + new Vector3(Mathf.Cos(a1) * r1, 0f, Mathf.Sin(a1) * r1);
-                Vector3 n0 = new Vector3(Mathf.Cos(a0), 0.1f, Mathf.Sin(a0)).Normalized();
-                Vector3 n1 = new Vector3(Mathf.Cos(a1), 0.1f, Mathf.Sin(a1)).Normalized();
+                Vector3 n0 = new Vector3(Mathf.Cos(a0), 0.12f, Mathf.Sin(a0)).Normalized();
+                Vector3 n1 = new Vector3(Mathf.Cos(a1), 0.12f, Mathf.Sin(a1)).Normalized();
                 trunkSt.SetNormal(n0); trunkSt.AddVertex(p00);
                 trunkSt.SetNormal(n1); trunkSt.AddVertex(p01);
                 trunkSt.SetNormal(n1); trunkSt.AddVertex(p11);
@@ -553,47 +643,102 @@ public partial class DistantSkyline : Node3D
         trunkSt.Commit(mesh);
         mesh.SurfaceSetMaterial(0, _palmTrunkMaterial);
 
-        // Surface 1: arching crown of palm fronds
+        // Surface 1: full two-tier coconut fronds with a broad canoe profile
+        // (11 fronds * 5 steps * 4 tris = 220, total 304)
         var frondSt = new SurfaceTool();
         frondSt.Begin(Mesh.PrimitiveType.Triangles);
-        Vector3 crownTop = new Vector3(Mathf.Sin(1.15f) * 0.42f, trunkHeight, 0.22f);
-        const int frondCount = 9;
-        const int frondSteps = 4;
-        for (int f = 0; f < frondCount; f++)
+        Vector3 crownTop = new Vector3(Mathf.Sin(1.28f) * 0.48f, trunkHeight, 0.18f);
+        // Sun-warmed emerald body, amber/coral lit facets, plum-teal underside.
+        Color emerald = new Color(0.12f, 0.46f, 0.22f);
+        Color deepEmerald = new Color(0.05f, 0.27f, 0.15f);
+        Color teal = new Color(0.04f, 0.20f, 0.18f);
+        Color plum = new Color(0.20f, 0.06f, 0.17f);
+        Color amber = new Color(1.0f, 0.60f, 0.26f);
+        Color coral = new Color(1.0f, 0.44f, 0.38f);
+        Color peachEdge = new Color(1.0f, 0.78f, 0.50f);
+
+        // Two tiers: lower skirt (6) then upper crown (5).
+        for (int tier = 0; tier < 2; tier++)
         {
-            float yaw = Mathf.Tau * f / frondCount + (f % 2 == 0 ? 0.12f : -0.1f);
-            float pitchLift = f % 3 == 0 ? 1.15f : 0.72f;
-            float length = f % 2 == 0 ? 3.4f : 2.9f;
-            Vector3 dir = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
-            Vector3 side = new Vector3(-dir.Z, 0f, dir.X);
+            int frondCount = tier == 0 ? 6 : 5;
+            const int frondSteps = 5;
+            float tierYawOffset = tier == 0 ? 0.18f : -0.12f;
+            float tierLift = tier == 0 ? 1.05f : 1.52f;
+            float tierDroop = tier == 0 ? 2.15f : 1.72f;
+            float tierLength = tier == 0 ? 3.00f : 2.40f;
+            float tierWidth = tier == 0 ? 1.0f : 0.88f;
+            Vector3 tierOrigin = crownTop + new Vector3(0f, tier == 0 ? -0.30f : 0.10f, 0f);
 
-            for (int s = 0; s < frondSteps; s++)
+            for (int f = 0; f < frondCount; f++)
             {
-                float u0 = (float)s / frondSteps;
-                float u1 = (float)(s + 1) / frondSteps;
-                float y0 = pitchLift * u0 - 1.55f * u0 * u0;
-                float y1 = pitchLift * u1 - 1.55f * u1 * u1;
-                float w0 = Mathf.Sin(Mathf.Clamp(u0, 0.08f, 1f) * Mathf.Pi) * 0.58f + (1f - u0) * 0.12f;
-                float w1 = Mathf.Sin(Mathf.Clamp(u1, 0.08f, 1f) * Mathf.Pi) * 0.58f + (1f - u1) * 0.12f;
-                float droop0 = 0.18f * w0;
-                float droop1 = 0.18f * w1;
+                // Deterministic per-frond variation keeps the tuft irregular.
+                float v = Mathf.Sin(f * 2.399f + tier * 1.71f) * 0.5f + 0.5f;
+                float q = Mathf.Sin(f * 4.117f + 0.9f) * 0.5f + 0.5f;
+                float yaw = Mathf.Tau * f / frondCount + tierYawOffset + Mathf.Lerp(-0.13f, 0.13f, v);
+                float length = tierLength * Mathf.Lerp(0.90f, 1.10f, v);
+                float lift = tierLift * Mathf.Lerp(0.90f, 1.12f, q);
+                float droop = tierDroop * Mathf.Lerp(0.92f, 1.10f, 1f - v);
+                float tipCurl = Mathf.Lerp(0.20f, 0.40f, q);
+                float widthScale = tierWidth * Mathf.Lerp(0.90f, 1.12f, q);
+                float sweep = (f % 2 == 0 ? 1f : -1f) * Mathf.Lerp(0.16f, 0.30f, v);
+                Color sunBase = amber.Lerp(coral, v);
+                Vector3 dir = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
+                Vector3 side = new Vector3(-dir.Z, 0f, dir.X);
+                Vector3 sweepDir = side * sweep;
 
-                Vector3 c0 = crownTop + dir * (u0 * length) + Vector3.Up * y0;
-                Vector3 c1 = crownTop + dir * (u1 * length) + Vector3.Up * y1;
+                for (int s = 0; s < frondSteps; s++)
+                {
+                    float u0 = (float)s / frondSteps;
+                    float u1 = (float)(s + 1) / frondSteps;
+                    // Arch up, then a long coconut-palm droop that curls at the tip.
+                    float y0 = lift * u0 - droop * u0 * u0 - tipCurl * u0 * u0 * u0;
+                    float y1 = lift * u1 - droop * u1 * u1 - tipCurl * u1 * u1 * u1;
+                    // Broad canoe profile: full past the middle, tapering to a fine tip.
+                    float w0 = (Mathf.Sin(Mathf.Clamp(u0, 0.03f, 1f) * Mathf.Pi) * 0.52f + (1f - u0) * 0.14f) * widthScale;
+                    float w1 = (Mathf.Sin(Mathf.Clamp(u1, 0.03f, 1f) * Mathf.Pi) * 0.52f + (1f - u1) * 0.14f) * widthScale;
+                    // Shallow V fold: two readable facets instead of a needle.
+                    float fold0 = 0.27f * w0 + 0.06f;
+                    float fold1 = 0.27f * w1 + 0.06f;
 
-                Vector3 l0 = c0 - side * w0 - Vector3.Up * droop0;
-                Vector3 r0 = c0 + side * w0 - Vector3.Up * droop0;
-                Vector3 l1 = c1 - side * w1 - Vector3.Up * droop1;
-                Vector3 r1 = c1 + side * w1 - Vector3.Up * droop1;
+                    Vector3 c0 = tierOrigin + dir * (u0 * length) + sweepDir * (u0 * u0) + Vector3.Up * y0;
+                    Vector3 c1 = tierOrigin + dir * (u1 * length) + sweepDir * (u1 * u1) + Vector3.Up * y1;
+                    c0 += Vector3.Up * (0.06f * (1f - u0));
+                    c1 += Vector3.Up * (0.06f * (1f - u1));
 
-                // Two angled leaflets meeting along the midrib for clean 3D silhouette from any angle
-                frondSt.SetNormal((Vector3.Up + side * 0.45f).Normalized());
-                frondSt.AddVertex(c0); frondSt.AddVertex(r0); frondSt.AddVertex(r1);
-                frondSt.AddVertex(c0); frondSt.AddVertex(r1); frondSt.AddVertex(c1);
+                    Vector3 l0 = c0 - side * w0 - Vector3.Up * fold0;
+                    Vector3 r0 = c0 + side * w0 - Vector3.Up * fold0;
+                    Vector3 l1 = c1 - side * w1 - Vector3.Up * fold1;
+                    Vector3 r1 = c1 + side * w1 - Vector3.Up * fold1;
 
-                frondSt.SetNormal((Vector3.Up - side * 0.45f).Normalized());
-                frondSt.AddVertex(c0); frondSt.AddVertex(l1); frondSt.AddVertex(l0);
-                frondSt.AddVertex(c0); frondSt.AddVertex(c1); frondSt.AddVertex(l1);
+                    Color mid0 = emerald.Lerp(deepEmerald, u0);
+                    Color mid1 = emerald.Lerp(deepEmerald, u1);
+                    Color sun0 = sunBase.Lerp(peachEdge, u0);
+                    Color sun1 = sunBase.Lerp(peachEdge, u1);
+                    Color shade0 = teal.Lerp(plum, u0);
+                    Color shade1 = teal.Lerp(plum, u1);
+
+                    // Upper sunlit facet: warm edge catching the sunset.
+                    Vector3 nR = (Vector3.Up * 0.75f + side * 0.85f - dir * 0.08f).Normalized();
+                    frondSt.SetNormal(nR);
+                    frondSt.SetUV(new Vector2(u0, 0f)); frondSt.SetColor(mid0); frondSt.AddVertex(c0);
+                    frondSt.SetUV(new Vector2(u0, 0f)); frondSt.SetColor(sun0); frondSt.AddVertex(r0);
+                    frondSt.SetUV(new Vector2(u1, 0f)); frondSt.SetColor(sun1); frondSt.AddVertex(r1);
+                    frondSt.SetNormal(nR);
+                    frondSt.SetUV(new Vector2(u0, 0f)); frondSt.SetColor(mid0); frondSt.AddVertex(c0);
+                    frondSt.SetUV(new Vector2(u1, 0f)); frondSt.SetColor(sun1); frondSt.AddVertex(r1);
+                    frondSt.SetUV(new Vector2(u1, 0f)); frondSt.SetColor(mid1); frondSt.AddVertex(c1);
+
+                    // Lower facet: cooler plum-teal underside for the two-tone read.
+                    Vector3 nL = (Vector3.Up * 0.55f - side * 0.95f - dir * 0.05f).Normalized();
+                    frondSt.SetNormal(nL);
+                    frondSt.SetUV(new Vector2(u0, 0f)); frondSt.SetColor(mid0); frondSt.AddVertex(c0);
+                    frondSt.SetUV(new Vector2(u1, 0f)); frondSt.SetColor(shade1); frondSt.AddVertex(l1);
+                    frondSt.SetUV(new Vector2(u0, 0f)); frondSt.SetColor(shade0); frondSt.AddVertex(l0);
+                    frondSt.SetNormal(nL);
+                    frondSt.SetUV(new Vector2(u0, 0f)); frondSt.SetColor(mid0); frondSt.AddVertex(c0);
+                    frondSt.SetUV(new Vector2(u1, 0f)); frondSt.SetColor(mid1); frondSt.AddVertex(c1);
+                    frondSt.SetUV(new Vector2(u1, 0f)); frondSt.SetColor(shade1); frondSt.AddVertex(l1);
+                }
             }
         }
         frondSt.Commit(mesh);

@@ -11,11 +11,20 @@ public partial class RocketProjectile : Node3D
 
     private float _lifetime = 4.0f;
     private bool _detonated;
+    private PhysicsRayQueryParameters3D _rayQuery;
     private MeshInstance3D _missileMesh;
     private OmniLight3D _trailLight;
 
     public override void _Ready()
     {
+        // One query per rocket, reused for every physics tick while it is alive.
+        _rayQuery = new PhysicsRayQueryParameters3D
+        {
+            CollideWithBodies = true,
+            CollideWithAreas = false,
+            CollisionMask = 1 // Collide with world & vehicles
+        };
+
         var capsule = new CylinderMesh
         {
             TopRadius = 0.08f,
@@ -41,6 +50,7 @@ public partial class RocketProjectile : Node3D
 
         _trailLight = new OmniLight3D
         {
+            LightCullMask = 4,
             Name = "TrailLight",
             LightColor = new Color(1.0f, 0.45f, 0.1f),
             LightEnergy = 1.8f,
@@ -70,12 +80,10 @@ public partial class RocketProjectile : Node3D
         var spaceState = GetWorld3D()?.DirectSpaceState;
         if (spaceState != null)
         {
-            var query = PhysicsRayQueryParameters3D.Create(GlobalPosition, nextPos);
-            query.CollideWithBodies = true;
-            query.CollideWithAreas = false;
-            query.CollisionMask = 1; // Collide with world & vehicles
+            _rayQuery.From = GlobalPosition;
+            _rayQuery.To = nextPos;
 
-            var hit = spaceState.IntersectRay(query);
+            using var hit = spaceState.IntersectRay(_rayQuery);
             if (hit.Count > 0)
             {
                 GlobalPosition = (Vector3)hit["position"];
@@ -85,6 +93,12 @@ public partial class RocketProjectile : Node3D
         }
 
         GlobalPosition = nextPos;
+    }
+
+    public override void _ExitTree()
+    {
+        _rayQuery?.Dispose();
+        _rayQuery = null;
     }
 
     public void Detonate()
@@ -101,15 +115,16 @@ public partial class RocketProjectile : Node3D
             var spaceState = GetWorld3D()?.DirectSpaceState;
             if (spaceState != null)
             {
-                var sphereQuery = new PhysicsShapeQueryParameters3D();
-                var sphere = new SphereShape3D { Radius = BlastRadius };
+                using var sphereQuery = new PhysicsShapeQueryParameters3D();
+                using var sphere = new SphereShape3D { Radius = BlastRadius };
                 sphereQuery.Shape = sphere;
                 sphereQuery.Transform = new Transform3D(Basis.Identity, explosionPos);
                 sphereQuery.CollisionMask = 1;
 
                 var results = spaceState.IntersectShape(sphereQuery, 16);
-                foreach (var result in results)
+                for (int i = 0; i < results.Count; i++)
                 {
+                    using var result = results[i];
                     if (result.TryGetValue("collider", out var colliderObj) && colliderObj.As<GodotObject>() is Kart kart)
                     {
                         if (kart.OwnerPeerId == SourcePeerId && _lifetime > 3.85f)
@@ -126,7 +141,7 @@ public partial class RocketProjectile : Node3D
                         float falloff = Mathf.Clamp(1.0f - (dist / BlastRadius), 0.2f, 1.0f);
                         int damage = Mathf.RoundToInt(BaseDamage * falloff);
 
-                        kart.ApplyCrownImpact(explosionPos, 12.0f + 10.0f * falloff);
+                        kart.ApplyCabImpact(explosionPos, 12.0f + 10.0f * falloff);
                         GameManager.Instance?.ApplyVehicleDamageFrom(kart.OwnerPeerId, damage, SourcePeerId);
                         if (kart.OwnerPeerId != SourcePeerId)
                             GameManager.Instance?.GetKart(SourcePeerId)?.RecordBrawlEvent();
@@ -180,6 +195,7 @@ public partial class RocketProjectile : Node3D
 
         var flashLight = new OmniLight3D
         {
+            LightCullMask = 4,
             LightColor = new Color(1.0f, 0.6f, 0.1f),
             // Reduced motion keeps the blast readable without the bright spike.
             LightEnergy = AccessibilitySettings.ReducedMotion ? 1.2f : 4.0f,

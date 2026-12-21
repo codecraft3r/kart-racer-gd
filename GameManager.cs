@@ -10,7 +10,7 @@ public partial class GameManager : Node
         NetworkHidden
     }
 
-    public readonly record struct FarePayoutBreakdown(int BaseFare, int CleanDrivingBonus, int StyleTip, int PanicDeduction, int FinalPayout);
+    public readonly record struct FarePayoutBreakdown(int BaseFare, int CleanDrivingBonus, int StyleTip, int PanicDeduction, int FinalPayout, bool Golden = false, int DriftTip = 0);
     public static GameManager Instance { get; private set; }
 
     [Export] public int SoloAiCount { get; set; } = 2;
@@ -19,6 +19,17 @@ public partial class GameManager : Node
 
     private const string KartScenePath = "res://kart.tscn";
     private const double SnapshotInterval = 1.0 / 20.0;
+
+    // A connected transport may still be loading the seed and replacing the lobby.
+    // Only the reliable scene-ready handshake makes match node paths safe to target.
+    private readonly HashSet<int> _readyPeers = new();
+    internal bool IsReadyPeer(int id) => _readyPeers.Contains(id);
+
+    internal void SendToDrivers(Node source, StringName method, params Variant[] args)
+    {
+        foreach (int peerId in _readyPeers)
+            source.RpcId(peerId, method, args);
+    }
 
     private readonly Dictionary<int, Kart> _playerKarts = new();
     private readonly Dictionary<int, PlayerState> _playerStates = new();
@@ -29,8 +40,8 @@ public partial class GameManager : Node
     private readonly List<Kart> _aiKarts = new();
     private readonly RivalLivery[] _rivalLiveries =
     {
-        new("3552ec", "37f2ff", "4cfbff"),
-        new("ef3856", "fff2ca", "ff7592")
+        new("3d55a0", "67d4ed", "4cfbff"),
+        new("a8385a", "ffe6c0", "ff7592")
     };
 
     public override void _Ready()
@@ -72,9 +83,6 @@ public partial class GameManager : Node
 
         PrepareNetworkSession();
         SpawnPlayerForPeer(Multiplayer.GetUniqueId());
-
-        foreach (int peerId in Multiplayer.GetPeers())
-            SendExistingPlayersTo(peerId);
 
         TaxiMode.Instance?.StartMatch();
     }
@@ -150,6 +158,7 @@ public partial class GameManager : Node
         _pendingLocalKart = null;
         _snapshotAccumulator = 0.0;
         _nextSnapshotSequences.Clear();
+        _readyPeers.Clear();
         ApplyBakedKartState(BakedKartState.OfflinePreview);
     }
 
@@ -172,7 +181,7 @@ public partial class GameManager : Node
             localKart.ProcessMode = ProcessModeEnum.Inherit;
             localKart.EnsureLocalPlayerFeatures();
             localKart.ConfigureIdentityGlow(new Color(0.0f, 0.86f, 1.0f));
-            localKart.ResetForRun(GetSpawnTransform(0));
+            localKart.ResetForRun(TrackBuilder.Instance?.GetCoastalStart() ?? GetSpawnTransform(0));
 
             var records = RunRecordManager.Load();
             int masteryXp = records.CabMasteryXp[Mathf.Clamp(localKart.VehicleOption, 0, CabPerkRules.VehicleCount - 1)];
@@ -301,7 +310,6 @@ public partial class GameManager : Node
         _playerStates[aiId] = new PlayerState { MaxHealth = 80, Health = 80 };
         _aiKarts.Add(aiKart);
 
-        // Shift 1 Downtown Rivals keep baseline NeonCabVisual mesh so single_player_level_smoke_test stays intact.
         int shift = TaxiMode.Instance?.ShiftNumber ?? 1;
         if (shift >= 2)
         {
@@ -351,6 +359,10 @@ public partial class GameManager : Node
     /// </summary>
     public void PrepareNetworkSession()
     {
+        // Returning to the lobby after solo leaves the authored kart registered
+        // as player 1. It must never stand in for the host's dynamic replica.
+        if (_playerKarts.TryGetValue(1, out Kart previous) && previous == GetParent()?.GetNodeOrNull<Kart>("Kart"))
+            ResetNetworkSession();
         ApplyBakedKartState(BakedKartState.NetworkHidden);
     }
 
@@ -360,6 +372,7 @@ public partial class GameManager : Node
     }
 
     public int GetRegisteredPlayerCount() => _playerKarts.Count;
+    internal IReadOnlyList<Kart> CityRivals => _aiKarts;
 
     public int[] GetRegisteredPlayerIds()
     {
@@ -423,6 +436,8 @@ public partial class GameManager : Node
 
     private void OnPeerDisconnected(long id)
     {
+        _readyPeers.Remove((int)id);
+        _nextSnapshotSequences.Remove((int)id);
         TaxiMode.Instance?.RemovePlayer((int)id);
         if (Multiplayer.IsServer())
             RemovePlayerForPeer((int)id);
@@ -441,13 +456,13 @@ public partial class GameManager : Node
             return;
 
         int senderId = Multiplayer.GetRemoteSenderId();
-        if (senderId <= 0)
+        if (senderId <= 1 || !_readyPeers.Add(senderId))
             return;
 
         SendExistingPlayersTo(senderId);
         SpawnPlayerForPeer(senderId);
+        SendDriverState(senderId, _playerStates[senderId], senderId);
         TaxiMode.Instance?.RegisterPlayer(senderId);
-        TaxiMode.Instance?.SyncToPeer(senderId);
     }
 
     private void SpawnPlayerForPeer(int id)
@@ -458,31 +473,61 @@ public partial class GameManager : Node
         if (_playerKarts.TryGetValue(id, out Kart existingKart))
         {
             RpcId(id, nameof(SpawnPlayerRpc), id, existingKart.GlobalPosition,
-                existingKart.VehicleOption, existingKart.CrownPaintIndex, existingKart.CrownRoofSignVisible);
+                existingKart.VehicleOption, existingKart.CrownPaintIndex, existingKart.CrownRoofSignVisible,
+                existingKart.GetMissingPanels(), existingKart.GetCabDents());
             return;
         }
 
-        Rpc(nameof(SpawnPlayerRpc), id, PickSpawnPosition(), 0, 0, true);
+        Vector3 spawn = PickSpawnPosition();
+        SendToDrivers(this, nameof(SpawnPlayerRpc), id, spawn, 0, 0, true, 0, Vector4.Zero);
+        SpawnPlayerRpc(id, spawn, 0, 0, true, 0, Vector4.Zero);
     }
 
     private void SendExistingPlayersTo(int targetPeerId)
     {
         foreach (KeyValuePair<int, Kart> entry in _playerKarts)
+        {
             RpcId(targetPeerId, nameof(SpawnPlayerRpc), entry.Key, entry.Value.GlobalPosition,
-                entry.Value.VehicleOption, entry.Value.CrownPaintIndex, entry.Value.CrownRoofSignVisible);
+                entry.Value.VehicleOption, entry.Value.CrownPaintIndex, entry.Value.CrownRoofSignVisible,
+                entry.Value.GetMissingPanels(), entry.Value.GetCabDents());
+            if (entry.Value.HasPassenger())
+                entry.Value.ReplicateFare(targetPeerId);
+            if (_playerStates.TryGetValue(entry.Key, out var state))
+                SendDriverState(entry.Key, state, targetPeerId);
+        }
     }
 
     private Vector3 PickSpawnPosition()
     {
-        var rng = new RandomNumberGenerator();
-        rng.Randomize();
-        float x = rng.RandfRange(-15, 15);
-        float z = rng.RandfRange(-15, 15);
-        return new Vector3(x, 2, z);
+        // Use the depot's north-south street, independent of the generated
+        // block footprints. Random world-space points can land inside shops.
+        Vector3 depot = TrackBuilder.Instance?.GetDepotPosition() ?? Vector3.Zero;
+        Vector3 best = depot + new Vector3(-2.6f, .65f, 6f);
+        float bestClearance = -1f;
+        for (int slot = 0; slot < 18; slot++)
+        {
+            Vector3 candidate = depot + new Vector3((slot % 3 - 1) * 2.6f, .65f, 6f - (slot / 3) * 5.3f);
+            float clearance = float.PositiveInfinity;
+            foreach (Kart other in _playerKarts.Values)
+            {
+                if (!GodotObject.IsInstanceValid(other)) continue;
+                Vector3 offset = other.GlobalPosition - candidate;
+                float gap = Mathf.Max(Mathf.Abs(offset.X) / 2.05f, Mathf.Abs(offset.Z) / 4.30f);
+                clearance = Mathf.Min(clearance, gap);
+            }
+            if (clearance >= 1f) return candidate;
+            if (clearance > bestClearance)
+            {
+                best = candidate;
+                bestClearance = clearance;
+            }
+        }
+        return best;
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void SpawnPlayerRpc(int id, Vector3 position, int vehicleOption, int crownPaint, bool crownRoofSign)
+    private void SpawnPlayerRpc(int id, Vector3 position, int vehicleOption, int crownPaint, bool crownRoofSign,
+        int missing, Vector4 dents)
     {
         using var perf = PerfProbe.Measure(PerfHotspot.KartSceneSpawn);
         if (_playerKarts.ContainsKey(id))
@@ -512,6 +557,7 @@ public partial class GameManager : Node
         kart.Freeze = hasNetworkPeer && !Multiplayer.IsServer();
 
         AddChild(kart, true);
+        kart.RestoreBodyState(missing, dents);
         kart.ResetNetworkReplicationState();
         _playerKarts[id] = kart;
         if (!_playerStates.ContainsKey(id))
@@ -531,8 +577,11 @@ public partial class GameManager : Node
 
     private void RemovePlayerForPeer(int id)
     {
-        if (Multiplayer.IsServer())
-            Rpc(nameof(RemovePlayerRpc), id);
+        if (!Multiplayer.IsServer() || !_playerKarts.ContainsKey(id))
+            return;
+
+        SendToDrivers(this, nameof(RemovePlayerRpc), id);
+        RemovePlayerRpc(id);
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -613,6 +662,9 @@ public partial class GameManager : Node
 
     private void SendKartSnapshots(double delta)
     {
+        if (_readyPeers.Count == 0)
+            return;
+
         _snapshotAccumulator += delta;
         if (_snapshotAccumulator < SnapshotInterval)
             return;
@@ -628,26 +680,21 @@ public partial class GameManager : Node
                 ? currentSequence + 1
                 : 0;
             _nextSnapshotSequences[entry.Key] = sequence;
-            Rpc(
-                nameof(ApplyKartSnapshotRpc),
-                entry.Key,
-                sequence,
-                kart.GlobalPosition,
-                kart.Rotation,
-                kart.LinearVelocity
-            );
+            SendToDrivers(this, nameof(ApplyKartSnapshotRpc), entry.Key, sequence,
+                kart.GlobalPosition, kart.Rotation, kart.LinearVelocity,
+                new Vector2(kart.PanicMeter, kart.BoardingProgress));
             PerfProbe.Count(PerfEvent.SnapshotRpcSent);
         }
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
-    private void ApplyKartSnapshotRpc(int id, int sequence, Vector3 position, Vector3 rotation, Vector3 velocity)
+    private void ApplyKartSnapshotRpc(int id, int sequence, Vector3 position, Vector3 rotation, Vector3 velocity, Vector2 fare)
     {
         if (Multiplayer.IsServer())
             return;
 
         if (_playerKarts.TryGetValue(id, out Kart kart) && kart != null && GodotObject.IsInstanceValid(kart))
-            kart.ApplyNetworkSnapshot(sequence, position, rotation, velocity);
+            kart.ApplyNetworkSnapshot(sequence, position, rotation, velocity, fare);
     }
 
     private bool HasActiveNetworkPeer()
@@ -731,6 +778,8 @@ public partial class GameManager : Node
             targetKart.RecordAttacker(attackerPeerId);
 
         int effectiveDamage = state.HasArmorPlating ? Mathf.Max(1, Mathf.RoundToInt(damage * 0.75f)) : damage;
+        if (effectiveDamage > 0 && IsInstanceValid(targetKart))
+            effectiveDamage = Mathf.Max(1, Mathf.RoundToInt(effectiveDamage * targetKart.DamageScale));
         if (effectiveDamage > 0)
             RecordCrashForSurge(id);
 
@@ -756,7 +805,8 @@ public partial class GameManager : Node
                 }
                 else
                 {
-                    TaxiMode.Instance?.OnRivalWrecked(id, 1, wreckPos, stolenPassenger);
+                    // No player credit for environment/AI-caused interceptor wrecks.
+                    TaxiMode.Instance?.OnRivalWrecked(id, 0, wreckPos, stolenPassenger);
                 }
                 DespawnMetroInterceptor();
                 return;
@@ -787,6 +837,38 @@ public partial class GameManager : Node
         GD.Print($"Passenger bailed out for peer {id}!");
     }
 
+    private float FareBaseMultiplier(int id, int mastery, int district, bool permit, bool hustle)
+    {
+        float districtRate = DistrictRules.DistrictFareMultiplier(district, permit);
+        return (hustle ? 1.15f : 1.0f) * GetSurgeMultiplier(id)
+            * (1.0f + CabPerkRules.MasteryPayoutBonus(mastery)) * districtRate;
+    }
+
+    // The HUD uses the same rounding and multipliers as settlement without consuming
+    // the driver's timed perk, style points or brawl events or reading the save per frame.
+    public int QuotePickup(Kart kart, PickupZone zone, int mastery, bool permit)
+    {
+        int id = kart.OwnerPeerId;
+        bool hustle = kart.VehicleOption == 0 && _playerStates.TryGetValue(id, out var state)
+            && state.LastDropoffMs > 0 && Time.GetTicksMsec() - state.LastDropoffMs <= 15000;
+        float rate = FareBaseMultiplier(id, mastery, zone.DistrictIndex, permit, hustle);
+        return FareRules.QuoteBaseFare((int)zone.Distance, zone.GroupSize,
+            zone.Archetype == CustomerArchetype.VIP, zone.IsGolden,
+            zone.IsRescuedFare ? ProgressionRules.RescuedFareMultiplier : 1.0f, rate);
+    }
+
+    // Preview only the guaranteed base component. Never consume a tip or perk on a HUD refresh.
+    internal int QuoteActiveBase(Kart kart, CustomerData passenger)
+    {
+        var taxi = TaxiMode.Instance;
+        int mastery = taxi?.MasteryForCab(kart.VehicleOption) ?? 1;
+        bool permit = taxi?.HasLocalPermitForDistrict(passenger.DistrictIndex) ?? false;
+        float rate = FareBaseMultiplier(kart.OwnerPeerId, mastery, passenger.DistrictIndex, permit, kart.HasMeterHustleActive);
+        return FareRules.QuoteBaseFare((int)passenger.Distance, passenger.GroupSize,
+            passenger.Archetype == CustomerArchetype.VIP, passenger.IsGolden,
+            passenger.RescuedMultiplier > 0 ? passenger.RescuedMultiplier : 1.0f, rate);
+    }
+
     public FarePayoutBreakdown AwardFarePayout(int id)
     {
         if (!_playerKarts.TryGetValue(id, out Kart kart) || !kart.ActivePassenger.HasValue) return default;
@@ -797,18 +879,12 @@ public partial class GameManager : Node
 
         PlayerState state = _playerStates.GetValueOrDefault(id);
         int vehicleOption = kart.VehicleOption;
-        var records = RunRecordManager.Load();
-        int masteryXp = records.CabMasteryXp[Mathf.Clamp(vehicleOption, 0, CabPerkRules.VehicleCount - 1)];
-        int masteryLevel = CabPerkRules.ComputeMasteryLevel(masteryXp);
-
-        bool hasDistrictPermit = RunRecordManager.HasPermitForDistrict(records, passenger.DistrictIndex);
-        float districtFareMult = DistrictRules.DistrictFareMultiplier(passenger.DistrictIndex, hasDistrictPermit);
+        var taxi = TaxiMode.Instance;
+        int masteryLevel = taxi?.MasteryForCab(vehicleOption) ?? 1;
+        bool hasDistrictPermit = taxi?.HasLocalPermitForDistrict(passenger.DistrictIndex) ?? false;
         float districtTipMult = DistrictRules.DistrictTipMultiplier(passenger.DistrictIndex, hasDistrictPermit);
 
-        float masteryMult = 1.0f + CabPerkRules.MasteryPayoutBonus(masteryLevel);
-        float surgeMult = GetSurgeMultiplier(id);
-        float hustleMult = kart.HasMeterHustleActive ? 1.15f : 1.0f;
-        float baseMult = hustleMult * surgeMult * masteryMult * districtFareMult;
+        float baseMult = FareBaseMultiplier(id, masteryLevel, passenger.DistrictIndex, hasDistrictPermit, kart.HasMeterHustleActive);
         float thrillTipMult = vehicleOption == 2 ? 2.5f : 2.0f;
         float vipCleanMult = vehicleOption == 4 ? 1.25f : 1.0f;
         float battleScarredRate = CabPerkRules.ComputeBattleScarredTipBonus(vehicleOption, state?.Health ?? 100);
@@ -826,8 +902,11 @@ public partial class GameManager : Node
             baseMult,
             thrillTipMult,
             vipCleanMult,
-            battleScarredRate);
-        FarePayoutBreakdown breakdown = new(scoreYield, cleanDrivingBonus, styleTip, damagePenalty, finalPayout);
+            battleScarredRate, passenger.IsGolden);
+        // Battle-scarred bonuses and brawl tips aren't drift earnings.
+        int driftTip = FareRules.DriftTip(scaledRawTip, passenger.Archetype == CustomerArchetype.ThrillSeeker, thrillTipMult);
+        FarePayoutBreakdown breakdown = new(scoreYield, cleanDrivingBonus, styleTip, damagePenalty, finalPayout,
+            passenger.IsGolden, passenger.IsGolden ? driftTip * 2 : driftTip);
 
         if (state != null)
         {
@@ -882,28 +961,31 @@ public partial class GameManager : Node
         if (!_playerStates.TryGetValue(id, out var state))
             return;
 
-        int weaponClass = state.CurrentWeapon != null ? (int)state.CurrentWeapon.Class : -1;
-        int weaponAmmo = state.CurrentWeapon?.Ammo ?? 0;
-        string weaponId = state.CurrentWeapon?.WeaponId ?? "";
-        string activeSkillsCsv = string.Join(",", state.ActiveSkills);
+        // Keep the authoritative weapon instance. Reconstructing it from the
+        // HUD packet reset Mk.II damage and magazine size after every payout.
+        state.Score = score;
+        state.Money = money;
+        state.Health = health;
+        if (!HasActiveNetworkPeer() || !Multiplayer.IsServer()) return;
 
-        // Only the authority publishes. A client applying its own copy would otherwise
-        // attempt an authority-mode RPC, which Godot rejects.
-        bool isAuthority = Multiplayer.IsServer() || Multiplayer.HasMultiplayerPeer() == false;
-        if (isAuthority && Multiplayer.HasMultiplayerPeer())
-        {
-            Rpc(nameof(SyncPlayerStateRpc), id, score, money, health,
-                state.HasArmorPlating, state.NitrousCharges, state.HasFareRadar, weaponClass, weaponAmmo, weaponId, activeSkillsCsv);
-        }
-        else
-        {
-            SyncPlayerStateRpc(id, score, money, health,
-                state.HasArmorPlating, state.NitrousCharges, state.HasFareRadar, weaponClass, weaponAmmo, weaponId, activeSkillsCsv);
-        }
+        SendDriverState(id, state);
     }
 
-    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true)]
-    private void SyncPlayerStateRpc(int id, int score, int money, int health, bool armor, int nitrous, bool radar, int weaponClass, int weaponAmmo, string weaponId, string activeSkillsCsv)
+    private void SendDriverState(int id, PlayerState state, int recipient = 0)
+    {
+        var weapon = state.CurrentWeapon;
+        Variant[] values = { id, state.Score, state.Money, state.Health, state.HasArmorPlating,
+            state.NitrousCharges, state.HasFareRadar, weapon == null ? -1 : (int)weapon.Class,
+            weapon?.Ammo ?? 0, weapon?.WeaponId ?? "", string.Join(",", state.ActiveSkills),
+            weapon?.Tier ?? 1, weapon?.MaxAmmo ?? 0 };
+        if (recipient != 0)
+            RpcId(recipient, nameof(SyncPlayerStateRpc), values);
+        else
+            SendToDrivers(this, nameof(SyncPlayerStateRpc), values);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void SyncPlayerStateRpc(int id, int score, int money, int health, bool armor, int nitrous, bool radar, int weaponClass, int weaponAmmo, string weaponId, string activeSkillsCsv, int weaponTier, int maxAmmo)
     {
         if (!_playerStates.ContainsKey(id))
             _playerStates[id] = new PlayerState();
@@ -921,7 +1003,11 @@ public partial class GameManager : Node
         if (armor) state.ActiveSkills.Add("armor_plating");
         if (radar) state.ActiveSkills.Add("fare_radar");
         state.NitrousCharges = nitrous;
-        state.CurrentWeapon = weaponClass < 0 ? null : new Weapon { Class = (WeaponClass)weaponClass, Ammo = weaponAmmo, WeaponId = weaponId ?? "" };
+        state.CurrentWeapon = weaponClass < 0 ? null : new Weapon
+        {
+            Class = (WeaponClass)weaponClass, Ammo = weaponAmmo, WeaponId = weaponId ?? "",
+            Tier = weaponTier, MaxAmmo = maxAmmo
+        };
     }
 
     // --- Customer archetypes + data structures ---
@@ -939,6 +1025,7 @@ public partial class GameManager : Node
         public int GroupSize;
         public float LoadTime; // 5-10s
         public float RescuedMultiplier;
+        public bool IsGolden;
         public int DistrictIndex;
     }
 
@@ -974,14 +1061,26 @@ public partial class GameManager : Node
         }
     }
 
+    // Armor and light impacts can leave damaged panels at full HP. Both the
+    // shop and the pit menu quote the same eligibility as settlement.
+    internal bool NeedsRepair(int id)
+    {
+        if (!_playerStates.TryGetValue(id, out var state)) return false;
+        if (state.Health < 100) return true;
+        var kart = GetKart(id);
+        return IsInstanceValid(kart) && (kart.GetMissingPanels() != 0 || kart.GetCabDents() != Vector4.Zero);
+    }
+
     public bool TryPurchaseRepair(int id, int cost)
     {
-        if (_playerStates.TryGetValue(id, out var state) && state.Health < 100 && state.Money >= cost)
+        if (cost >= 0 && _playerStates.TryGetValue(id, out var state) && state.Money >= cost && NeedsRepair(id))
         {
             state.Money -= cost;
             state.Health = 100;
-            _playerKarts.GetValueOrDefault(id)?.RestoreCrown();
+            _playerKarts.GetValueOrDefault(id)?.RestoreCab();
             SyncPlayerState(id, state.Score, state.Money, state.Health);
+            if (Multiplayer.IsServer() && id == 1)
+                TaxiMode.Instance?.RecordPaidRepair(id);
             return true;
         }
         return false;
@@ -989,6 +1088,17 @@ public partial class GameManager : Node
 
     public bool HasSkill(int id, string skillId)
         => !string.IsNullOrEmpty(skillId) && _playerStates.TryGetValue(id, out var state) && state.ActiveSkills.Contains(skillId);
+
+    // Compare with a sorted snapshot from GetActiveSkills without copying the
+    // set or assuming that an unchanged skill count means identical skills.
+    internal bool HasSameSkills(int id, string[] snapshot)
+    {
+        if (!_playerStates.TryGetValue(id, out var state)) return snapshot.Length == 0;
+        if (snapshot.Length != state.ActiveSkills.Count) return false;
+        foreach (var skill in snapshot)
+            if (!state.ActiveSkills.Contains(skill)) return false;
+        return true;
+    }
 
     public string[] GetActiveSkills(int id)
     {
@@ -1195,14 +1305,13 @@ public partial class GameManager : Node
 
     public bool TryPurchaseAmmo(int id, int cost)
     {
-        if (!_playerStates.TryGetValue(id, out var state) || state.CurrentWeapon == null || state.Money < cost)
+        if (cost < 0 || !_playerStates.TryGetValue(id, out var state) || state.CurrentWeapon == null || state.Money < cost)
             return false;
         int maxAmmo = Mathf.Max(state.CurrentWeapon.MaxAmmo, state.CurrentWeapon.Ammo);
         if (state.CurrentWeapon.Ammo >= maxAmmo)
             return false;
         state.Money -= cost;
         state.CurrentWeapon.Ammo = maxAmmo;
-        SyncPlayerState(id, state.Score, state.Money, state.Health);
         SyncWeaponState(id);
         return true;
     }

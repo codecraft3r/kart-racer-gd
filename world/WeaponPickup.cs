@@ -9,10 +9,8 @@ public partial class WeaponPickup : Area3D
 
     private Node3D _visual;
     private CollisionShape3D _collisionShape;
-    private OmniLight3D _glowLight;
     private bool _isAvailable = true;
     private float _respawnTimer;
-    private Color _pickupColor;
 
     public override void _Ready()
     {
@@ -29,27 +27,21 @@ public partial class WeaponPickup : Area3D
         _visual = new Node3D { Name = "Visual" };
         AddChild(_visual);
 
-        _pickupColor = WeaponType switch
+        Color pickupColor = WeaponType switch
         {
             GameManager.WeaponClass.Rocket => new Color(1.0f, 0.12f, 0.45f),
             GameManager.WeaponClass.Assault => new Color(0.1f, 0.88f, 1.0f),
             _ => new Color(1.0f, 0.78f, 0.12f)
         };
 
-        var crateMesh = new BoxMesh { Size = new Vector3(1.2f, 1.2f, 1.2f) };
-        var crateMat = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.08f, 0.08f, 0.12f),
-            EmissionEnabled = true,
-            Emission = _pickupColor * 0.8f,
-            Roughness = 0.4f
-        };
-
         var crateInstance = new MeshInstance3D
         {
             Name = "CrateMesh",
-            Mesh = crateMesh,
-            MaterialOverride = crateMat,
+            Mesh = StreetCase.For(WeaponType == GameManager.WeaponClass.Rocket ? 1 : 2),
+            Scale = Vector3.One * 1.35f,
+            Layers = 2,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = HighwayBeacons.SignalMaterial,
             Position = Vector3.Up * 0.9f
         };
         _visual.AddChild(crateInstance);
@@ -57,26 +49,18 @@ public partial class WeaponPickup : Area3D
         var label = new Label3D
         {
             Name = "WeaponLabel",
-            Text = WeaponType == GameManager.WeaponClass.Rocket ? "🚀 ROCKET" : "⚡ ASSAULT",
+            Text = WeaponType == GameManager.WeaponClass.Rocket ? "ROCKET" : "ASSAULT",
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            NoDepthTest = true,
+            Layers = 2,
+            VisibilityRangeEnd = 28f,
             FontSize = 32,
-            PixelSize = 0.016f,
-            Modulate = _pickupColor,
+            PixelSize = .013f,
+            Modulate = pickupColor,
             OutlineModulate = Colors.Black,
             OutlineSize = 6,
-            Position = Vector3.Up * 2.2f
+            Position = Vector3.Up * 2f
         };
         _visual.AddChild(label);
-
-        _glowLight = new OmniLight3D
-        {
-            LightColor = _pickupColor,
-            LightEnergy = 0.8f,
-            OmniRange = 8.0f,
-            Position = Vector3.Up * 1.2f
-        };
-        _visual.AddChild(_glowLight);
 
         BodyEntered += OnBodyEntered;
     }

@@ -44,7 +44,25 @@ func _run() -> void:
 	if streamer == null or int(streamer.get("ActiveChunkCount")) < 5:
 		_fail("Endless road streamer did not activate enough chunks")
 		return
-	var first_traffic: Node = streamer.call("GetChunkByIndex", 1)
+	# Adjacent sections share lane/post data. Alternating reflector offsets
+	# use separate buffers, shared only with the same phase.
+	var even: Node = streamer.call("GetChunkByIndex", 0)
+	var odd: Node = streamer.call("GetChunkByIndex", 1)
+	var second_even: Node = streamer.call("GetChunkByIndex", 2)
+	for key in ["LaneMarkerBatch", "RoadsidePostBatch", "RoadsideReflectorBatch"]:
+		var first := even.get_node(key) as MultiMeshInstance3D
+		var adjacent := odd.get_node(key) as MultiMeshInstance3D
+		var repeat := second_even.get_node(key) as MultiMeshInstance3D
+		if first == null or adjacent == null or repeat == null or first.multimesh == null:
+			_fail("Missing road markings for " + key)
+			return
+		var same_phase := first.multimesh == repeat.multimesh
+		var across_phases := first.multimesh == adjacent.multimesh
+		if not same_phase or across_phases != (key != "RoadsideReflectorBatch"):
+			_fail("Unexpected instance buffer sharing for " + key)
+			return
+	print("PASS: eight road sections share one lane buffer, one post buffer and two reflector phases")
+	var first_traffic: Node = odd
 	var cars := first_traffic.find_children("TrafficMesh", "MeshInstance3D", true, false)
 	if not _check_traffic_reuse(): return
 	for model in ["fastback", "estate", "courier", "pursuit"]:

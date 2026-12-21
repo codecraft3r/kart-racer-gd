@@ -27,7 +27,9 @@ internal sealed class EndlessRoadPickup
         _kind = kind;
         _area = scene.Instantiate<Area3D>();
         _visual = _area.GetNode<Node3D>("Visual");
-        _visual.GetNode<MeshInstance3D>("PickupMesh").MaterialOverride = material;
+        var token = _visual.GetNode<MeshInstance3D>("PickupMesh");
+        token.Mesh = HighwayToken.For(kind);
+        token.MaterialOverride = HighwayBeacons.SignalMaterial;
         Color color = ColorsByKind[(int)kind];
         // The emissive ring marks the pickup without introducing the first
         // moving omni light and its shader variant into the highway view.
@@ -41,7 +43,11 @@ internal sealed class EndlessRoadPickup
     public static StandardMaterial3D CreateMaterial(PickupKind kind)
     {
         Color color = ColorsByKind[(int)kind];
-        return new StandardMaterial3D { AlbedoColor = color, EmissionEnabled = true, Emission = color * 0.7f };
+        // These saturated signals must read equally well in shadow or crossing
+        // three headlamp cones. No first-contact light permutations on GLES.
+        return new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            VertexColorUseAsAlbedo = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            AlbedoColor = color };
     }
 
     public void Place(Node3D chunk, Vector3 position)
@@ -56,7 +62,8 @@ internal sealed class EndlessRoadPickup
             return false;
 
         _pulseTime += delta;
-        _visual.RotateY(delta * 1.6f);
+        // Keep the symbol legible from the driving lane, even during a slow approach.
+        _visual.Rotation = Vector3.Up * (Mathf.Sin(_pulseTime * 2.2f) * .48f);
         _visual.Position = new Vector3(0, Mathf.Sin(_pulseTime * 3.0f) * 0.1f, 0);
         return true;
     }
@@ -78,6 +85,7 @@ internal sealed class EndlessRoadPickup
                 break;
             case PickupKind.Repair:
                 mode.Health = Mathf.Min(mode.Settings.VehicleHealth, mode.Health + 28.0f);
+                ((Kart)body).RestoreCab();
                 mode.AddScore(40);
                 AudioManager.Instance?.PlayLocal(AudioManager.Cue.WeaponPickup, -3.0f, 0.95f);
                 break;

@@ -32,17 +32,18 @@ public partial class TrackBuilder : Node3D
     private PackedScene[] _buildingScenes = Array.Empty<PackedScene>();
     private PackedScene[] _decorationScenes = Array.Empty<PackedScene>();
     private RandomNumberGenerator _rng = new();
-    private StandardMaterial3D _roadMaterial;
+    private ShaderMaterial _roadMaterial;
     private StandardMaterial3D _laneMarkerMaterial;
     private StandardMaterial3D _curbRedMaterial;
     private StandardMaterial3D _curbWhiteMaterial;
     private StandardMaterial3D _lightPoleMaterial;
     private StandardMaterial3D _lightHeadMaterial;
     private StandardMaterial3D _lightHeadAltMaterial;
-    private StandardMaterial3D _intersectionMaterial;
+    private ShaderMaterial _intersectionMaterial;
     private StandardMaterial3D _crosswalkMaterial;
     // Repeated decorative meshes accumulate here and are submitted as MultiMeshes.
     private readonly List<Transform3D> _laneMarkerBatch = new();
+    private readonly List<Transform3D> _laneDividerBatch = new();
     private readonly List<Transform3D> _curbWhiteBatch = new();
     private readonly List<Transform3D> _curbRedBatch = new();
     private readonly List<Transform3D> _crosswalkBatch = new();
@@ -66,6 +67,7 @@ public partial class TrackBuilder : Node3D
     // the rest of a repair-shop block remains available.
     private readonly HashSet<(int col, int row)> _repairShopSlots = new();
     private readonly List<Footprint> _repairShopFootprints = new();
+    private readonly List<Footprint> _occupiedCurbs = new();
     private bool _buildingCapacityWarningEmitted;
 
     private readonly struct SceneMeshTransform
@@ -87,6 +89,8 @@ public partial class TrackBuilder : Node3D
         public readonly Mesh Mesh;
         public readonly Material Material;
         public readonly List<Transform3D> Transforms = new();
+        public readonly List<Color> Tints = new();
+        public bool Tinted;
 
         public SceneMeshBatch(Mesh mesh, Material material)
         {
@@ -222,14 +226,21 @@ public partial class TrackBuilder : Node3D
         GenerateWorldBounds();
         GenerateLaneMarkers();
         GenerateCurbs();
+        GenerateSidewalks();
         GenerateCrosswalks();
-        GenerateTrackLights();
+        var lighting = new BoulevardLighting(new Vector2(CityMinX(), CityMinZ()),
+            new Vector2(CityWidth(), CityDepth()), TrackLightCount);
+        GenerateTrackLights(lighting);
 
         LoadBuildingScenes();
         GenerateRepairShops();
         PlaceBuildings();
         PlaceDecorations();
-        GenerateStreetPalms();
+        GenerateBeach(lighting);
+        GenerateStreetPalms(lighting);
+        lighting.Finish(this, _roadMaterial, _intersectionMaterial);
+        GenerateCornerBeacons();
+        GenerateTaxiStands();
         FlushInstancedBatches();
         FlushSceneMeshBatches();
         GenerateNeonLandmarks();
@@ -277,12 +288,10 @@ public partial class TrackBuilder : Node3D
 
     private void CreateMaterials()
     {
-        _roadMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.038f, 0.043f, 0.088f),
-            Roughness = 0.9f,
-            Metallic = 0.06f
-        };
+        // One lit shader dresses both asphalt surfaces; the intersection
+        // material only flips its pooled four-way finish.
+        Shader boulevard = GD.Load<Shader>("res://assets/shader/boulevard.gdshader");
+        _roadMaterial = new ShaderMaterial { Shader = boulevard };
 
         _laneMarkerMaterial = new StandardMaterial3D
         {
@@ -330,18 +339,14 @@ public partial class TrackBuilder : Node3D
             Roughness = 0.3f
         };
 
-        _intersectionMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.04f, 0.038f, 0.09f),
-            Roughness = 0.86f,
-            Metallic = 0.08f
-        };
+        _intersectionMaterial = new ShaderMaterial { Shader = boulevard };
+        _intersectionMaterial.SetShaderParameter("intersection_surface", 1.0f);
 
         _crosswalkMaterial = new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.7f, 0.95f, 1.0f),
+            AlbedoColor = new Color(0.65f, 0.68f, 0.77f),
             EmissionEnabled = true,
-            Emission = new Color(0.15f, 0.65f, 0.85f) * 0.26f,
+            Emission = new Color(0.15f, 0.45f, 0.85f) * 0.1f,
             Roughness = 0.82f
         };
     }
@@ -427,6 +432,16 @@ public partial class TrackBuilder : Node3D
         MaxHalfZ = maxZ;
     }
 
+    // Start a solo shift on the palm-lined east avenue. Rivals disperse
+    // from the central depot, as do all networked starts and respawns.
+    public Transform3D GetCoastalStart()
+    {
+        int east = CityColumnCount();
+        var origin = new Vector3(VerticalStreetCoordinate(east), .71f,
+            HorizontalStreetCoordinate(0) + HorizontalStreetWidth(0) * .5f + 5f);
+        return new Transform3D(Basis.Identity, origin);
+    }
+
     public Transform3D GetSpawnTransform(int slot)
     {
         Vector3 depot = GetDepotPosition();
@@ -496,8 +511,14 @@ public partial class TrackBuilder : Node3D
         int column = startColumn;
         int row = startRow;
 
-        bool travelRowsFirst = Mathf.Abs(from.Z - HorizontalStreetCoordinate(startRow)) <=
-            Mathf.Abs(from.X - VerticalStreetCoordinate(startColumn));
+        // Stay on the current street until the turn. If the turn is at the
+        // nearest crossing, include it explicitly rather than cutting through a lot.
+        float across = Mathf.Abs(from.X - VerticalStreetCoordinate(column));
+        float along = Mathf.Abs(from.Z - HorizontalStreetCoordinate(row));
+        bool travelRowsFirst = along > across;
+        bool turnHere = travelRowsFirst ? row == targetRow : column == targetColumn;
+        if (turnHere && (row != targetRow || column != targetColumn) && Mathf.Max(across, along) > .5f)
+            route.Add(new Vector3(VerticalStreetCoordinate(column), .1f, HorizontalStreetCoordinate(row)));
 
         if (travelRowsFirst)
         {
@@ -516,26 +537,16 @@ public partial class TrackBuilder : Node3D
 
     private (int Column, int Row) GetNearestIntersectionCoordinates(Vector3 position)
     {
-        int nearestColumn = 0;
-        int nearestRow = 0;
-        float nearestDistance = float.MaxValue;
+        // On a Cartesian grid both axes can be minimized independently.
+        return (NearestStreet(_verticalStreetCenters, position.X), NearestStreet(_horizontalStreetCenters, position.Z));
+    }
 
-        for (int column = 0; column < _verticalStreetCenters.Length; column++)
-        {
-            for (int row = 0; row < _horizontalStreetCenters.Length; row++)
-            {
-                Vector3 intersection = new(VerticalStreetCoordinate(column), 0.1f, HorizontalStreetCoordinate(row));
-                float distance = position.DistanceSquaredTo(intersection);
-                if (distance < nearestDistance)
-                {
-                    nearestColumn = column;
-                    nearestRow = row;
-                    nearestDistance = distance;
-                }
-            }
-        }
-
-        return (nearestColumn, nearestRow);
+    private static int NearestStreet(float[] centers, float value)
+    {
+        int best = 0;
+        for (int i = 1; i < centers.Length; i++)
+            if (Mathf.Abs(value - centers[i]) < Mathf.Abs(value - centers[best])) best = i;
+        return best;
     }
 
     private void AppendRowRoute(List<Vector3> route, int column, ref int row, int targetRow)
@@ -566,6 +577,7 @@ public partial class TrackBuilder : Node3D
 
         var padMaterial = new StandardMaterial3D
         {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             AlbedoColor = new Color(0.02f, 0.08f, 0.11f),
             EmissionEnabled = true,
             Emission = new Color(0.0f, 0.38f, 0.5f),
@@ -581,34 +593,52 @@ public partial class TrackBuilder : Node3D
         {
             AlbedoColor = new Color(1.0f, 0.72f, 0.08f),
             EmissionEnabled = true,
-            Emission = new Color(1.0f, 0.38f, 0.03f) * 0.65f
+            Emission = new Color(1.0f, 0.38f, 0.03f) * 0.40f
+        };
+        // Dark backer so the amber crossbar reads as a gantry beam rather than a stripe
+        // of HUD-coloured light floating above the road.
+        var beamMaterial = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.07f, 0.05f, 0.12f),
+            Roughness = 0.85f,
+            Metallic = 0.2f
         };
 
         depot.AddChild(new MeshInstance3D
         {
             Name = "DepotPad",
-            Mesh = new TorusMesh { InnerRadius = 7.0f, OuterRadius = 8.3f, Rings = 8, RingSegments = 32 },
+            Mesh = DispatchMark.Depot,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = padMaterial,
-            Position = Vector3.Up * 0.12f
+            Position = Vector3.Up * .068f
         });
 
+        const float headerHeight = 5.6f;
         for (int side = -1; side <= 1; side += 2)
         {
             depot.AddChild(new MeshInstance3D
             {
                 Name = side < 0 ? "DepotPostLeft" : "DepotPostRight",
-                Mesh = new BoxMesh { Size = new Vector3(0.28f, 4.8f, 0.28f) },
-                MaterialOverride = accentMaterial,
-                Position = new Vector3(side * 8.2f, 2.4f, 8.0f)
+                Mesh = new BoxMesh { Size = new Vector3(0.34f, headerHeight, 0.34f) },
+                MaterialOverride = headerMaterial,
+                Position = new Vector3(side * 8.2f, headerHeight * 0.5f, 8.0f)
             });
         }
+
+        depot.AddChild(new MeshInstance3D
+        {
+            Name = "DepotBeam",
+            Mesh = new BoxMesh { Size = new Vector3(16.7f, 0.92f, 0.24f) },
+            MaterialOverride = beamMaterial,
+            Position = new Vector3(0.0f, headerHeight, 8.12f)
+        });
 
         depot.AddChild(new MeshInstance3D
         {
             Name = "DepotHeader",
             Mesh = new BoxMesh { Size = new Vector3(16.7f, 0.38f, 0.38f) },
             MaterialOverride = headerMaterial,
-            Position = new Vector3(0.0f, 4.8f, 8.0f)
+            Position = new Vector3(0.0f, headerHeight, 8.0f)
         });
 
     }
@@ -704,12 +734,21 @@ public partial class TrackBuilder : Node3D
         int target = Mathf.Min(RepairShopCount, candidates.Count);
         var chosen = new List<RepairShopCandidate>();
         var remaining = new List<RepairShopCandidate>(candidates);
+        // A long coastal lane can otherwise claim every beachfront block for garages.
+        // Keep two hotel blocks when the inland lots can still serve the whole shop budget.
+        int inland = candidates.Count(c => c.Column != columns - 1);
+        int coastalBudget = Math.Max(target - inland, Math.Max(0, rows - 2));
 
         // Sort by lane length descending to consider the longest first.
         remaining.Sort((a, b) => b.LaneLength.CompareTo(a.LaneLength));
 
         for (int i = 0; i < target && remaining.Count > 0; i++)
         {
+            if (coastalBudget == 0)
+            {
+                remaining.RemoveAll(c => c.Column == columns - 1);
+                coastalBudget = -1;
+            }
             // Among the top tier (within 10% of the current max length), pick the
             // one whose Manhattan distance to existing picks is greatest — spreads
             // shops out across the grid.
@@ -738,6 +777,7 @@ public partial class TrackBuilder : Node3D
                 }
             }
 
+            if (remaining[bestIdx].Column == columns - 1) coastalBudget--;
             chosen.Add(remaining[bestIdx]);
             remaining.RemoveAt(bestIdx);
         }
@@ -836,6 +876,29 @@ public partial class TrackBuilder : Node3D
             "WorldBoundaryEast",
             new Vector3(wallThickness, wallHeight, depth),
             new Vector3(CityMaxX() + 5.0f, wallHeight * 0.5f, centerZ));
+
+        // Follow the inside face of the existing physical boundary. One batch
+        // for the four banks, fitted to any seeded street layout.
+        var sections = new List<Transform3D>();
+        void Bank(Vector3 midpoint, float span, float yaw)
+        {
+            int count = Mathf.CeilToInt(span / 8f);
+            float pitch = span / count;
+            var rotation = new Basis(Vector3.Up, yaw);
+            var basis = rotation * Basis.FromScale(new Vector3(pitch / 8f, 1, 1));
+            for (int i = 0; i < count; i++)
+            {
+                float offset = (i + .5f) * pitch - span * .5f;
+                sections.Add(new Transform3D(basis, midpoint + rotation.X * offset));
+            }
+        }
+        Bank(new Vector3(centerX, 0, CityMinZ() - 4), width - wallThickness, Mathf.Pi);
+        Bank(new Vector3(centerX, 0, CityMaxZ() + 4), width - wallThickness, 0);
+        Bank(new Vector3(CityMinX() - 4, 0, centerZ), depth - wallThickness, -Mathf.Pi / 2);
+        Bank(new Vector3(CityMaxX() + 4, 0, centerZ), depth - wallThickness, Mathf.Pi / 2);
+        AddInstancedBatch("HarborRail", sections, HighwayBeacons.SignalMaterial, Seawall.Build(), false);
+        DistantSkyline.AddCityHarbor(this, new Vector3(centerX, 0, centerZ),
+            width - wallThickness + .2f, depth - wallThickness + .2f);
     }
 
     private void AddWorldCollider(string name, Vector3 size, Vector3 position)
@@ -847,11 +910,12 @@ public partial class TrackBuilder : Node3D
 
     private void GenerateLaneMarkers()
     {
-        foreach (float z in _horizontalStreetCenters)
-            AddLaneDashes(true, z, CityMinX(), CityMaxX(), _verticalStreetCenters, _verticalStreetWidths);
-
-        foreach (float x in _verticalStreetCenters)
-            AddLaneDashes(false, x, CityMinZ(), CityMaxZ(), _horizontalStreetCenters, _horizontalStreetWidths);
+        for (int row = 0; row < _horizontalStreetCenters.Length; row++)
+            AddLaneDashes(true, HorizontalStreetCoordinate(row), HorizontalStreetWidth(row),
+                _verticalStreetCenters, _verticalStreetWidths);
+        for (int column = 0; column < _verticalStreetCenters.Length; column++)
+            AddLaneDashes(false, VerticalStreetCoordinate(column), VerticalStreetWidth(column),
+                _horizontalStreetCenters, _horizontalStreetWidths);
     }
 
     private void GenerateCurbs()
@@ -893,26 +957,73 @@ public partial class TrackBuilder : Node3D
         }
     }
 
+    private void GenerateSidewalks()
+    {
+        // Flush with the road shoulder. Keep the authored ground collider
+        // and storefront thresholds, so every existing route stays drivable.
+        var paving = new List<Transform3D>();
+        for (int row = 0; row < CityRowCount(); row++)
+        for (int column = 0; column < CityColumnCount(); column++)
+        {
+            if (IsRepairShopSlot(column, row)) continue;
+            Footprint lot = BlockFootprint(column, row);
+            Vector2 center = (lot.Min + lot.Max) * .5f;
+            Vector2 size = lot.Max - lot.Min;
+            paving.Add(new Transform3D(Basis.FromScale(new Vector3(size.X, 1f, size.Y)),
+                new Vector3(center.X, .071f, center.Y)));
+        }
+
+        // Narrow promenade between avenue and seawall, where the curb
+        // used to border a bare strip of world floor.
+        float z = CityCenterZ();
+        paving.Add(new Transform3D(Basis.FromScale(new Vector3(3.9f, 1f, CityDepth())),
+            new Vector3(CityMaxX() + 1.95f, .071f, z)));
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/sidewalk.gdshader") };
+        AddInstancedBatch("TerrazzoPaving", paving, material, new PlaneMesh { Size = Vector2.One }, false);
+    }
+
     private void GenerateCrosswalks()
     {
         int columns = CityColumnCount();
         int rows = CityRowCount();
-        int crosswalkIndex = 0;
-
         for (int column = 0; column <= columns; column++)
+        for (int row = 0; row <= rows; row++)
         {
             float x = VerticalStreetCoordinate(column);
-            float verticalHalfWidth = VerticalStreetWidth(column) * 0.5f;
-            for (int row = 0; row <= rows; row++)
+            float z = HorizontalStreetCoordinate(row);
+            float width = VerticalStreetWidth(column);
+            float depth = HorizontalStreetWidth(row);
+            for (int side = -1; side <= 1; side += 2)
             {
-                float z = HorizontalStreetCoordinate(row);
-                float horizontalHalfWidth = HorizontalStreetWidth(row) * 0.5f;
-                AddCrosswalk(new Vector3(0.18f, 0.03f, HorizontalStreetWidth(row) * 0.75f), new Vector3(x - verticalHalfWidth * 0.72f, 0.09f, z), $"Crosswalk{crosswalkIndex++:000}");
-                AddCrosswalk(new Vector3(0.18f, 0.03f, HorizontalStreetWidth(row) * 0.75f), new Vector3(x + verticalHalfWidth * 0.72f, 0.09f, z), $"Crosswalk{crosswalkIndex++:000}");
-                AddCrosswalk(new Vector3(VerticalStreetWidth(column) * 0.75f, 0.03f, 0.18f), new Vector3(x, 0.09f, z - horizontalHalfWidth * 0.72f), $"Crosswalk{crosswalkIndex++:000}");
-                AddCrosswalk(new Vector3(VerticalStreetWidth(column) * 0.75f, 0.03f, 0.18f), new Vector3(x, 0.09f, z + horizontalHalfWidth * 0.72f), $"Crosswalk{crosswalkIndex++:000}");
+                _crosswalkBatch.Add(new Transform3D(Basis.FromScale(new Vector3(1f, 1f, depth * .67f)),
+                    new Vector3(x + side * width * .4f, .097f, z)));
+                var rotated = new Basis(Vector3.Up, Mathf.Pi * .5f) * Basis.FromScale(new Vector3(1f, 1f, width * .67f));
+                _crosswalkBatch.Add(new Transform3D(rotated, new Vector3(x, .097f, z + side * depth * .4f)));
             }
         }
+    }
+
+    // Six painted quads cost as many triangles as the old single box.
+    private static ArrayMesh CrosswalkPaint()
+    {
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        surface.SetNormal(Vector3.Up);
+        for (int i = 0; i < 6; ++i)
+        {
+            float z = (i - 2.5f) / 6f;
+            var a = new Vector3(-.5f, 0f, z - .044f);
+            var b = new Vector3(.5f, 0f, z - .044f);
+            var c = new Vector3(.5f, 0f, z + .044f);
+            var d = new Vector3(-.5f, 0f, z + .044f);
+            surface.AddVertex(a);
+            surface.AddVertex(b);
+            surface.AddVertex(c);
+            surface.AddVertex(a);
+            surface.AddVertex(c);
+            surface.AddVertex(d);
+        }
+        return surface.Commit();
     }
 
     /// <summary>
@@ -924,16 +1035,18 @@ public partial class TrackBuilder : Node3D
     {
         AddInstancedBatch("RoadSurfaceBatch", _roadBatch, _roadMaterial);
         AddInstancedBatch("CityIntersectionBatch", _intersectionBatch, _intersectionMaterial);
-        AddInstancedBatch("LaneMarkerBatch", _laneMarkerBatch, _laneMarkerMaterial);
+        var dash = new PlaneMesh { Size = Vector2.One };
+        AddInstancedBatch("LaneMarkerBatch", _laneMarkerBatch, _laneMarkerMaterial, dash, false);
+        AddInstancedBatch("WhiteDividerBatch", _laneDividerBatch, _crosswalkMaterial, dash, false);
         AddInstancedBatch("CurbMarkerWhiteBatch", _curbWhiteBatch, _curbWhiteMaterial);
         AddInstancedBatch("CurbMarkerRedBatch", _curbRedBatch, _curbRedMaterial);
-        AddInstancedBatch("CrosswalkBatch", _crosswalkBatch, _crosswalkMaterial);
+        AddInstancedBatch("CrosswalkBatch", _crosswalkBatch, _crosswalkMaterial, CrosswalkPaint(), false);
         AddInstancedBatch("TrackLightPoleBatch", _lightPoleBatch, _lightPoleMaterial);
         AddInstancedBatch("TrackLightHeadBatch", _lightHeadBatch, _lightHeadMaterial);
         AddInstancedBatch("TrackLightHeadAltBatch", _lightHeadAltBatch, _lightHeadAltMaterial);
     }
 
-    private void AddInstancedBatch(string name, List<Transform3D> transforms, Material material, Mesh mesh = null)
+    private void AddInstancedBatch(string name, List<Transform3D> transforms, Material material, Mesh mesh = null, bool shadows = true)
     {
         if (transforms.Count == 0)
             return;
@@ -943,7 +1056,7 @@ public partial class TrackBuilder : Node3D
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             InstanceCount = transforms.Count,
             Mesh = mesh ?? new BoxMesh { Size = Vector3.One },
-            CustomAabb = ComputeInstanceBounds(transforms)
+            CustomAabb = ComputeInstanceBounds(transforms, mesh)
         };
 
         for (int index = 0; index < transforms.Count; index++)
@@ -954,9 +1067,10 @@ public partial class TrackBuilder : Node3D
             Name = name,
             Multimesh = multimesh,
             MaterialOverride = material,
+            Layers = transforms == _roadBatch || transforms == _intersectionBatch ? 5u : 1u,
             // Flat paint and asphalt still receive shadows. Only the raised
             // street furniture needs to enter the sun's shadow maps.
-            CastShadow = transforms == _roadBatch || transforms == _intersectionBatch ||
+            CastShadow = !shadows || transforms == _roadBatch || transforms == _intersectionBatch ||
                          transforms == _laneMarkerBatch || transforms == _crosswalkBatch
                 ? GeometryInstance3D.ShadowCastingSetting.Off
                 : GeometryInstance3D.ShadowCastingSetting.On
@@ -981,22 +1095,38 @@ public partial class TrackBuilder : Node3D
         if (batch.Transforms.Count == 0)
             return;
 
+        Material drawMaterial = batch.Material;
+        var source = drawMaterial as StandardMaterial3D;
+        if (drawMaterial == null && batch.Mesh.GetSurfaceCount() == 1)
+            source = batch.Mesh.SurfaceGetMaterial(0) as StandardMaterial3D;
+        bool tint = source != null && batch.Tinted;
+        if (tint)
+        {
+            var colored = (StandardMaterial3D)source.Duplicate();
+            colored.VertexColorUseAsAlbedo = true;
+            drawMaterial = colored;
+        }
+
         var multimesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = tint,
             InstanceCount = batch.Transforms.Count,
             Mesh = batch.Mesh,
             CustomAabb = ComputeMeshInstanceBounds(batch.Mesh, batch.Transforms)
         };
 
         for (int index = 0; index < batch.Transforms.Count; index++)
+        {
             multimesh.SetInstanceTransform(index, batch.Transforms[index]);
+            if (tint) multimesh.SetInstanceColor(index, batch.Tints[index]);
+        }
 
         var batchNode = new MultiMeshInstance3D
         {
             Name = name,
             Multimesh = multimesh,
-            MaterialOverride = batch.Material
+            MaterialOverride = drawMaterial
         };
         AddChild(batchNode);
         _instancedBatchNodes.Add(batchNode);
@@ -1030,8 +1160,9 @@ public partial class TrackBuilder : Node3D
     /// Exact bounds for the unit-box instances, so nothing is culled while the city is
     /// off camera or streamed out of the shadow pass.
     /// </summary>
-    private static Aabb ComputeInstanceBounds(List<Transform3D> transforms)
+    private static Aabb ComputeInstanceBounds(List<Transform3D> transforms, Mesh mesh)
     {
+        Aabb local = mesh?.GetAabb() ?? new Aabb(-Vector3.One * .5f, Vector3.One);
         bool started = false;
         Aabb bounds = default;
 
@@ -1039,10 +1170,7 @@ public partial class TrackBuilder : Node3D
         {
             for (int corner = 0; corner < 8; corner++)
             {
-                Vector3 offset = new Vector3(
-                    (corner & 1) == 0 ? -0.5f : 0.5f,
-                    (corner & 2) == 0 ? -0.5f : 0.5f,
-                    (corner & 4) == 0 ? -0.5f : 0.5f);
+                Vector3 offset = local.GetEndpoint(corner);
                 Vector3 point = transform * offset;
 
                 if (started)
@@ -1060,7 +1188,7 @@ public partial class TrackBuilder : Node3D
         return started ? bounds.Grow(1.0f) : new Aabb(Vector3.Zero, Vector3.One);
     }
 
-    private void GenerateTrackLights()
+    private void GenerateTrackLights(BoulevardLighting lighting)
     {
         int lightCount = Math.Max(0, TrackLightCount);
         if (lightCount == 0) return;
@@ -1112,16 +1240,8 @@ public partial class TrackBuilder : Node3D
                 DistrictRules.DistrictId.Ringway => i % 3 == 0 ? new Color(0.66f, 0.33f, 0.97f) : new Color(1.0f, 0.12f, 0.34f),
                 _ => i % 3 == 0 ? new Color(0.96f, 0.77f, 0.32f) : new Color(1.0f, 0.18f, 0.48f),
             };
-            var light = new OmniLight3D
-            {
-                LightColor = lampColor,
-                LightEnergy = TrackLightEnergy * (i % 3 == 0 ? 0.82f : 1.0f),
-                OmniRange = TrackLightRange,
-                ShadowEnabled = false,
-                Position = position + Vector3.Up * 4.9f + forward * 1.6f
-            };
-            AddChild(light);
-            light.Name = $"TrackLightGlow{i:000}";
+            lighting.Lamp(i, headTransform.Origin, forward, lampColor,
+                TrackLightEnergy * (i % 3 == 0 ? .82f : 1f), TrackLightRange);
         }
     }
 
@@ -1170,12 +1290,26 @@ public partial class TrackBuilder : Node3D
         int slotsPerBlock = Math.Max(1, BuildingsPerBlockMax);
         int targetBuildingCount = Math.Max(0, BuildingCount);
         int buildingIndex = 0;
+        var vacant = new List<BuildingLot>();
 
         foreach (BuildingLot lot in BuildBuildingLots(columns, rows, slotsPerBlock))
         {
             if (buildingIndex >= targetBuildingCount) break;
-            if (TryPlaceBuildingInLot(lot, buildingIndex))
+            if (TryPlaceBuildingInLot(lot, buildingIndex)) buildingIndex++;
+            else vacant.Add(lot);
+        }
+
+        // Only retry on a shortfall. Try smaller, axis-aligned footprints in
+        // clear corners without advancing the seeded stream for decorations.
+        foreach (var lot in vacant)
+        {
+            if (buildingIndex >= targetBuildingCount) break;
+            for (int corner = 0; corner < 4; ++corner)
+            {
+                if (!TryPlaceBuildingInLot(lot, buildingIndex, corner)) continue;
                 buildingIndex++;
+                break;
+            }
         }
 
         if (buildingIndex < targetBuildingCount)
@@ -1226,18 +1360,29 @@ public partial class TrackBuilder : Node3D
         }
     }
 
-    private bool TryPlaceBuildingInLot(BuildingLot lot, int buildingIndex)
+    private bool TryPlaceBuildingInLot(BuildingLot lot, int buildingIndex, int corner = -1)
     {
-        var scene = _buildingScenes[_rng.RandiRange(0, _buildingScenes.Length - 1)];
-        var building = scene.Instantiate<Node3D>();
-        float jitterLimit = Mathf.Min(BuildingJitter * 0.02f, Mathf.Min(BlockInteriorSize(lot.Column, lot.Row).X, BlockInteriorSize(lot.Column, lot.Row).Y) * 0.01f);
-
-        building.Position = lot.Position + new Vector3(
-            _rng.RandfRange(-jitterLimit, jitterLimit),
-            0.0f,
-            _rng.RandfRange(-jitterLimit, jitterLimit));
-        building.Rotation = new Vector3(0.0f, OrthogonalRotation() + _rng.RandfRange(-0.06f, 0.06f), 0.0f);
-        ScaleAndGroundNode(building, RandomRangeOrdered(BuildingFootprintMin, BuildingFootprintMax));
+        bool retry = corner >= 0;
+        int model = retry ? (lot.Row * 7 + lot.Column + lot.Slot + corner) % _buildingScenes.Length
+            : _rng.RandiRange(0, _buildingScenes.Length - 1);
+        var building = _buildingScenes[model].Instantiate<Node3D>();
+        var span = BlockInteriorSize(lot.Column, lot.Row);
+        if (retry)
+        {
+            var offset = (span - Vector2.One * (BuildingFootprintMin + 2)) * .5f;
+            building.Position = BlockCenter(lot.Column, lot.Row)
+                + new Vector3((corner % 2 == 0 ? -1 : 1) * offset.X, 0, (corner < 2 ? -1 : 1) * offset.Y);
+            building.Rotation = Vector3.Up * (corner * Mathf.Pi / 2);
+            ScaleAndGroundNode(building, BuildingFootprintMin);
+        }
+        else
+        {
+            float limit = Mathf.Min(BuildingJitter * .02f, Mathf.Min(span.X, span.Y) * .01f);
+            building.Position = lot.Position + new Vector3(
+                _rng.RandfRange(-limit, limit), 0, _rng.RandfRange(-limit, limit));
+            building.Rotation = Vector3.Up * (OrthogonalRotation() + _rng.RandfRange(-.06f, .06f));
+            ScaleAndGroundNode(building, RandomRangeOrdered(BuildingFootprintMin, BuildingFootprintMax));
+        }
 
         if (!TryGetLocalVisualBounds(building, out Aabb bounds))
         {
@@ -1248,15 +1393,25 @@ public partial class TrackBuilder : Node3D
         Footprint footprint = Footprint.FromBounds(bounds);
         bool outsideBlock = !BlockFootprint(lot.Column, lot.Row).Contains(footprint);
         bool overlapsShop = _repairShopFootprints.Any(shop => shop.Intersects(footprint));
-        if (outsideBlock || overlapsShop)
+        if (outsideBlock || overlapsShop || (retry && _occupiedCurbs.Any(f => f.Intersects(footprint))))
         {
             building.Free();
             return false;
         }
 
-        if (TryCollectSceneMeshTransforms(building, out List<SceneMeshTransform> visualMeshes))
+        bool hotel = !retry && lot.Column == CityColumnCount() - 1 && !IsRepairShopSlot(lot.Column, lot.Row) && lot.Slot < 4;
+        if (hotel)
         {
-            AddSceneMeshTransforms(visualMeshes);
+            bounds = PlaceHotel(lot);
+            footprint = Footprint.FromBounds(bounds);
+            StripBatchedSceneMeshes(building);
+            building.Position = bounds.GetCenter() - Vector3.Up * bounds.Size.Y * .5f;
+            AddChild(building);
+            building.Name = $"BuildingBlock{lot.Column:00}_{lot.Row:00}_{lot.Slot:00}_{buildingIndex:000}";
+        }
+        else if (TryCollectSceneMeshTransforms(building, out List<SceneMeshTransform> visualMeshes))
+        {
+            AddSceneMeshTransforms(visualMeshes, DistrictPaint(lot, bounds.GetCenter()));
             StripBatchedSceneMeshes(building);
             AddChild(building);
             building.Name = $"BuildingBlock{lot.Column:00}_{lot.Row:00}_{lot.Slot:00}_{buildingIndex:000}";
@@ -1267,7 +1422,8 @@ public partial class TrackBuilder : Node3D
             building.Name = $"BuildingBlock{lot.Column:00}_{lot.Row:00}_{lot.Slot:00}_{buildingIndex:000}";
         }
 
-        AddStreetCanopy(lot, bounds);
+        _occupiedCurbs.Add(footprint);
+        if (!hotel && !retry) AddStreetCanopy(lot, bounds);
         AddBuildingCollision(bounds, buildingIndex);
         return true;
     }
@@ -1302,6 +1458,7 @@ public partial class TrackBuilder : Node3D
         if (!BlockFootprint(lot.Column, lot.Row).Contains(area) || _repairShopFootprints.Any(shop => shop.Intersects(area)))
             return;
 
+        _occupiedCurbs.Add(area);
         var fascia = (lot.Column + lot.Row + lot.Slot) % 2 == 0 ? _lightHeadBatch : _lightHeadAltBatch;
         _lightPoleBatch.Add(CreateScaledUnitBoxTransform(canopy, center));
         fascia.Add(CreateScaledUnitBoxTransform(trimSize, trimCenter));
@@ -1314,7 +1471,168 @@ public partial class TrackBuilder : Node3D
         }
     }
 
-    private void GenerateStreetPalms()
+    private ShaderMaterial _facadeFinish;
+    private ShaderMaterial _foreshore;
+    private ShaderMaterial _gullMotion;
+
+    internal void SetForeshoreMotion(bool reduced)
+    {
+        float motion = reduced ? 0f : 1f;
+        _foreshore?.SetShaderParameter("motion", motion);
+        _gullMotion?.SetShaderParameter("motion", motion);
+    }
+
+    internal void SetFacadeAtmosphere(int atmosphere) =>
+        _facadeFinish?.SetShaderParameter("atmosphere", atmosphere);
+
+    private readonly List<Transform3D>[] _hotelLots = { new(), new(), new(), new(), new() };
+    private readonly List<Transform3D>[] _terraceLots = { new(), new() };
+
+    private Aabb PlaceHotel(BuildingLot lot)
+    {
+        // Split each coastal block into two double-fronted pairs. Keep one
+        // collider per accepted lot and leave the repair shop lots untouched.
+        var block = BlockInteriorSize(lot.Column, lot.Row);
+        int side = lot.Slot % 2 == 1 ? 1 : -1;
+        int half = lot.Slot < 2 ? -1 : 1;
+        int variant = (lot.Row * 2 + lot.Slot) % 3;
+        if (side > 0 && half == 1)
+            variant = lot.Row % 2 == 0 ? 3 : 4;
+        var center = BlockCenter(lot.Column, lot.Row)
+            + new Vector3(side * block.X * .226f, 0, half * block.Y * .228f);
+        var size = new Vector3(block.X * .43f, variant >= 3 ? 11f : 10.5f + variant * 1.65f, block.Y * .445f);
+        var rotation = new Basis(Vector3.Up, -side * Mathf.Pi / 2);
+        var scale = new Vector3(size.Z / 12, size.Y / 11, size.X / 10);
+        _hotelLots[variant].Add(new Transform3D(rotation * Basis.FromScale(scale), center));
+        var bounds = new Aabb(center - new Vector3(size.X, 0, size.Z) * .5f, size);
+        if (side > 0 && half > 0)
+            PlaceCafeTerrace(lot, bounds);
+        return bounds;
+    }
+
+    private void PlaceCafeTerrace(BuildingLot lot, Aabb building)
+    {
+        Footprint block = BlockFootprint(lot.Column, lot.Row);
+        float width = block.Max.X - building.End.X - .32f;
+        float z = building.GetCenter().Z;
+        if (width < 1.15f || Mathf.Abs(z - (block.Max.Y - 4f)) < 1.9f)
+            return;
+
+        // The café sits wholly between the façade and the curb. Rotate the
+        // screen toward the building and compress the dais to the setback.
+        float fit = Mathf.Min(.86f, width / 3.1f);
+        var pose = new Basis(Vector3.Up, -Mathf.Pi * .5f) * Basis.FromScale(new Vector3(.88f, .87f, fit));
+        var center = new Vector3(building.End.X + width * .5f + .035f, .073f, z);
+        _terraceLots[lot.Row % 2].Add(new Transform3D(pose, center));
+        var half = new Vector2(3.1f * fit * .5f, 1.05f * .88f);
+        _occupiedCurbs.Add(new Footprint(new Vector2(center.X, center.Z) - half,
+            new Vector2(center.X, center.Z) + half));
+    }
+
+    private void GenerateBeach(BoulevardLighting lighting)
+    {
+        var paint = HighwayBeacons.SignalMaterial;
+        AddChild(new MeshInstance3D
+        {
+            Name = "BayAirship",
+            Mesh = BayAirship.Build(),
+            MaterialOverride = paint,
+            Position = new Vector3(CityMaxX() + 36f, 38f, CityCenterZ() + 84f),
+            RotationDegrees = new Vector3(0, 18, -9),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        _facadeFinish = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/facade_finish.gdshader") };
+        for (int i = 0; i < _hotelLots.Length; ++i)
+        {
+            if (_hotelLots[i].Count == 0) continue;
+            var building = i switch { 3 => OrbitDiner.Build(), 4 => PlazaArcade.Build(), _ => DecoHotel.Build(i) };
+            AddInstancedBatch($"DecoHotel{i}", _hotelLots[i], _facadeFinish, building, false);
+            foreach (Transform3D lot in _hotelLots[i])
+                lighting.Facade(lot, i);
+        }
+
+        for (int i = 0; i < _terraceLots.Length; ++i)
+            AddInstancedBatch($"CafeTerrace{i}", _terraceLots[i], _facadeFinish, SidewalkCafe.Build(i), false);
+
+        // Beach furniture is beyond the solid rail. Surface and props are
+        // anchored to the actual city extent, independent of the skyline.
+        float x = CityMaxX() + 4f;
+        float start = CityMinZ() - 4f;
+        float length = CityDepth() + 8f;
+        var gulls = HarborGulls.Create(new Vector3(x + 17f, 16f, start + 65f), AccessibilitySettings.ReducedMotion);
+        _gullMotion = gulls.MaterialOverride as ShaderMaterial;
+        AddChild(gulls);
+        AddChild(new MeshInstance3D
+        {
+            Name = "SunsetMarker", Mesh = IslandMarquee.Build(), MaterialOverride = paint,
+            Position = new Vector3(x + 4.66f, .24f, start + 45f),
+            RotationDegrees = new Vector3(0, 27, 0),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        var deck = new List<Transform3D>();
+        var stands = new List<Transform3D>();
+        var chairs = new List<Transform3D>();
+        var people = new[] { new List<Transform3D>(), new List<Transform3D>(), new List<Transform3D>() };
+        var boardwalk = new List<Transform3D>();
+        var palms = new List<Transform3D>();
+        var kiosks = new List<Transform3D>();
+        var flowers = new List<Transform3D>();
+        var boardhire = new List<Transform3D>();
+        var bikeRacks = new List<Transform3D>();
+        var pierpole = new List<Transform3D>();
+        int bays = Mathf.Max(1, Mathf.FloorToInt(length / 11f));
+        for (int i = 0; i < bays; i++)
+        {
+            float z = start + (i + .5f) * length / bays;
+            if (i % 3 != 0)
+                flowers.Add(new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), new Vector3(x + .95f, .29f, z + 3f)));
+            if (i % 4 == 2)
+                bikeRacks.Add(new Transform3D(new Basis(Vector3.Up, Mathf.Pi * .5f),
+                    new Vector3(x + 3.16f, .292f, z - 3.8f)));
+            if (i % 6 == 3)
+                boardhire.Add(new Transform3D(new Basis(Vector3.Up, .97f), new Vector3(x + 6.5f, .23f, z - 3.2f)));
+            if (i % 2 == 0)
+                pierpole.Add(new Transform3D(new Basis(Vector3.Up, 0), new Vector3(x + .52f, .29f, z - 4f)));
+            if (i % 4 == 0)
+                kiosks.Add(new Transform3D(new Basis(Vector3.Up, 1.28f), new Vector3(x + 8.6f, .23f, z)));
+            float height = .87f + (i * 17 % 7) * .098f;
+            var pose = new Basis(Vector3.Up, 1.18f * i) * Basis.FromScale(Vector3.One * height);
+            palms.Add(new Transform3D(pose, new Vector3(x + .91f, .14f, z)));
+            if (i % 6 == 3)
+                stands.Add(new Transform3D(new Basis(Vector3.Up, 1.13f), new Vector3(x + 10, .23f, z)));
+            else if (i % 4 != 0)
+                chairs.Add(new Transform3D(new Basis(Vector3.Up, -1.21f + i % 3 * .24f),
+                    new Vector3(x + 8f + i % 4 * 2.1f, .23f, z)));
+            if (i % 3 != 0)
+                people[(i / 2) % 3].Add(new Transform3D(new Basis(Vector3.Up, i % 2 * Mathf.Pi + .24f),
+                    new Vector3(x + 3.22f, .29f, z + (i * 7 % 5) - 2f)));
+            if (i % 2 == 0)
+                people[(i + 1) % 3].Add(new Transform3D(new Basis(Vector3.Up, i % 3 * .35f),
+                    new Vector3(x + 5.55f, .23f, z + 3.65f)));
+        }
+        deck.Add(CreateScaledUnitBoxTransform(new Vector3(19f, 1f, length), new Vector3(x + 9.5f, .23f, CityCenterZ())));
+        boardwalk.Add(CreateScaledUnitBoxTransform(new Vector3(4.5f, .07f, length), new Vector3(x + 2.25f, .255f, CityCenterZ())));
+        _foreshore = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/foreshore.gdshader") };
+        SetForeshoreMotion(AccessibilitySettings.ReducedMotion);
+        AddInstancedBatch("CoralSand", deck, _foreshore,
+            new PlaneMesh { Size = Vector2.One, SubdivideWidth = 9 }, false);
+        AddInstancedBatch("Boardwalk", boardwalk, new StandardMaterial3D { AlbedoColor = new Color("dbabbd") }, shadows:false);
+        AddInstancedBatch("IslandPlanter", flowers, paint, IslandPlanter.Build(), false);
+        AddInstancedBatch("BoardHire", boardhire, paint, BoardHire.Build(), false);
+        AddInstancedBatch("PromenadeBikes", bikeRacks, paint, PromenadeRack.Build(), false);
+        AddInstancedBatch("PierLamp", pierpole, paint, PierLamp.Build(), false);
+        AddInstancedBatch("BeachKiosks", kiosks, paint, JuiceHut.Build(), false);
+        AddInstancedBatch("Sunbeds", chairs, paint, BeachClub.Build(), false);
+        AddInstancedBatch("WatchStations", stands, paint, LifeguardTower.Build(), false);
+        for (int i = 0; i < people.Length; i++)
+            AddInstancedBatch(i == 0 ? "Promenade" : $"Promenade{i}", people[i], paint,
+                PromenadeCrowd.BuildVariant(i), false);
+        foreach (var pose in palms) lighting.Palm(pose);
+        DistantSkyline.AddPalmBand(this, "CoastalPalms", palms,
+            new Aabb(new Vector3(x - 7, -1, start - 6), new Vector3(16, 20, length + 12)));
+    }
+
+    private void GenerateStreetPalms(BoulevardLighting lighting)
     {
         // The skyline follows the camera. Street trees belong to the static
         // blocks, so they stay anchored at corners and hide with the city.
@@ -1336,11 +1654,79 @@ public partial class TrackBuilder : Node3D
                 float scale = rng.RandfRange(0.84f, 1.26f);
                 var basis = new Basis(Vector3.Up, rng.RandfRange(0f, Mathf.Tau)) * Basis.FromScale(Vector3.One * scale);
                 palms.Add(new Transform3D(basis, new Vector3(x, -0.10f, z)));
+                _occupiedCurbs.Add(trunk);
             }
         }
+        foreach (var pose in palms) lighting.Palm(pose);
         DistantSkyline.AddPalmBand(this, "StreetPalms", palms,
             new Aabb(new Vector3(CityMinX() - 6f, -1f, CityMinZ() - 6f),
                 new Vector3(CityWidth() + 12f, 16f, CityDepth() + 12f)));
+    }
+
+    private void GenerateCornerBeacons()
+    {
+        // Keep the coast intersections legible without putting another
+        // collision object in the driving or repair lanes.
+        var beacons = new List<Transform3D>();
+        for (int row = 1; row <= CityRowCount(); row++)
+        {
+            float z = HorizontalStreetCoordinate(row) - HorizontalStreetWidth(row) * .5f;
+            var coast = new Vector3(CityMaxX() + 1.10f, .075f, z - .65f);
+            beacons.Add(new Transform3D(new Basis(Vector3.Up, -2.60f), coast));
+        }
+
+        for (int row = 0; row < CityRowCount(); row++)
+        for (int column = 1; column + 1 < CityColumnCount(); column++)
+        {
+            if ((row + column) % 2 == 0 || IsRepairShopSlot(column, row)) continue;
+            Footprint lot = BlockFootprint(column, row);
+            Vector2 baseCenter = new(lot.Min.X + .9f, lot.Min.Y + .85f);
+            Vector2 clearance = new(.52f, .53f);
+            var foot = new Footprint(baseCenter - clearance, baseCenter + clearance);
+            if (_occupiedCurbs.Any(o => o.Intersects(foot)) ||
+                _repairShopFootprints.Any(o => o.Intersects(foot))) continue;
+            _occupiedCurbs.Add(foot);
+            var position = new Vector3(baseCenter.X, .074f, baseCenter.Y);
+            beacons.Add(new Transform3D(new Basis(Vector3.Up, -2.60f), position));
+        }
+
+        AddInstancedBatch("CrossingBeacons", beacons, HighwayBeacons.SignalMaterial, IntersectionBeacon.Build(), false);
+    }
+
+    private void GenerateTaxiStands()
+    {
+        // All shelters use one mesh and material. Try the middle of a free curb,
+        // away from the corner palms. No gameplay RNG or new traffic obstacles.
+        var stands = new List<Transform3D>();
+        for (int row = 0; row < CityRowCount(); row++)
+        for (int column = 0; column < CityColumnCount(); column++)
+        {
+            if ((row + column) % 2 == 1 || IsRepairShopSlot(column, row)) continue;
+            Footprint block = BlockFootprint(column, row);
+            Vector2 midpoint = (block.Min + block.Max) * .5f;
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                int face = (row + column / 2 + attempt) % 4;
+                bool horizontal = face % 2 == 0;
+                Vector2 center = face switch
+                {
+                    0 => new Vector2(midpoint.X, block.Min.Y + 1.1f),
+                    1 => new Vector2(block.Min.X + 1.1f, midpoint.Y),
+                    2 => new Vector2(midpoint.X, block.Max.Y - 1.1f),
+                    _ => new Vector2(block.Max.X - 1.1f, midpoint.Y)
+                };
+                var half = horizontal ? new Vector2(1.72f, .89f) : new Vector2(.89f, 1.72f);
+                var area = new Footprint(center - half, center + half);
+                if (!block.Contains(area) || _occupiedCurbs.Any(item => item.Intersects(area)) ||
+                    _repairShopFootprints.Any(shop => shop.Intersects(area))) continue;
+                stands.Add(new Transform3D(new Basis(Vector3.Up, face * Mathf.Pi * .5f),
+                    new Vector3(center.X, .035f, center.Y)));
+                break;
+            }
+        }
+        _occupiedCurbs.Clear();
+        if (stands.Count > 0)
+            AddInstancedBatch("TaxiStandBatch", stands, null, CurbFurniture.BuildShelter());
     }
 
     private void WarnBuildingCapacity(int requested, int generated, int candidateCapacity)
@@ -1402,6 +1788,8 @@ public partial class TrackBuilder : Node3D
             );
             deco.Rotation = new Vector3(0.0f, OrthogonalRotation() + _rng.RandfRange(-0.12f, 0.12f), 0.0f);
             ScaleAndGroundNode(deco, RandomRangeOrdered(DecorationFootprintMin, DecorationFootprintMax));
+            if (TryGetLocalVisualBounds(deco, out Aabb propBounds))
+                _occupiedCurbs.Add(Footprint.FromBounds(TransformAabb(deco.Transform, propBounds)));
             if (TryCollectSceneMeshTransforms(deco, out List<SceneMeshTransform> visualMeshes))
             {
                 AddSceneMeshTransforms(visualMeshes);
@@ -1428,7 +1816,27 @@ public partial class TrackBuilder : Node3D
         }
     }
 
-    private void AddSceneMeshTransforms(List<SceneMeshTransform> visualMeshes)
+    private Color DistrictPaint(BuildingLot lot, Vector3 center)
+    {
+        // Consistent streets and visual variation without consuming the
+        // generation RNG or splitting material batches by district.
+        var district = DistrictRules.Classify(center.X, center.Z, MaxHalfX, MaxHalfZ);
+        int variant = (lot.Slot + lot.Row * 2 + lot.Column) % 3;
+        return (district, variant) switch
+        {
+            (DistrictRules.DistrictId.Harbor, 0) => new Color(.70f, .90f, 1f),
+            (DistrictRules.DistrictId.Harbor, 1) => new Color(.60f, .87f, .84f),
+            (DistrictRules.DistrictId.Docks, 0) => new Color(1f, .74f, .63f),
+            (DistrictRules.DistrictId.Docks, 1) => new Color(.64f, .77f, .92f),
+            (DistrictRules.DistrictId.Docks, _) => new Color(.83f, .81f, .74f),
+            (DistrictRules.DistrictId.Ringway, 0) => new Color(.86f, .70f, .96f),
+            (_, 1) => new Color(.86f, .91f, 1f),
+            (_, 2) => new Color(1f, .90f, .82f),
+            _ => Colors.White
+        };
+    }
+
+    private void AddSceneMeshTransforms(List<SceneMeshTransform> visualMeshes, Color? tint = null)
     {
         foreach (SceneMeshTransform visualMesh in visualMeshes)
         {
@@ -1443,6 +1851,8 @@ public partial class TrackBuilder : Node3D
             }
 
             batch.Transforms.Add(visualMesh.Transform);
+            batch.Tints.Add(tint ?? Colors.White);
+            batch.Tinted |= tint.HasValue && tint.Value != Colors.White;
         }
     }
 
@@ -1587,34 +1997,34 @@ public partial class TrackBuilder : Node3D
         return 1.0f - Mathf.Clamp(distance, 0.0f, 1.0f);
     }
 
-    private void AddLaneDashes(bool horizontal, float fixedCoordinate, float start, float end, float[] crossingCenters, float[] crossingWidths)
+    private void AddLaneDashes(bool horizontal, float center, float width, float[] crossings, float[] widths)
     {
-        float dashSpacing = 8.0f;
-        float dashLength = horizontal ? 3.2f : 3.0f;
-
-        for (float position = start + dashSpacing * 0.5f; position < end; position += dashSpacing)
+        bool avenue = width >= 14f;
+        // Space the paint inside each actual block. The old world-space grid
+        // sometimes skipped most of a short block or cut across a crossing.
+        for (int i = 1; i < crossings.Length; i++)
         {
-            if (IsNearIntersection(position, crossingCenters, crossingWidths))
-                continue;
-
-            Vector3 size = horizontal ? new Vector3(dashLength, 0.035f, 0.24f) : new Vector3(0.24f, 0.035f, dashLength);
-            Vector3 dashPosition = horizontal
-                ? new Vector3(position, 0.085f, fixedCoordinate)
-                : new Vector3(fixedCoordinate, 0.085f, position);
-
-            _laneMarkerBatch.Add(new Transform3D(Basis.FromScale(size), dashPosition));
-        }
-    }
-
-    private static bool IsNearIntersection(float position, float[] crossingCenters, float[] crossingWidths)
-    {
-        for (int i = 0; i < crossingCenters.Length; i++)
-        {
-            if (Mathf.Abs(position - crossingCenters[i]) < crossingWidths[i] * 0.62f)
-                return true;
+            float start = crossings[i - 1] + widths[i - 1] * .5f;
+            float end = crossings[i] - widths[i] * .5f;
+            int count = Mathf.Max(1, Mathf.RoundToInt((end - start) / 7f));
+            float step = (end - start) / count;
+            for (int j = 0; j < count; j++)
+            {
+                float along = start + (j + .5f) * step;
+                Mark(_laneMarkerBatch, along, avenue ? -.145f : 0f, step * .57f, avenue ? .115f : .18f);
+                if (!avenue) continue;
+                Mark(_laneMarkerBatch, along, .145f, step * .57f, .115f);
+                Mark(_laneDividerBatch, along, -width * .25f, step * .35f, .125f);
+                Mark(_laneDividerBatch, along, width * .25f, step * .35f, .125f);
+            }
         }
 
-        return false;
+        void Mark(List<Transform3D> batch, float along, float offset, float length, float thickness)
+        {
+            Vector3 pos = horizontal ? new(along, .085f, center + offset) : new(center + offset, .085f, along);
+            Vector3 size = horizontal ? new(length, 1f, thickness) : new(thickness, 1f, length);
+            batch.Add(new Transform3D(Basis.FromScale(size), pos));
+        }
     }
 
     private void AddCurbSegment(Vector3 size, Vector3 position, string name)
@@ -1624,11 +2034,6 @@ public partial class TrackBuilder : Node3D
             _curbWhiteBatch.Add(transform);
         else
             _curbRedBatch.Add(transform);
-    }
-
-    private void AddCrosswalk(Vector3 size, Vector3 position, string name)
-    {
-        _crosswalkBatch.Add(new Transform3D(Basis.FromScale(size), position));
     }
 
     private static void AddLightCandidate(List<LightCandidate> candidates, Vector3 position, Vector3 forward)
@@ -1715,6 +2120,8 @@ public partial class TrackBuilder : Node3D
     {
         return _horizontalStreetWidths[Mathf.Clamp(row, 0, _horizontalStreetWidths.Length - 1)];
     }
+
+    internal Rect2 BeachMapBounds => new(CityMaxX() + 4f, CityMinZ() - 4f, 19f, CityDepth() + 8f);
 
     private float CityMinX()
     {
