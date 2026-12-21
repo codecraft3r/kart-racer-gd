@@ -51,7 +51,7 @@ public partial class PerfBenchmark : Node
         }
     }
 
-    private const int MaxSamples = 30000;
+    private const int MaxSamples = 240000;
     private readonly record struct FrameTrace(double PreMs, double DrawMs, double TailMs, double PhysicsMs,
         double StreamMs, double JitMs, double GcMs, float Z, int Rivals, int Wrecks, float FurthestRival, int Chunk,
         double MusicMs, ulong Draws, ulong ThreadCycles, RoadPhase RoadPhase, double HazardMs, double RivalSpawnMs,
@@ -79,6 +79,7 @@ public partial class PerfBenchmark : Node
     private double _phaseSeconds;
     private bool _gpuTiming = true;
     private int _minRivals = int.MaxValue;
+    private int _fallenSamples, _behindSamples, _inactiveSamples;
     private int _undrawnIntervals;
     private float _startZ;
     private void BeforeDraw() => _beforeDraw = Stopwatch.GetTimestamp();
@@ -131,8 +132,11 @@ public partial class PerfBenchmark : Node
 
         // The benchmark node is present in normal play too. Only reserve the
         // sample buffer when a command-line scenario actually needs it.
-        _samples = new FrameSample[MaxSamples];
-        _trace = new FrameTrace[MaxSamples];
+        // At 300 fps, the old fixed 30k buffer silently shortened a 125 s
+        // soak. Reserve once with headroom, report truncation at the safety cap.
+        int capacity = (int)Math.Clamp(Math.Ceiling(_durationSeconds * 600), 30000, MaxSamples);
+        _samples = new FrameSample[capacity];
+        _trace = new FrameTrace[capacity];
         RenderingServer.FramePreDraw += BeforeDraw;
         RenderingServer.FramePostDraw += AfterDraw;
         _drawSignalsConnected = true;
@@ -186,11 +190,12 @@ public partial class PerfBenchmark : Node
             }
 
             manager.SoloAiCount = _scenario is "solo-max" or "visual-worst" ? 6 : 2;
-            // Keep the automated delivery workload active. A normal quota can
-            // pause the scene on the results screen after only three fares.
-            if (_scenario == "pickup-dropoff" && TaxiMode.Instance is { } taxi)
+            // A long benchmark must not spend its final minute measuring the
+            // paused results screen. These overrides only live in this process.
+            if (TaxiMode.Instance is { } taxi)
             {
-                taxi.WinningCashTarget = int.MaxValue;
+                if (_scenario == "pickup-dropoff")
+                    taxi.WinningCashTarget = int.MaxValue;
                 taxi.MatchDurationSeconds = Math.Max(taxi.MatchDurationSeconds, _warmupSeconds + _durationSeconds + 10.0);
             }
             GD.Seed(RoadSeed);
@@ -302,7 +307,7 @@ public partial class PerfBenchmark : Node
         if (elapsed > 1.0 / 60.0) _missed60++;
         if (_roadKart != null) _furthestZ = Mathf.Max(_furthestZ, _roadKart.GlobalPosition.Z);
         _measureSeconds += elapsed;
-        if (_sampleCount == MaxSamples ||
+        if (_sampleCount == _samples.Length ||
             (_roadKart != null && EndlessRoadMode.Instance.State == EndlessRoadMode.RunState.GameOver))
             FinishMeasurement();
         else if (_roadLifecycle)
@@ -365,12 +370,34 @@ public partial class PerfBenchmark : Node
             {
                 var car = pack[i];
                 if (!IsInstanceValid(car) || !car.IsInsideTree() || !car.IsPhysicsProcessing() ||
-                    !car.CanProcess() || car.IsQueuedForDeletion()) continue;
+                    !car.CanProcess() || car.IsQueuedForDeletion())
+                {
+                    _inactiveSamples++;
+                    continue;
+                }
                 Vector3 p = car.GlobalPosition;
                 distance = Mathf.Max(distance, Mathf.Abs(p.Z - z));
-                if (p.Y < -2 || chunks == null || chunks.Count == 0 || p.Z < chunks[0].EntryPoint.Z) continue;
+                if (p.Y < -2) { _fallenSamples++; continue; }
+                if (chunks == null || chunks.Count == 0 || p.Z < chunks[0].EntryPoint.Z)
+                {
+                    _behindSamples++;
+                    continue;
+                }
                 active++;
                 if (car.State == EndlessRoadRival.RivalState.Disabled) wrecks++;
+            }
+            _minRivals = Math.Min(_minRivals, active);
+        }
+        else if (_roadKart == null && GameManager.Instance is { } manager)
+        {
+            var pack = manager.CityRivals;
+            for (int i = 0; i < pack.Count; i++)
+            {
+                var car = pack[i];
+                if (!IsInstanceValid(car) || !car.IsInsideTree() || !car.IsPhysicsProcessing() ||
+                    !car.CanProcess() || car.IsQueuedForDeletion()) { _inactiveSamples++; continue; }
+                if (car.GlobalPosition.Y < -2) { _fallenSamples++; continue; }
+                active++;
             }
             _minRivals = Math.Min(_minRivals, active);
         }
@@ -421,6 +448,7 @@ public partial class PerfBenchmark : Node
         _ = CaptureNetworkStatistics();
         PerfProbe.Reset();
         _minRivals = int.MaxValue;
+        _fallenSamples = _behindSamples = _inactiveSamples = 0;
         _undrawnIntervals = 0;
         _chunkTicks = 0;
         _hazardTicks = 0;
@@ -475,6 +503,7 @@ public partial class PerfBenchmark : Node
             display = DisplayServer.GetName(),
             samples = _sampleCount,
             measured_seconds = _measureSeconds,
+            sample_buffer_exhausted = _sampleCount == _samples.Length && _measureSeconds < _durationSeconds,
             wall_fps = _sampleCount / _measureSeconds,
             frames_over_60hz = _missed60,
             intervals_without_draw = _undrawnIntervals,
@@ -484,6 +513,9 @@ public partial class PerfBenchmark : Node
             start_z = _startZ,
             finish_z = _roadKart?.GlobalPosition.Z ?? 0,
             minimum_live_rivals = _minRivals == int.MaxValue ? 0 : _minRivals,
+            fallen_rival_samples = _fallenSamples,
+            off_stream_rival_samples = _behindSamples,
+            inactive_rival_samples = _inactiveSamples,
             chunks_advanced = _trace[_sampleCount - 1].Chunk - _trace[0].Chunk,
             resolution = GetWindow().Size.ToString(),
             tick_limit = Engine.MaxFps,

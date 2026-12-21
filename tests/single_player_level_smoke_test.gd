@@ -47,17 +47,17 @@ func _run() -> void:
 	_expect(await _wait_for_phase(mode, 2, 300), "countdown transitions into the active match phase")
 	_expect(bool(kart.call("GetControlsEnabled")), "driving controls unlock when the shift starts")
 	_expect(int(manager.call("GetRegisteredPlayerCount")) == 3, "one player and two AI rivals are registered")
-	var cab_path := "VisualContainer/NeonCabVisual/NeonCabSource"
+	var cab_path := "VisualContainer/VehicleOptionVisual"
 	var hero := kart.get_node(cab_path) as MeshInstance3D
 	var rival_a := _scene_root.get_node("100/" + cab_path) as MeshInstance3D
 	var rival_b := _scene_root.get_node("101/" + cab_path) as MeshInstance3D
-	var paint := (hero.mesh as ArrayMesh).surface_find_by_name("NCAB_MAT_Paint_Solar")
-	var bulb := (hero.mesh as ArrayMesh).surface_find_by_name("NCAB_MAT_Headlamp")
+	var player_paint := hero.material_override as ShaderMaterial
+	var paint_a := rival_a.material_override as ShaderMaterial
+	var paint_b := rival_b.material_override as ShaderMaterial
 	_expect(hero.mesh == rival_a.mesh and hero.mesh == rival_b.mesh, "rivals share the batched cab mesh")
-	_expect(hero.get_surface_override_material(paint) == null and rival_a.get_active_material(paint) != hero.get_active_material(paint)
-			and rival_b.get_active_material(paint) != rival_a.get_active_material(paint), "rival paint stays off the player cab")
-	_expect(hero.get_active_material(bulb) is ShaderMaterial and rival_a.get_active_material(bulb).get_shader_parameter("rival")
-			and not hero.get_active_material(bulb).get_shader_parameter("rival"), "only AI cabs have striped roof signs")
+	_expect(paint_a != player_paint and paint_a != paint_b
+			and paint_a.get_shader_parameter("paint") != paint_b.get_shader_parameter("paint"), "rival paint stays off the player cab")
+	_expect(paint_a.get_shader_parameter("rival") and not player_paint.get_shader_parameter("rival"), "only AI cabs have striped roof signs")
 	_expect(kart.get_node("VisualContainer/HeadlightLeft").visible, "player keeps the headlight beams")
 	for id in ["100", "101"]:
 		var rival := _scene_root.get_node(id)
@@ -65,6 +65,13 @@ func _run() -> void:
 			_expect(not lamp.is_visible_in_tree(), "AI uses emissive lenses without a live " + str(lamp.name))
 	_expect(bool(kart.get("IsLocalPlayer")), "scene kart is configured as the local player")
 	_expect(kart.get_node_or_null("CompassArrow") != null, "local player receives objective navigation")
+	var opening: Vector3 = mode.call("GetNearestPickupPosition", kart.global_position)
+	_expect(absf(opening.x - kart.global_position.x) < 0.2 and opening.z > kart.global_position.z + 7.0,
+		"opening fare is ahead on the player's street")
+	for batch_name in ["Sunbeds", "BeachKiosks", "WatchStations", "Promenade", "CoastalPalms", "HarborRail"]:
+		var band := _scene_root.get_node_or_null("TrackBuilder/" + batch_name) as MultiMeshInstance3D
+		_expect(band != null and band.multimesh.instance_count > 0 and band.multimesh.mesh.get_surface_count() <= 2,
+			batch_name + " uses one shared coastal mesh")
 	_expect(int(mode.call("GetActivePickupCount")) > 0, "fare pickup zones are available")
 	_expect(int(kart.call("GetVehicleOptionCount")) >= 5, "garage exposes multiple vehicle options")
 	# Start from a non-default option even on a clean profile. The old visual
@@ -107,7 +114,8 @@ func _run() -> void:
 	_expect(int(manager.call("GetPlayerHealth", LOCAL_PLAYER_ID)) == 100, "pit repair restores taxi health")
 	_expect(int(manager.call("GetPlayerMoney", LOCAL_PLAYER_ID)) == bank_before_repair - 100, "pit repair spends earned cash")
 	var standings := shell.find_child("ResultStandingsLabel", true, false) as Label
-	_expect(standings.text.contains("BANK: $%d" % (bank_before_repair - 100)), "pit receipt updates the bank after spending")
+	# Compare with grouping stripped: the receipt groups money as $1,045 via :N0.
+	_expect(standings.text.replace(",", "").contains("BANK: $%d" % (bank_before_repair - 100)), "pit receipt updates the bank after spending")
 	var armor_button: Button = shell.find_child("PitArmorButton", true, false) as Button
 	_expect(armor_button != null and armor_button.visible, "garage storefront provides armor plating upgrade")
 	shell.call("BuyArmorUpgrade")

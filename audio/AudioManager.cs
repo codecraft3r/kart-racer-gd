@@ -54,6 +54,7 @@ public partial class AudioManager : Node
             for (int i = 0; i < paths.Length; i++)
                 Streams[i] = GD.Load<AudioStream>(paths[i]);
         }
+
     }
 
     public static AudioManager Instance { get; private set; }
@@ -84,6 +85,7 @@ public partial class AudioManager : Node
     private bool _loadingRushHour;
     private AudioStream _rushHour;
     private float _hoverCooldown;
+    private bool _audioReleased;
 
     private bool _hasObservedMatchPhase;
     private TaxiMode.MatchPhase _lastMatchPhase;
@@ -102,6 +104,7 @@ public partial class AudioManager : Node
 
         Instance = this;
         ProcessMode = ProcessModeEnum.Always;
+        _audioReleased = false;
 
         EnsureAudioBuses();
         LoadCueLibrary();
@@ -111,70 +114,40 @@ public partial class AudioManager : Node
         SetMusicContext(MusicContext.Menu);
     }
 
-    public override void _ExitTree()
+    public override void _ExitTree() => ReleaseAudioResources();
+
+    // Shared by _ExitTree and test harnesses. Stop playback first, then detach
+    // borrowed streams. Their wrappers can be shared with other resources.
+    internal void ReleaseAudioResources()
     {
-        if (_loadingRushHour)
-            ResourceLoader.LoadThreadedGet(RushHourPath);
+        if (_audioReleased) return;
+        _audioReleased = true;
+        if (Instance == this) Instance = null;
+        SetProcess(false);
+        if (_loadingRushHour) ResourceLoader.LoadThreadedGet(RushHourPath);
         _loadingRushHour = false;
         _rushHour = null;
-        if (Instance == this)
-            Instance = null;
 
-        if (_cityAmbience != null)
+        foreach (Node child in GetChildren())
         {
-            _cityAmbience.Stop();
-            _cityAmbience.Stream = null;
-        }
-        if (_neonAmbience != null)
-        {
-            _neonAmbience.Stop();
-            _neonAmbience.Stream = null;
-        }
-        if (_industrialAmbience != null)
-        {
-            _industrialAmbience.Stop();
-            _industrialAmbience.Stream = null;
-        }
-        if (_musicA != null)
-        {
-            _musicA.Stop();
-            _musicA.Stream = null;
-        }
-        if (_musicB != null)
-        {
-            _musicB.Stop();
-            _musicB.Stream = null;
-        }
-        _activeMusic = null;
-        foreach (AudioStreamPlayer player in _localPlayers)
-        {
-            if (GodotObject.IsInstanceValid(player))
+            if (child is AudioStreamPlayer player)
             {
                 player.Stop();
                 player.Stream = null;
             }
-        }
-        foreach (AudioStreamPlayer3D player in _worldPlayers)
-        {
-            if (GodotObject.IsInstanceValid(player))
+            else if (child is AudioStreamPlayer3D spatial)
             {
-                player.Stop();
-                player.Stream = null;
+                spatial.Stop();
+                spatial.Stream = null;
             }
         }
-
-        // Release the cached stream references as well as the player bindings. Godot's
-        // imported Ogg resources remain alive while CueDefinition retains them, which
-        // makes headless teardown report false-positive-looking leaks after a clean run.
-        _cues.Clear();
         _musicNextTracks.Clear();
-        _localPlayers.Clear();
+        _cues.Clear();
         _worldPlayers.Clear();
-        _cityAmbience = null;
-        _neonAmbience = null;
-        _industrialAmbience = null;
-        _musicA = null;
-        _musicB = null;
+        _localPlayers.Clear();
+        _cityAmbience = _neonAmbience = _industrialAmbience = null;
+        _musicA = _musicB = _activeMusic = null;
+        _currentMusicPath = string.Empty;
     }
 
     public override void _Process(double delta)

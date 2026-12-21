@@ -39,16 +39,6 @@ public partial class Kart : RigidBody3D
     };
 
     private static readonly string[] VehicleNames = { "NEON CAB", "CITY TAXI", "SPORT SEDAN", "FUTURE RACER", "LUXURY SUV", "CROWN VICTORIA" };
-    private static readonly string[] VehiclePaths =
-    {
-        "",
-        "res://assets/kenny_car-kit/taxi.glb",
-        "res://assets/kenny_car-kit/sedan-sports.glb",
-        "res://assets/kenny_car-kit/race-future.glb",
-        "res://assets/kenny_car-kit/suv-luxury.glb",
-        "res://assets/crown-victoria/crown_victoria_game.tscn"
-    };
-    private static readonly PackedScene[] VehicleSceneCache = new PackedScene[VehiclePaths.Length];
     private static Font _cachedSpeechFont;
     [ExportGroup("Input")]
     [Export] public int OwnerPeerId { get; set; } = 1;
@@ -123,8 +113,6 @@ public partial class Kart : RigidBody3D
 
     private RayCast3D[] _groundRays;
     private Node3D _visualContainer;
-    private Node _vehicleOptionVisual;
-    private CrownVictoriaVisual _crownVisual;
     private Vector3 _approachVelocity;
     private Vector3 _previousApproachVelocity;
     private float _visualDriftYaw;
@@ -322,11 +310,8 @@ public partial class Kart : RigidBody3D
         }
 
         // Jolt can report a swept collision one tick after stopping the car.
-        if (_crownVisual != null)
-        {
-            _previousApproachVelocity = _approachVelocity;
-            _approachVelocity = LinearVelocity;
-        }
+        _previousApproachVelocity = _approachVelocity;
+        _approachVelocity = LinearVelocity;
 
         if (ControlsEnabled && !IsAI && (UseLocalInput || IsOffline()))
         {
@@ -483,7 +468,7 @@ public partial class Kart : RigidBody3D
         }
     }
 
-    public void ApplyNetworkSnapshot(int sequence, Vector3 position, Vector3 rotation, Vector3 velocity)
+    public void ApplyNetworkSnapshot(int sequence, Vector3 position, Vector3 rotation, Vector3 velocity, Vector2 fare = default)
     {
         if (ShouldRunPhysics())
             return;
@@ -492,6 +477,12 @@ public partial class Kart : RigidBody3D
             return;
 
         _lastNetworkSnapshotSequence = sequence;
+
+        // Keep the two transient meters in the sequenced 20 Hz snapshot.
+        // An unreliable RPC on the kart itself can arrive before its reliable spawn.
+        PanicMeter = ActivePassenger.HasValue ? fare.X : 0f;
+        if (BoardingProgress != fare.Y)
+            SetBoardingProgress(fare.Y);
 
         if (!_hasNetTarget || GlobalPosition.DistanceTo(position) > NetworkSnapDistance)
         {
@@ -721,7 +712,7 @@ public partial class Kart : RigidBody3D
         if (existing != null)
             return;
 
-        var glowRoot = new Node3D { Name = "IdentityGlow", Position = new Vector3(0.0f, -0.38f, 0.0f) };
+        var glowRoot = new Node3D { Name = "IdentityGlow", Position = new Vector3(0.0f, -0.23f, 0.0f) };
         var glowMaterial = new StandardMaterial3D
         {
             AlbedoColor = new Color(color.R, color.G, color.B, 0.62f),
@@ -734,13 +725,15 @@ public partial class Kart : RigidBody3D
         glowRoot.AddChild(new MeshInstance3D
         {
             Name = "IdentityRing",
-            Mesh = new TorusMesh { InnerRadius = 0.72f, OuterRadius = 1.14f, Rings = 8, RingSegments = 24 },
+            Mesh = new TorusMesh { InnerRadius = 0.85f, OuterRadius = 1.04f, Rings = 36, RingSegments = 5 },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = glowMaterial
         });
         if (!IsAI)
             glowRoot.AddChild(new OmniLight3D
             {
                 Name = "GlowLight",
+                LightCullMask = 4,
                 LightColor = color,
                 LightEnergy = 0.5f,
                 OmniRange = 4.8f,
@@ -752,7 +745,7 @@ public partial class Kart : RigidBody3D
 
     public void ResetForRun(Transform3D spawnTransform)
     {
-        RestoreCrown();
+        RestoreCab();
         _previousApproachVelocity = _approachVelocity = Vector3.Zero;
         _visualDriftYaw = 0.0f;
         _collisionCooldowns.Clear();
@@ -768,6 +761,7 @@ public partial class Kart : RigidBody3D
         _steeringInput = 0.0f;
         _handbrakeInput = false;
         BoardingProgress = 0.0f;
+        DiscardCabinPassenger();
         ActivePassenger = null;
         PanicMeter = 0.0f;
         PendingBrawlEvents = 0;
@@ -782,6 +776,9 @@ public partial class Kart : RigidBody3D
         LastAttackAtMs = 0;
         _airtimeAccumulator = 0.0f;
         _groundGraceTimer = 0.0f;
+        _groundNormal = Vector3.Up;
+        _isGrounded = false;
+        PlantWheels(Basis.Identity, Vector3.Up);
         _driftTimer = 0.0f;
         DriftAmount = 0.0f;
         _lastBoardingAudioStep = -1;
@@ -886,7 +883,6 @@ public partial class Kart : RigidBody3D
             
             // Lateral body lean
             float lean = Mathf.DegToRad(-_steeringInput * VisualSteerLeanDegrees * speedRatio * Mathf.Lerp(0.45f, 1.0f, DriftAmount));
-            if (_crownVisual == null)
             {
                 // Subtle drift slip yaw so the cab nose tucks into the slide while keeping headlights and VFX aligned.
                 float targetDriftYaw = Mathf.DegToRad(-_steeringInput * 8.5f * DriftAmount * speedRatio);
@@ -894,10 +890,6 @@ public partial class Kart : RigidBody3D
                 if (Mathf.Abs(_visualDriftYaw) > 0.0001f)
                     targetBasis = targetBasis.Rotated(groundNormal, _visualDriftYaw).Orthonormalized();
                 targetBasis = targetBasis.Rotated(targetBasis.Z.Normalized(), lean).Orthonormalized();
-            }
-            else
-            {
-                _visualDriftYaw = 0.0f;
             }
 
             // Dynamic suspension pitch: squat on acceleration, dive on braking
@@ -907,16 +899,15 @@ public partial class Kart : RigidBody3D
             else if (_forwardInput < -0.05f && planarVelocity.Length() > 1.0f)
                 pitchAngle = Mathf.DegToRad(Mathf.Clamp(3.2f * speedRatio, 0.0f, 3.6f));
 
-            if (_crownVisual == null && Mathf.Abs(pitchAngle) > 0.0001f)
+            if (Mathf.Abs(pitchAngle) > 0.0001f)
                 targetBasis = targetBasis.Rotated(targetBasis.X.Normalized(), pitchAngle).Orthonormalized();
 
             Basis currentBasis = _visualContainer.GlobalTransform.Basis.Orthonormalized();
             float blend = 1.0f - Mathf.Exp(-VisualRotationSpeed * delta);
 
-            _visualContainer.GlobalTransform = new Transform3D(
-                currentBasis.Slerp(targetBasis, blend),
-                GlobalPosition
-            );
+            Basis chassis = currentBasis.Slerp(targetBasis, blend);
+            _visualContainer.GlobalTransform = new Transform3D(chassis, GlobalPosition);
+            PlantWheels(chassis, groundNormal);
         }
     }
 
@@ -931,6 +922,15 @@ public partial class Kart : RigidBody3D
         }
 
         return forward.Normalized();
+    }
+
+    internal static Vector3 BlendGroundNormal(Vector3 current, Vector3 sum, float weight)
+    {
+        // Flat road segments can differ by subnormal amounts. Vector3.Slerp
+        // tries to rotate about their tiny cross product, which can underflow.
+        if (!sum.IsFinite() || sum.LengthSquared() < 1e-8f) return current;
+        Vector3 blended = current.Lerp(sum.Normalized(), Mathf.Clamp(weight, 0f, 1f));
+        return blended.LengthSquared() > 1e-8f ? blended.Normalized() : current;
     }
 
     private void UpdateGroundContact(float delta)
@@ -961,9 +961,8 @@ public partial class Kart : RigidBody3D
         if (hasStableContact)
         {
             _groundGraceTimer = GroundGraceTime;
-            Vector3 targetNormal = (normalSum / contactCount).Normalized();
             float normalBlend = 1.0f - Mathf.Exp(-GroundNormalSmoothing * delta);
-            _groundNormal = _groundNormal.Slerp(targetNormal, normalBlend).Normalized();
+            _groundNormal = BlendGroundNormal(_groundNormal, normalSum, normalBlend);
         }
         else
         {
@@ -1048,13 +1047,12 @@ public partial class Kart : RigidBody3D
         Vector3 offset = body is Node3D other ? GlobalPosition - other.GlobalPosition : LinearVelocity;
         Vector3 normal = offset.LengthSquared() > .001f ? offset.Normalized() : -LinearVelocity.Normalized();
         Vector3 fallback = GlobalPosition - normal * .8f;
-        if (_crownVisual == null)
-            return (fallback, Mathf.Max(0, (LinearVelocity - otherVelocity).Dot(normal)));
 
         // A wall's origin can be far from the impacted panel. Average its contact
         // patch, so a square hit spans both lamps and a glancing hit takes one.
         var state = PhysicsServer3D.BodyGetDirectState(GetRid());
         Vector3 points = Vector3.Zero;
+        Vector3 normals = Vector3.Zero;
         int hits = 0;
         float closing = 0;
         if (state != null)
@@ -1063,6 +1061,7 @@ public partial class Kart : RigidBody3D
             {
                 if (state.GetContactColliderId(i) != body.GetInstanceId()) continue;
                 Vector3 n = state.GetContactLocalNormal(i);
+                normals += n;
                 points += state.GetContactLocalPosition(i);
                 hits++;
                 closing = Mathf.Max(closing, (otherVelocity - _approachVelocity).Dot(n));
@@ -1070,7 +1069,24 @@ public partial class Kart : RigidBody3D
                 closing = Mathf.Max(closing, state.GetContactImpulse(i).Length() / Mass);
             }
         }
-        if (hits > 0) return (points / hits, closing);
+        if (hits > 0)
+        {
+            // Ground contacts can occupy three of the four manifold slots. A
+            // broadside may then report only the trailing lower corner. Use
+            // the contact normal to identify a square hit on a door or bumper.
+            Vector3 outward = GlobalBasis.Transposed() * (-normals / hits);
+            Vector3 point = ToLocal(points / hits);
+            if (Mathf.Abs(outward.X) > .85f)
+            {
+                point.X = Mathf.Sign(outward.X) * .725f;
+                point.Z = Mathf.Clamp(point.Z, -.88f, .88f);
+            }
+            else if (Mathf.Abs(outward.Z) > .85f)
+                point.Z = Mathf.Sign(outward.Z) * 1.35f;
+            if (Mathf.Abs(outward.Y) < .35f)
+                point.Y = Mathf.Max(-.18f, point.Y);
+            return (ToGlobal(point), closing);
+        }
         return (fallback, Mathf.Max(0, Mathf.Max((otherVelocity - _approachVelocity).Dot(normal),
             (otherVelocity - _previousApproachVelocity).Dot(normal))));
     }
@@ -1142,7 +1158,7 @@ public partial class Kart : RigidBody3D
                 if (camER != null)
                     camER.AddTrauma(severityER == ImpactSeverity.Crash ? 0.85f : severityER == ImpactSeverity.Bump ? 0.45f : 0.18f);
                 EndlessRoadMode.Instance.ApplyImpact(severityER);
-                ApplyCrownImpact(impact.Point, impactSpeedER);
+                ApplyCabImpact(impact.Point, impactSpeedER);
                 CancelDriftReward();
             }
             return;
@@ -1160,7 +1176,7 @@ public partial class Kart : RigidBody3D
             if ((VehicleOption == 1 && severity == ImpactSeverity.Glance) || SlipstreamGraceTimer > 0.0f)
                 return;
 
-            ApplyCrownImpact(impact.Point, impactSpeed);
+            ApplyCabImpact(impact.Point, impactSpeed);
             if (now - _lastCollisionAudioMs >= 140)
             {
                 _lastCollisionAudioMs = now;
@@ -1242,7 +1258,7 @@ public partial class Kart : RigidBody3D
             TriggerSpeechBubble("METER HUSTLE +15%!");
         if (Multiplayer.IsServer())
         {
-            Rpc(nameof(SyncPassengerStateRpc), true, (int)data.Distance, (int)data.Wealth, (int)data.Archetype, data.MaxAcceptableDamage, data.GroupSize, data.LoadTime, 0.0f);
+            ReplicateFare();
         }
     }
 
@@ -1255,15 +1271,18 @@ public partial class Kart : RigidBody3D
     {
         var arch = GetCurrentArchetype();
         MaxForwardSpeed = arch.MaxSpeed;
-        Acceleration = arch.Acceleration;
-        SteeringSpeed = arch.SteeringSpeed;
+        Acceleration = arch.Acceleration * (1f + .05f * _engine);
+        SteeringSpeed = arch.SteeringSpeed * (1f + .04f * _tires);
     }
 
     public void SetVehicleOption(int option)
     {
         option = Mathf.PosMod(option, VehicleNames.Length);
-        if (VehicleOption == option && _vehicleOptionVisual != null) return;
+        if (VehicleOption == option && _bodywork != null) return;
         VehicleOption = option;
+        if (_passengerCabinVisual is PassengerActor rider && IsInstanceValid(rider))
+            rider.TakeSeat(option);
+        _engine = _tires = _armor = 0;
         ApplyVehicleStats();
         if (IsNodeReady())
             ApplyVehicleVisual();
@@ -1273,14 +1292,14 @@ public partial class Kart : RigidBody3D
     public void SetCrownPaint(int index)
     {
         CrownPaintIndex = Mathf.PosMod(index, CrownPaintNames.Length);
-        _crownVisual?.SetPaint(CrownPaintIndex);
+        if (VehicleOption == 5) RefreshBodyColor();
         PublishVehicleAppearance();
     }
 
     public void SetCrownRoofSign(bool visible)
     {
         CrownRoofSignVisible = visible;
-        _crownVisual?.SetRoofSignVisible(visible);
+        if (VehicleOption == 5) RefreshPanels();
         PublishVehicleAppearance();
     }
 
@@ -1290,7 +1309,7 @@ public partial class Kart : RigidBody3D
             !Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer)
             return;
         if (Multiplayer.IsServer())
-            Rpc(nameof(ApplyVehicleAppearanceRpc), VehicleOption, CrownPaintIndex, CrownRoofSignVisible);
+            GameManager.Instance?.SendToDrivers(this, nameof(ApplyVehicleAppearanceRpc), VehicleOption, CrownPaintIndex, CrownRoofSignVisible);
         else
             RpcId(1, nameof(RequestVehicleAppearanceRpc), VehicleOption, CrownPaintIndex, CrownRoofSignVisible);
     }
@@ -1301,7 +1320,7 @@ public partial class Kart : RigidBody3D
         if (!Multiplayer.IsServer() || Multiplayer.GetRemoteSenderId() != OwnerPeerId)
             return;
         ApplyVehicleAppearanceRpc(option, paint, roofSign);
-        Rpc(nameof(ApplyVehicleAppearanceRpc), VehicleOption, CrownPaintIndex, CrownRoofSignVisible);
+        GameManager.Instance?.SendToDrivers(this, nameof(ApplyVehicleAppearanceRpc), VehicleOption, CrownPaintIndex, CrownRoofSignVisible);
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -1314,96 +1333,8 @@ public partial class Kart : RigidBody3D
         _applyingNetworkAppearance = false;
     }
 
-    public void ApplyCrownImpact(Vector3 worldPoint, float impactSpeed)
-    {
-        if (_crownVisual == null || impactSpeed < 2.5f)
-            return;
-        _crownVisual.ApplyImpact(worldPoint, impactSpeed);
-        // A remote kart may be several frames behind the server position.
-        if (!IsOffline() && Multiplayer.IsServer())
-            Rpc(nameof(ApplyCrownImpactRpc), ToLocal(worldPoint), impactSpeed);
-    }
-
-    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void ApplyCrownImpactRpc(Vector3 contact, float impactSpeed)
-    {
-        _crownVisual?.ApplyImpact(ToGlobal(contact), impactSpeed);
-    }
-
-    public void RestoreCrown()
-    {
-        if (_crownVisual == null) return;
-        _crownVisual.ResetDamage();
-        if (!IsOffline() && Multiplayer.IsServer())
-            Rpc(nameof(RestoreCrownRpc));
-    }
-
-    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void RestoreCrownRpc() => _crownVisual?.ResetDamage();
-
     public string GetVehicleName() => VehicleName;
     public int GetVehicleOptionCount() => VehicleOptionCount;
-
-    private void ApplyVehicleVisual()
-    {
-        if (_visualContainer == null)
-            return;
-
-        // Allow a four-point wall contact alongside the ground manifold.
-        MaxContactsReported = VehicleOption == 5 ? 12 : 4;
-        _previousApproachVelocity = _approachVelocity = LinearVelocity;
-        Node3D defaultCab = _visualContainer.GetNodeOrNull<Node3D>("NeonCabVisual");
-        if (defaultCab != null)
-            defaultCab.Visible = VehicleOption == 0;
-
-        if (_vehicleOptionVisual != null && GodotObject.IsInstanceValid(_vehicleOptionVisual))
-        {
-            // Release the sibling name before adding its replacement this frame.
-            _visualContainer.RemoveChild(_vehicleOptionVisual);
-            _vehicleOptionVisual.QueueFree();
-            _vehicleOptionVisual = null;
-            _crownVisual = null;
-        }
-        if (VehicleOption == 0)
-            return;
-
-        PackedScene scene = VehicleSceneCache[VehicleOption];
-        if (scene == null)
-        {
-            scene = GD.Load<PackedScene>(VehiclePaths[VehicleOption]);
-            VehicleSceneCache[VehicleOption] = scene;
-        }
-
-        if (scene == null)
-        {
-            GD.PushWarning($"Vehicle asset missing: {VehiclePaths[VehicleOption]}");
-            if (defaultCab != null) defaultCab.Visible = true;
-            return;
-        }
-
-        Node optionVisual = scene.Instantiate();
-        optionVisual.Name = "VehicleOptionVisual";
-        _visualContainer.AddChild(optionVisual);
-        if (optionVisual is Node3D optionMesh)
-        {
-            if (VehicleOption == 5)
-            {
-                // Tire contact is at model Y=0. The chassis bottom is 0.18 - 0.78/2.
-                optionMesh.Position = Vector3.Down * 0.21f;
-                _crownVisual = new CrownVictoriaVisual { Name = "CrownVictoriaRuntime" };
-                optionMesh.AddChild(_crownVisual);
-                _crownVisual.Bind(this, optionMesh, CrownPaintIndex, CrownRoofSignVisible);
-            }
-            else
-            {
-                // Kenney's vehicle kit is authored larger than this arcade kart chassis.
-                optionMesh.Scale = Vector3.One * 0.9f;
-                optionMesh.Position = new Vector3(0.0f, 0.06f, 0.0f);
-                optionMesh.RotationDegrees = new Vector3(0.0f, 180.0f, 0.0f);
-            }
-        }
-        _vehicleOptionVisual = optionVisual;
-    }
 
     public void ClearPassenger()
     {
@@ -1416,14 +1347,24 @@ public partial class Kart : RigidBody3D
             ReleaseCabinPassenger();
         if (Multiplayer.IsServer())
         {
-            Rpc(nameof(SyncPassengerStateRpc), false, 0, 0, 0, 0, 0, 0.0f, 0.0f);
+            ReplicateFare();
         }
+    }
+
+    private void DiscardCabinPassenger()
+    {
+        // Resets and replacements aren't drop-offs. Vacate the seat immediately so
+        // a same-frame boarding can reuse its name without an exiting pedestrian.
+        var rider = _passengerCabinVisual;
+        _passengerCabinVisual = null;
+        if (!IsInstanceValid(rider)) return;
+        rider.GetParent()?.RemoveChild(rider);
+        rider.QueueFree();
     }
 
     private void CreateCabinPassenger(GameManager.CustomerData data)
     {
-        if (_passengerCabinVisual != null && GodotObject.IsInstanceValid(_passengerCabinVisual))
-            _passengerCabinVisual.QueueFree();
+        DiscardCabinPassenger();
 
         Color color = data.Wealth switch
         {
@@ -1431,10 +1372,10 @@ public partial class Kart : RigidBody3D
             GameManager.CustomerWealth.Medium => new Color(0.05f, 0.88f, 1.0f),
             _ => new Color(1.0f, 0.74f, 0.16f)
         };
-        // Keep the silhouette inside the glass cabin; it becomes full-size only on exit.
-        var passenger = new PassengerActor { Name = "PassengerInCab", Position = new Vector3(0.22f, 0.14f, -0.08f), Scale = new Vector3(0.28f, 0.28f, 0.28f) };
+        var passenger = new PassengerActor { Name = "PassengerInCab" };
         _visualContainer.AddChild(passenger);
         passenger.Build(color, "FARE ON BOARD", 0.4f);
+        passenger.TakeSeat(VehicleOption);
         _passengerCabinVisual = passenger;
     }
 
@@ -1446,7 +1387,7 @@ public partial class Kart : RigidBody3D
         _passengerCabinVisual.GetParent()?.RemoveChild(_passengerCabinVisual);
         GetParent()?.AddChild(_passengerCabinVisual);
         // Start at the curbside door rather than inside the taxi silhouette so the exit reads in chase view.
-        _passengerCabinVisual.GlobalPosition = GlobalPosition + GlobalTransform.Basis.X * 1.28f + Vector3.Up * 0.06f;
+        _passengerCabinVisual.GlobalPosition = GlobalPosition - GlobalTransform.Basis.X * 1.28f + Vector3.Up * 0.06f;
         _passengerCabinVisual.Scale = Vector3.One;
         if (_passengerCabinVisual is PassengerActor passenger)
             passenger.ExitFrom(this);
@@ -1468,24 +1409,33 @@ public partial class Kart : RigidBody3D
                 maxPanic = 90.0f;
         }
         PanicMeter = Mathf.Clamp(panic, 0.0f, maxPanic);
-        if (Multiplayer.IsServer())
-        {
-            Rpc(nameof(SyncPassengerPanicRpc), PanicMeter);
-        }
     }
 
     public void SetBoardingProgress(float progress)
     {
         BoardingProgress = progress;
         UpdateBoardingAudio(progress);
-        if (Multiplayer.IsServer())
-        {
-            Rpc(nameof(SyncBoardingProgressRpc), progress);
-        }
     }
 
-    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void SyncPassengerStateRpc(bool hasPassenger, int distance, int wealth, int archetype, int maxDmg, int groupSize, float loadTime, float panic)
+    // A joining driver needs the same passenger, including fare modifiers, as
+    // clients present at boarding. Never reset the host's live fare on replay.
+    internal void ReplicateFare(int recipient = 0)
+    {
+        var data = ActivePassenger.GetValueOrDefault();
+        Variant[] payload = { ActivePassenger.HasValue, (int)data.Distance, (int)data.Wealth,
+            (int)data.Archetype, data.MaxAcceptableDamage, data.GroupSize, data.LoadTime,
+            PanicMeter, data.IsGolden, data.DistrictIndex, data.RescuedMultiplier };
+        if (recipient != 0)
+            RpcId(recipient, nameof(SyncPassengerStateRpc), payload);
+        else
+            GameManager.Instance?.SendToDrivers(this, nameof(SyncPassengerStateRpc), payload);
+    }
+
+    // BoardPassenger/ClearPassenger already set authoritative state. A local echo
+    // of the display-only packet would erase the district and payout modifiers.
+    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void SyncPassengerStateRpc(bool hasPassenger, int distance, int wealth, int archetype, int maxDmg, int groupSize, float loadTime,
+        float panic, bool golden, int district, float rescuedMultiplier)
     {
         if (hasPassenger)
         {
@@ -1496,28 +1446,20 @@ public partial class Kart : RigidBody3D
                 Archetype = (GameManager.CustomerArchetype)archetype,
                 MaxAcceptableDamage = maxDmg,
                 GroupSize = groupSize,
-                LoadTime = loadTime
+                LoadTime = loadTime,
+                IsGolden = golden,
+                DistrictIndex = district,
+                RescuedMultiplier = rescuedMultiplier
             };
             PanicMeter = panic;
+            CreateCabinPassenger(ActivePassenger.Value);
         }
         else
         {
+            ReleaseCabinPassenger();
             ActivePassenger = null;
             PanicMeter = 0.0f;
         }
-    }
-
-    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
-    private void SyncPassengerPanicRpc(float panic)
-    {
-        PanicMeter = panic;
-    }
-
-    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
-    private void SyncBoardingProgressRpc(float progress)
-    {
-        BoardingProgress = progress;
-        UpdateBoardingAudio(progress);
     }
 
     public void PlayPickupEnterAudio()
@@ -1761,6 +1703,8 @@ public partial class Kart : RigidBody3D
         {
             weapon.Ammo--;
             BroadcastAudioCue(AudioManager.Cue.RocketLaunch, 1.0f, (float)GD.RandRange(0.95, 1.05));
+            if (!IsAI && OwnerPeerId == 1 && Multiplayer.IsServer())
+                TaxiMode.Instance?.RecordRocketFired(OwnerPeerId);
 
             // The kart's nose is +Basis.Z (front lamps and GetForwardDirection agree),
             // so the muzzle sits 1.5 m in front of the cab.
@@ -1889,6 +1833,8 @@ public partial class Kart : RigidBody3D
                         {
                             target.ApplyCentralImpulse(coneDir * 22.0f * target.Mass);
                             GameManager.Instance.ApplyVehicleDamageFrom(id, dmg, OwnerPeerId);
+                            if (!IsAI && OwnerPeerId == 1 && Multiplayer.IsServer())
+                                TaxiMode.Instance?.RecordSideFlakHit(OwnerPeerId);
                         }
                     }
                 }

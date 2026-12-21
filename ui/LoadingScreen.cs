@@ -90,6 +90,13 @@ public partial class LoadingScreen : Control
     {
         if (IsInstanceValid(GetViewport()))
             GetViewport().SizeChanged -= SyncStageLayout;
+        // A command-line match can replace the loader before its first poll.
+        // Balance the outstanding request even on that early scene change.
+        if (_threadedRequested)
+        {
+            _threadedRequested = false;
+            ResourceLoader.LoadThreadedGet(TargetScenePath);
+        }
     }
 
     public override void _Input(InputEvent @event)
@@ -186,6 +193,7 @@ public partial class LoadingScreen : Control
         }
         else if (status == ResourceLoader.ThreadLoadStatus.Loaded)
         {
+            _threadedRequested = false;
             _loadedScene = ResourceLoader.LoadThreadedGet(TargetScenePath) as PackedScene;
             _sceneReady = _loadedScene != null;
             _targetProgress = 1.0f;

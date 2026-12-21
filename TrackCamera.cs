@@ -134,11 +134,11 @@ public partial class TrackCamera : Camera3D
             targetPosition = point - fromHit * ObstructionPadding;
         }
         Vector3 previous = GlobalPosition;
-        // On the straight expressway an exponential chase adds several metres
+        // At racing speeds an exponential chase adds several metres
         // of unintended pullback at speed. Carry some longitudinal motion
         // forward while keeping lateral smoothing and the designed speed lift.
-        if (_hasSnapped && EndlessRoadStreamer.Instance != null && !_obstruction.IsColliding())
-            previous += chaseForward * (Mathf.Max(0, planarVelocity.Dot(chaseForward)) * Mathf.Min(dt, .04f) * .76f);
+        if (_hasSnapped && !_obstruction.IsColliding())
+            previous += chaseForward * (Mathf.Max(0, planarVelocity.Dot(chaseForward)) * Mathf.Min(dt, .04f) * .94f);
         Vector3 smoothPosition = _hasSnapped ? previous.Lerp(targetPosition, followBlend) : targetPosition;
 
         Vector3 lookTarget = vehiclePose.Origin + Vector3.Up * LookHeight + chaseForward * LookAheadDistance * Mathf.Lerp(0.35f, 1.0f, speedT);

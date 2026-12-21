@@ -4,6 +4,7 @@ extends SceneTree
 ## Run with --fixed-fps 60 --resolution 1280x720 --script res://tools/cab_lookbook.gd
 ## and optionally -- --output=<absolute directory> --park
 ## --park measures draw calls from one fixed camera with 7, 3 and 0 cars.
+## --fleet inspects every new cab and a staged impact in the same light.
 var output := ProjectSettings.globalize_path("res://artifacts/visual/captures/cabs")
 var status := 0
 
@@ -50,6 +51,8 @@ func _capture() -> void:
 	if not ready:
 		push_error("Taxi run or rival cars unavailable after 300 physics ticks.")
 		status = 1
+	elif "--fleet" in OS.get_cmdline_user_args():
+		await _fleet(game, camera, depot)
 	elif park:
 		await _measure_depot(game, camera, depot)
 	else:
@@ -109,3 +112,48 @@ func _measure_depot(game: Node, camera: Camera3D, depot: Vector3) -> void:
 		draws.sort()
 		print("STATIC ", count, " draws=", draws[119])
 		_save("park%d.png" % count)
+
+func _fleet(game: Node, camera: Camera3D, depot: Vector3) -> void:
+	var kart := game.get_node("Kart") as RigidBody3D
+	for id in ["100","101"]:
+		game.get_node(id).visible = false
+
+	if kart.has_node("CompassArrow"):
+		kart.get_node("CompassArrow").visible = false
+	camera.fov = 38
+	var anchor := depot + Vector3(0, .21, 31)
+	for index in 6:
+		kart.call("SetVehicleOption",index)
+		kart.call("ResetForRun", Transform3D(Basis.IDENTITY, anchor))
+		for side in [1, -1]:
+			camera.global_position = anchor + Vector3(3.18, 1.18, 2.7 * side)
+			camera.look_at(anchor + Vector3.UP * .50)
+			camera.reset_physics_interpolation()
+			for frame in 4:
+				await RenderingServer.frame_post_draw
+			_save(("front-" if side == 1 else "back-") + str(index) + ".png")
+		camera.global_position = anchor + Vector3(3.18, 1.18, 2.7)
+		camera.look_at(anchor + Vector3.UP * .50)
+		camera.reset_physics_interpolation()
+		kart.call("ApplyCabImpact",kart.to_global(Vector3(.21,.24,1.32)),24.0)
+		kart.call("ApplyCabImpact",kart.to_global(Vector3(.71,.15,.1)),22.0)
+		# This is a paused inspection. Hide the loose pieces so we can see
+		# the panels underneath without advancing the physics simulation.
+		kart.get_node("CabDebris").visible = false
+		for frame in 4:
+			await RenderingServer.frame_post_draw
+		_save("wreck-%d.png" % index)
+		kart.call("RestoreCab")
+		kart.get_node("CabDebris").visible = true
+		if int(kart.call("GetMissingPanels")) != 0:
+			status = 1
+	var stops := game.get_node_or_null("TrackBuilder/TaxiStandBatch") as MultiMeshInstance3D
+	if stops and stops.multimesh.instance_count > 0:
+		var frame := stops.global_transform * stops.multimesh.get_instance_transform(0)
+		camera.global_position = frame * Vector3(-2.1,1.9,-5.6)
+		camera.look_at(frame * Vector3(0,1.18,0))
+		camera.reset_physics_interpolation()
+		for tick in 4:
+			await RenderingServer.frame_post_draw
+		_save("taxi-stand.png")
+		print("TAXI STANDS ", stops.multimesh.instance_count)

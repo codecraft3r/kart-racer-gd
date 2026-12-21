@@ -131,6 +131,12 @@ public partial class EndlessRoadChunk : Node3D
         public ShaderMaterial BarrierMaterial;
         public StandardMaterial3D RoadsidePostMaterial;
         public StandardMaterial3D RoadsideReflectorMaterial;
+        // Local-space markings are immutable. The ring needs four instance
+        // buffers total, regardless of the number of chunks in view.
+        public readonly BoxMesh Unit = new() { Size = Vector3.One };
+        public MultiMesh LaneMarkers;
+        public MultiMesh Posts;
+        public readonly MultiMesh[] Reflectors = new MultiMesh[2];
         public PackedScene PickupScene;
         public StandardMaterial3D[] PickupMaterials;
     }
@@ -163,7 +169,9 @@ public partial class EndlessRoadChunk : Node3D
                 ChunkLength = chunkLength,
                 LaneCount = _settings.LaneCount,
                 LaneWidth = _settings.LaneWidth,
-                RoadShape = new BoxShape3D { Size = new Vector3(roadWidth, 0.5f, chunkLength) },
+                // One continuous deck out to both barriers. A tipped or sliding
+                // vehicle must not fall through the visible 1.25 m shoulders.
+                RoadShape = new BoxShape3D { Size = new Vector3(roadWidth + 2 * shoulderWidth, 0.5f, chunkLength) },
                 RoadMesh = new BoxMesh { Size = new Vector3(roadWidth, 0.05f, chunkLength) },
                 ShoulderMesh = new BoxMesh { Size = new Vector3(shoulderWidth, 0.05f, chunkLength) },
                 BarrierMesh = new BoxMesh { Size = new Vector3(barrierWidth, barrierHeight, chunkLength) },
@@ -230,19 +238,24 @@ public partial class EndlessRoadChunk : Node3D
         });
         AddChild(_roadBody);
 
-        var roadMesh = new MeshInstance3D { Name = "RoadMesh", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        var roadMesh = new MeshInstance3D { Name = "RoadMesh", Layers = 5, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         roadMesh.Mesh = geometry.RoadMesh;
         roadMesh.Position = new Vector3(0.0f, -0.025f, _settings.ChunkLength * 0.5f);
         roadMesh.MaterialOverride = geometry.RoadMaterial;
         AddChild(roadMesh);
 
-        GenerateLaneMarkers(geometry);
+        geometry.LaneMarkers ??= GenerateLaneMarkers(geometry);
+        AddInstancedBatch("LaneMarkerBatch", geometry.LaneMarkers, geometry.LaneMarkerMaterial);
         GenerateShoulders(geometry);
         GenerateBarriers(geometry);
-        GenerateRoadFurniture(geometry);
+        if (geometry.Reflectors[_reflectorPhase] == null)
+            GenerateRoadFurniture(geometry);
+        AddInstancedBatch("RoadsidePostBatch", geometry.Posts, geometry.RoadsidePostMaterial);
+        AddInstancedBatch("RoadsideReflectorBatch", geometry.Reflectors[_reflectorPhase], geometry.RoadsideReflectorMaterial);
+        AddChild(HighwayBeacons.Create(_reflectorPhase, RoadWidth, ChunkLength));
     }
 
-    private void GenerateLaneMarkers(ChunkGeometry geometry)
+    private MultiMesh GenerateLaneMarkers(ChunkGeometry geometry)
     {
         var transforms = new List<Transform3D>();
         const float dashLength = 3.4f;
@@ -259,7 +272,7 @@ public partial class EndlessRoadChunk : Node3D
             }
         }
 
-        AddInstancedBatch("LaneMarkerBatch", transforms, geometry.LaneMarkerMaterial, geometry.RoadWidth);
+        return InstanceBuffer(transforms, geometry, geometry.RoadWidth);
     }
 
     private void GenerateShoulders(ChunkGeometry geometry)
@@ -311,7 +324,7 @@ public partial class EndlessRoadChunk : Node3D
     /// </summary>
     private void GenerateRoadFurniture(ChunkGeometry geometry)
     {
-        var postTransforms = new List<Transform3D>();
+        var postTransforms = geometry.Posts == null ? new List<Transform3D>() : null;
         var reflectorTransforms = new List<Transform3D>();
         float halfRoad = RoadWidth * 0.5f;
         const float shoulderWidth = 1.25f;
@@ -319,15 +332,15 @@ public partial class EndlessRoadChunk : Node3D
 
         for (float z = 6.0f; z < _settings.ChunkLength; z += postSpacing)
         {
-            float phase = Mathf.PosMod(ChunkIndex, 2) == 0 ? 1.0f : -1.0f;
+            float phase = _reflectorPhase == 0 ? 1.0f : -1.0f;
             float postHeight = Mathf.IsEqualApprox(Mathf.PosMod(z, postSpacing * 2.0f), 6.0f) ? 1.55f : 1.2f;
             float leftX = -halfRoad - shoulderWidth * 0.55f;
             float rightX = halfRoad + shoulderWidth * 0.55f;
 
-            postTransforms.Add(new Transform3D(
+            postTransforms?.Add(new Transform3D(
                 Basis.FromScale(new Vector3(0.12f, postHeight, 0.12f)),
                 new Vector3(leftX, postHeight * 0.5f, z)));
-            postTransforms.Add(new Transform3D(
+            postTransforms?.Add(new Transform3D(
                 Basis.FromScale(new Vector3(0.12f, postHeight, 0.12f)),
                 new Vector3(rightX, postHeight * 0.5f, z)));
 
@@ -340,28 +353,32 @@ public partial class EndlessRoadChunk : Node3D
                 new Vector3(rightX - phase * 0.02f, reflectorY, z)));
         }
 
-        AddInstancedBatch("RoadsidePostBatch", postTransforms, geometry.RoadsidePostMaterial, RoadWidth + 4.0f);
-        AddInstancedBatch("RoadsideReflectorBatch", reflectorTransforms, geometry.RoadsideReflectorMaterial, RoadWidth + 4.0f);
+        geometry.Posts ??= InstanceBuffer(postTransforms, geometry, RoadWidth + 4.0f);
+        geometry.Reflectors[_reflectorPhase] = InstanceBuffer(reflectorTransforms, geometry, RoadWidth + 4.0f);
     }
 
-    private void AddInstancedBatch(string name, List<Transform3D> transforms, Material material, float width)
+    private static MultiMesh InstanceBuffer(List<Transform3D> transforms, ChunkGeometry geometry, float width)
     {
-        if (transforms.Count == 0)
-            return;
-
+        if (transforms.Count == 0) return null;
         var multimesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             InstanceCount = transforms.Count,
-            Mesh = new BoxMesh { Size = Vector3.One },
+            Mesh = geometry.Unit,
             CustomAabb = new Aabb(
                 new Vector3(-width * 0.5f - 2.0f, -0.1f, -1.0f),
-                new Vector3(width + 4.0f, 2.2f, _settings.ChunkLength + 2.0f))
+                new Vector3(width + 4.0f, 2.2f, geometry.ChunkLength + 2.0f))
         };
 
         for (int index = 0; index < transforms.Count; index++)
             multimesh.SetInstanceTransform(index, transforms[index]);
 
+        return multimesh;
+    }
+
+    private void AddInstancedBatch(string name, MultiMesh multimesh, Material material)
+    {
+        if (multimesh == null) return;
         AddChild(new MultiMeshInstance3D
         {
             Name = name,

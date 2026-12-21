@@ -1,7 +1,7 @@
 using Godot;
 
 /// <summary>
-/// T4 — first combat slice pickup. A cyan wireframe crate parked at the outer
+/// T4 — first combat slice pickup. A cyan double-chevron crate parked at the outer
 /// edge of the city (>= 90 m from the depot) that grants the taxi its single
 /// carried Nudge Charge. Collecting it hides the crate for 10 s and then puts
 /// it back, so the combat loop keeps a steady, readable supply without
@@ -32,42 +32,30 @@ public partial class BumperCrate : Area3D
         _visual = new Node3D { Name = "Visual" };
         AddChild(_visual);
 
-        var wireMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = CrateColor,
-            EmissionEnabled = true,
-            Emission = CrateColor * 0.85f,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-        };
-
         var box = new MeshInstance3D
         {
             Name = "CrateWireframe",
-            Mesh = new BoxMesh { Size = new Vector3(2.0f, 2.0f, 2.0f) },
-            MaterialOverride = wireMaterial,
-            Position = new Vector3(0.0f, 1.1f, 0.0f)
+            Mesh = StreetCase.For(0),
+            MaterialOverride = HighwayBeacons.SignalMaterial,
+            Scale = Vector3.One * 1.66f,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Layers = 2,
+            Position = Vector3.Up * 1.06f
         };
         _visual.AddChild(box);
-
-        _visual.AddChild(new OmniLight3D
-        {
-            Name = "CrateLight",
-            LightColor = CrateColor,
-            LightEnergy = 0.55f,
-            OmniRange = 8.0f,
-            Position = new Vector3(0.0f, 1.6f, 0.0f)
-        });
 
         _visual.AddChild(new Label3D
         {
             Name = "CrateLabel",
             Text = "NUDGE",
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            NoDepthTest = true,
-            FontSize = 22,
+            Layers = 2,
+            VisibilityRangeEnd = 28f,
+            FontSize = 32,
+            PixelSize = .013f,
+            OutlineSize = 7,
             Modulate = CrateColor,
-            Position = new Vector3(0.0f, 2.7f, 0.0f)
+            Position = Vector3.Up * 2.32f
         });
 
         BodyEntered += OnBodyEntered;
@@ -98,6 +86,8 @@ public partial class BumperCrate : Area3D
             return;
 
         SetCollected(true);
+        if (!kart.IsAI)
+            TaxiMode.Instance?.RecordBumperCrateBroken(kart.OwnerPeerId);
         AudioManager.Instance?.PlayLocal(AudioManager.Cue.WeaponPickup, -2.0f);
     }
 

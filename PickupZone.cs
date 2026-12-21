@@ -10,6 +10,7 @@ public partial class PickupZone : Area3D
     [Export] public int MaxAcceptableDamage = 30;
     [Export] public int GroupSize = 1;
     [Export] public float LoadTime = 5.0f;
+    [Export] public bool IsGolden = false;
     [Export] public bool IsRescuedFare = false;
     [Export] public int DistrictIndex = 0;
     [Export] public bool RequiresPermitBadge = false;
@@ -22,8 +23,10 @@ public partial class PickupZone : Area3D
     private readonly List<StandardMaterial3D> _markerMaterials = new();
     private OmniLight3D _markerLight;
     private HolographicArrow _markerArrow;
+    private Label3D _fareLabel;
     private Color _markerColor;
     private float _lastMarkerAlpha = -1f;
+    private bool _waitingGroupBoarding;
 
     public override void _Ready()
     {
@@ -44,16 +47,9 @@ public partial class PickupZone : Area3D
         AddChild(_visual);
 
         // Color based on wealth, using the same broadcast palette as the HUD.
-        _markerColor = TaxiMode.WealthColor(Wealth);
+        _markerColor = TaxiMode.FareColor(Wealth, IsGolden);
         Color zoneColor = new(_markerColor.R, _markerColor.G, _markerColor.B, 0.30f);
 
-        var beaconMesh = new TorusMesh
-        {
-            InnerRadius = 4.65f,
-            OuterRadius = 5.0f,
-            Rings = 8,
-            RingSegments = 32
-        };
         var beaconMaterial = new StandardMaterial3D
         {
             AlbedoColor = zoneColor,
@@ -63,33 +59,18 @@ public partial class PickupZone : Area3D
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
         };
         _markerMaterials.Add(beaconMaterial);
-        var ring = new MeshInstance3D
+        _visual.AddChild(new MeshInstance3D
         {
-            Mesh = beaconMesh,
+            Name = "PickupRing",
+            Mesh = DispatchMark.Pickup,
             MaterialOverride = beaconMaterial,
-            Position = new Vector3(0, 0.14f, 0)
-        };
-        _visual.AddChild(ring);
-
-        for (int index = 0; index < 4; index++)
-        {
-            float angle = index * Mathf.Pi * 0.5f;
-            Vector3 direction = new(Mathf.Cos(angle), 0.0f, Mathf.Sin(angle));
-            var bracket = new MeshInstance3D
-            {
-                Name = $"PickupBracket{index}",
-                Mesh = new BoxMesh
-                {
-                    Size = new Vector3(index % 2 == 0 ? 0.75f : 2.1f, 0.12f, index % 2 == 0 ? 2.1f : 0.75f)
-                },
-                MaterialOverride = beaconMaterial,
-                Position = direction * 4.55f + Vector3.Up * 0.14f
-            };
-            _visual.AddChild(bracket);
-        }
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Position = Vector3.Up * .035f
+        });
 
         _markerLight = new OmniLight3D
         {
+            LightCullMask = 4,
             LightColor = zoneColor,
             LightEnergy = 0.45f,
             OmniRange = 10.0f,
@@ -117,7 +98,7 @@ public partial class PickupZone : Area3D
             GameManager.CustomerDistance.Moderate => "MID",
             _ => "NEAR"
         };
-        string archetypeBadge = IsRescuedFare
+        string archetypeBadge = IsGolden ? "★ GOLDEN FARE" : IsRescuedFare
             ? "★ RESCUED FARE"
             : Archetype switch
             {
@@ -126,11 +107,9 @@ public partial class PickupZone : Area3D
                 GameManager.CustomerArchetype.Commuter => $"👥 GROUP ({GroupSize})",
                 _ => "FARE"
             };
-        string subBadge = IsRescuedFare ? $"{wealthSymbols} • 1.25x" : $"{wealthSymbols} • {distanceBadge}";
-        if (RequiresPermitBadge && DistrictIndex > 0)
-            subBadge = $"{subBadge}\nPERMIT REQ ({DistrictRules.GetDistrictName(DistrictIndex)})";
-
-        var hologramLabel = new Label3D
+        string subBadge = IsGolden ? $"2x CASH • {distanceBadge}" : IsRescuedFare ? $"{wealthSymbols} • 1.25x" : $"{wealthSymbols} • {distanceBadge}";
+        // A permit improves earnings. It does not block pickup.
+        _fareLabel = new Label3D
         {
             Name = "FareHologramLabel",
             Text = $"{archetypeBadge}\n{subBadge}",
@@ -138,12 +117,12 @@ public partial class PickupZone : Area3D
             NoDepthTest = true,
             FontSize = 32,
             PixelSize = 0.020f,
-            Modulate = RequiresPermitBadge ? new Color(0.75f, 0.72f, 0.65f) : _markerColor,
+            Modulate = _markerColor,
             OutlineModulate = Colors.Black,
             OutlineSize = 8,
             Position = new Vector3(0.0f, 5.2f, 0.0f)
         };
-        _visual.AddChild(hologramLabel);
+        _visual.AddChild(_fareLabel);
 
         // Visible customers turn the abstract pickup ring into a readable curbside scene.
         for (int index = 0; index < GroupSize; index++)
@@ -180,6 +159,8 @@ public partial class PickupZone : Area3D
             _overlappingKarts.Remove(kart);
             _boardingTimers.Remove(kart.OwnerPeerId);
             kart.SetBoardingProgress(0.0f);
+            if (!AnyBoardingInProgress())
+                ResetWaitingGroup();
             GD.Print($"PickupZone: Kart {kart.Name} exited zone.");
         }
     }
@@ -226,6 +207,8 @@ public partial class PickupZone : Area3D
                     }
                 }
             }
+            if (!AnyBoardingInProgress())
+                ResetWaitingGroup();
             return;
         }
 
@@ -290,6 +273,9 @@ public partial class PickupZone : Area3D
             target.Kind == TaxiMode.ObjectiveKind.Pickup && target.WorldPosition.DistanceSquaredTo(GlobalPosition) < 0.01f;
         float distance = localKart.GlobalPosition.DistanceTo(GlobalPosition);
         float alpha = selected ? distance <= 5.5f ? 0.14f : distance <= 12.0f ? 0.22f : 0.30f : 0.10f;
+        // The HUD takes over inside the ring. Close-up billboards otherwise fill
+        // the camera and cover the directions just as the driver needs to stop.
+        _fareLabel.Visible = distance > 6.5f && (selected || distance < 24.0f);
         // Each alpha band uniquely identifies the material and light settings.
         if (alpha == _lastMarkerAlpha) return;
         _lastMarkerAlpha = alpha;
@@ -320,6 +306,7 @@ public partial class PickupZone : Area3D
             Distance = Distance,
             Wealth = Wealth,
             Archetype = Archetype,
+            IsGolden = IsGolden,
             MaxAcceptableDamage = MaxAcceptableDamage,
             GroupSize = GroupSize,
             LoadTime = LoadTime,
@@ -348,8 +335,31 @@ public partial class PickupZone : Area3D
 
     }
 
+    private bool AnyBoardingInProgress()
+    {
+        foreach (Kart kart in _overlappingKarts)
+        {
+            if (IsInstanceValid(kart) && _boardingTimers.TryGetValue(kart.OwnerPeerId, out float timer) && timer > 0.0f)
+                return true;
+        }
+        return false;
+    }
+
+    private void ResetWaitingGroup()
+    {
+        if (!_waitingGroupBoarding)
+            return;
+        _waitingGroupBoarding = false;
+        foreach (PassengerActor passenger in _passengers)
+        {
+            if (GodotObject.IsInstanceValid(passenger))
+                passenger.ResetToCurb();
+        }
+    }
+
     private void UpdatePassengerBoarding(Kart kart, float progress)
     {
+        _waitingGroupBoarding = true;
         for (int index = 0; index < _passengers.Count; index++)
         {
             PassengerActor passenger = _passengers[index];

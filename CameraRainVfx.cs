@@ -10,6 +10,16 @@ public partial class CameraRainVfx : MultiMeshInstance3D
     private float[] _transforms;
     private readonly RandomNumberGenerator _rng = new();
     private Kart _kart;
+    private bool _raining;
+    private bool _motionReduced;
+
+    internal void SetRain(bool raining)
+    {
+        _raining = raining;
+        _motionReduced = raining && AccessibilitySettings.ReducedMotion;
+        Visible = raining && !_motionReduced;
+        SetProcess(raining);
+    }
 
     public override void _Ready()
     {
@@ -23,11 +33,11 @@ public partial class CameraRainVfx : MultiMeshInstance3D
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled,
             VertexColorUseAsAlbedo = true,
-            AlbedoColor = new Color(0.2f, 0.84f, 1.0f, 0.46f),
+            AlbedoColor = new Color(0.64f, 0.81f, 1.0f, 0.24f),
             EmissionEnabled = true,
-            Emission = new Color(0.05f, 0.7f, 1.0f)
+            Emission = new Color(0.27f, 0.38f, 0.54f)
         };
-        var mesh = new QuadMesh { Size = new Vector2(0.04f, 0.9f), Material = material };
+        var mesh = new QuadMesh { Size = new Vector2(0.023f, 0.72f), Material = material };
         Multimesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -44,6 +54,7 @@ public partial class CameraRainVfx : MultiMeshInstance3D
             _transforms[index * 12 + 5] = 0.75f;
         }
         Multimesh.Buffer = _transforms;
+        SetRain(false);
     }
 
     public override void _ExitTree()
@@ -56,17 +67,27 @@ public partial class CameraRainVfx : MultiMeshInstance3D
     {
         using var perf = PerfProbe.Measure(PerfHotspot.CameraRainProcess);
         MultiMesh mesh = Multimesh;
-        if (mesh == null) return;
+        if (!_raining || mesh == null) return;
+        bool reduced = AccessibilitySettings.ReducedMotion;
+        if (_motionReduced != reduced)
+        {
+            _motionReduced = reduced;
+            Visible = !reduced;
+        }
+        if (reduced) return;
         float speed = _kart != null && GodotObject.IsInstanceValid(_kart) ? _kart.LinearVelocity.Length() : 0.0f;
         float fall = (13.0f + speed * 1.18f) * (float)delta;
         float advance = speed * 0.14f * (float)delta;
+        float crosswind = 2.2f * (float)delta;
         float stretch = 0.75f + Mathf.Clamp(speed / 28.0f, 0.0f, 1.0f) * 2.0f;
         for (int i = 0; i < _transforms.Length; i += 12)
         {
+            _transforms[i + 1] = -stretch * .14f;
+            _transforms[i + 3] += crosswind;
             _transforms[i + 5] = stretch;
             _transforms[i + 7] -= fall;
             _transforms[i + 11] += advance;
-            if (_transforms[i + 7] < -10.0f || _transforms[i + 11] > -1.1f)
+            if (_transforms[i + 7] < -10.0f || _transforms[i + 11] > -1.1f || _transforms[i + 3] > 18f)
                 SetDrop(i, NewDrop(_rng, false));
         }
         mesh.Buffer = _transforms;

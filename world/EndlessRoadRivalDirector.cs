@@ -37,7 +37,7 @@ public partial class EndlessRoadRivalDirector : Node
 
     public void BindKart(Kart kart) => _kart = kart;
 
-    public override void _Process(double delta)
+    public override void _PhysicsProcess(double delta)
     {
         var mode = EndlessRoadMode.Instance;
         if (mode == null || _kart == null || !IsInstanceValid(_kart)) return;
@@ -82,9 +82,18 @@ public partial class EndlessRoadRivalDirector : Node
             var p = rival.GlobalPosition;
             var settings = mode.Settings;
             float trailing = settings.ChunkLength * settings.ActiveChunksBehind;
-            if (p.Y < -2f || _kart.GlobalPosition.Z - p.Z > Mathf.Max(65f, trailing - settings.MaxSpeed))
+            if (_kart.GlobalPosition.Z - p.Z > Mathf.Max(65f, trailing - settings.MaxSpeed))
                 TryRejoin(rival, index, settings);
         }
+    }
+
+    // A hard takedown can launch a car over the rail. Use the rival's existing
+    // physics tick for recovery. Don't accelerate the director's spawn timer.
+    internal void RecoverBelowDeck(EndlessRoadRival rival, EndlessRoadSettings settings)
+    {
+        int slot = _rivals.IndexOf(rival);
+        if (slot >= 0 && IsInstanceValid(_kart))
+            TryRejoin(rival, slot, settings);
     }
 
     private void TryRejoin(EndlessRoadRival rival, int slot, EndlessRoadSettings settings)

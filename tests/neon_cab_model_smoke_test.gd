@@ -19,6 +19,14 @@ func _run() -> void:
 	await process_frame
 
 	var visual_container := kart.get_node_or_null("VisualContainer") as Node3D
+	var current := visual_container.get_node_or_null("VehicleOptionVisual") as MeshInstance3D
+	if current == null or current.mesh == null or current.mesh.get_surface_count() != 1 or not current.mesh.has_meta("part_11"):
+		_fail("Expected a single-surface destructible coach.")
+		return
+	# Retain independent validation of the editable legacy GLB and its original bake.
+	var legacy := preload("res://assets/neon-cab/neon_cab_game.tscn").instantiate()
+	legacy.visible = false
+	visual_container.add_child(legacy)
 	var neon_cab := kart.get_node_or_null(
 		"VisualContainer/NeonCabVisual/NeonCabSource"
 	) as MeshInstance3D
@@ -101,7 +109,7 @@ func _run() -> void:
 		return
 
 	print(
-		"PASS: Neon Cab integrated | meshes=%d surfaces=%d bounds=%s front_z=%.3f rear_z=%.3f"
+		"PASS: Destructible Neon Cab and legacy bake | meshes=%d surfaces=%d bounds=%s front_z=%.3f rear_z=%.3f"
 		% [mesh_nodes.size(), baked.get_surface_count(), bounds, front_z, rear_z]
 	)
 	mesh_nodes.clear()

@@ -5,6 +5,7 @@ public partial class RetroNeonCabShell
 {
     private MenuCab _menuCab;
     private Label _dispatchRankLabel;
+    private Button _garageButton;
 
     private void RefreshDispatchRankLabel()
     {
@@ -13,7 +14,10 @@ public partial class RetroNeonCabShell
 
         RunRecordManager.RunRecordData records = RunRecordManager.Load();
         int xpInRank = ProgressionRules.XpIntoCurrentRank(records.DispatchXp, out int xpNext);
-        _dispatchRankLabel.Text = $"DISPATCH RANK {records.DispatchRank}   •   {xpInRank}/{xpNext} XP   •   {records.Scrap} SCRAP";
+        string badge = CosmeticCatalog.Find(CabLoadout.Selected(records, _kart?.VehicleOption ?? 0,
+            CosmeticCatalog.CosmeticSlot.Badge))?.Name;
+        string prefix = string.IsNullOrEmpty(badge) ? "DISPATCH" : badge;
+        _dispatchRankLabel.Text = $"{prefix} RANK {records.DispatchRank}   •   {xpInRank}/{xpNext} XP   •   {records.Scrap} SCRAP";
     }
 
     private Control BuildMainMenuScreen()
@@ -41,7 +45,7 @@ void fragment(){
 
         // Use the logical height to keep the lettering and car proportional on ultrawide.
         var logo = new TaxiLettering { Name = "Wordmark", ScriptFace = _fontScript, DisplayFace = _fontOrbitron,
-            MouseFilter = Control.MouseFilterEnum.Ignore, AnchorLeft = 0.061f, AnchorRight = 0.061f,
+            MouseFilter = Control.MouseFilterEnum.Ignore, AnchorLeft = 0.055f, AnchorRight = 0.055f,
             AnchorTop = 0.205f, AnchorBottom = 0.205f, OffsetTop = -178, OffsetBottom = 178, OffsetRight = 575 };
         screen.AddChild(logo);
 
@@ -66,14 +70,18 @@ void fragment(){
         var scroll = new ScrollContainer
         {
             Name = "MainMenuScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            AnchorLeft = 0.061f, AnchorRight = 0.061f, AnchorTop = 0.405f, AnchorBottom = 0.985f,
-            OffsetRight = 560, FollowFocus = true
+            AnchorLeft = 0.055f, AnchorRight = 0.055f, AnchorTop = 0.405f, AnchorBottom = 0.985f,
+            OffsetRight = 586, FollowFocus = true
         };
         screen.AddChild(scroll);
         scroll.FocusMode = Control.FocusModeEnum.None;
         var actions = new VBoxContainer { Name = "MainMenuButtons", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         actions.AddThemeConstantOverride("separation", 12);
-        scroll.AddChild(actions);
+        var gutter = new MarginContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        gutter.AddThemeConstantOverride("margin_left", 13);
+        gutter.AddThemeConstantOverride("margin_right", 13);
+        scroll.AddChild(gutter);
+        gutter.AddChild(actions);
         actions.AddChild(RunButton("StartRunButton", "DOWNTOWN SHIFT", StartRun));
         actions.AddChild(RunButton("EndlessRoadButton", "ENDLESS ROAD", StartEndlessRoad));
         _dailyRunButton = RunButton("DailyRunButton", "DAILY ROAD", StartDailyRun);
@@ -86,6 +94,15 @@ void fragment(){
         utility.AddChild(RunButton("ChopShopButton", "CHOP SHOP", () => ShowScreen(ShellScreen.ChopShop), true));
         utility.AddChild(RunButton("MainSettingsButton", "SETTINGS", () => OpenSettings("main"), true));
         utility.AddChild(RunButton("CreditsButton", "CREDITS", OpenCredits, true));
+
+        _contractsButton = RunButton("ContractsButton", "DAILY CONTRACTS", () => ShowScreen(ShellScreen.Contracts), true);
+        var garageActions = new HBoxContainer();
+        garageActions.AddThemeConstantOverride("separation", 12);
+        _contractsButton.SizeFlagsStretchRatio = 1.5f;
+        garageActions.AddChild(_contractsButton);
+        _garageButton = RunButton("FleetButton", "CAB GARAGE", () => ShowScreen(ShellScreen.Fleet), true);
+        garageActions.AddChild(_garageButton);
+        actions.AddChild(garageActions);
 
         var garage = new VBoxContainer { Name = "GarageColumn", Alignment = BoxContainer.AlignmentMode.Center,
             AnchorLeft = 0.69f, AnchorRight = 0.69f, AnchorTop = 0.896f, AnchorBottom = 0.896f,
@@ -132,34 +149,65 @@ void fragment(){
         return b;
     }
 
+    // The same focus treatment works for keyboard, gamepad and pointer.
+    private void DecorateAction(Button button, string glyph, int size, bool alignLeft)
+    {
+        if (alignLeft)
+            foreach (string state in new[] { "normal", "hover", "pressed", "focus", "disabled" })
+                button.GetThemeStylebox(state).ContentMarginLeft = 98;
+        button.Draw += () =>
+        {
+            Color tint = button.HasFocus() || button.IsHovered() ? Hex("170b24") : Hex("ff8dc1");
+            CabGlyphs.Draw(button, glyph, new Vector2(50, button.Size.Y / 2), size, tint);
+        };
+    }
+
+    private void StyleAction(Button button, bool small, int size)
+    {
+        button.AddThemeFontOverride("font", _arcade);
+        button.AddThemeFontSizeOverride("font_size", size);
+        foreach (var state in new[] { "normal", "hover", "focus", "pressed", "disabled" })
+        {
+            string fill = state switch
+            {
+                "focus" => "ffca38", "pressed" => "ff5386", "hover" => "57f5ef",
+                "disabled" => "21172db8", _ => "21132eef"
+            };
+            string edge = state switch
+            {
+                "focus" => "fff296", "pressed" => "ff94aa", "hover" => "a4fff4",
+                "disabled" => "694363", _ => small ? "904777" : "f255a6"
+            };
+            var style = new StyleBoxFlat
+            {
+                BgColor = Hex(fill), BorderColor = Hex(edge), Skew = new Vector2(.24f, 0),
+                ContentMarginLeft = small ? 8 : 32, ContentMarginRight = small ? 8 : 32,
+                ContentMarginTop = 2, ContentMarginBottom = 2,
+                ShadowColor = Hex("150c24a8"), ShadowSize = 2, ShadowOffset = Vector2.Down * 3
+            };
+            style.SetCornerRadiusAll(small ? 6 : 10);
+            style.SetBorderWidthAll(small ? 2 : 3);
+            button.AddThemeStyleboxOverride(state, style);
+        }
+        button.AddThemeColorOverride("font_color", Hex("fff3ff"));
+        button.AddThemeColorOverride("font_disabled_color", Hex("aa92aa"));
+        button.AddThemeColorOverride("font_hover_color", Hex("160e25"));
+        button.AddThemeColorOverride("font_pressed_color", Hex("160e25"));
+        button.AddThemeColorOverride("font_focus_color", Hex("160e25"));
+    }
+
     private Button RunButton(string name, string text, Action action, bool small = false)
     {
         var b = MakePixelButton(text, false, 0, small ? 69 : 94);
         b.Name = name;
         b.Alignment = small ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         b.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        b.AddThemeFontOverride("font", new FontVariation { BaseFont = _fontOrbitron, VariationEmbolden = 0.65f });
-        b.AddThemeFontSizeOverride("font_size", small ? 22 : 31);
-        b.AddThemeConstantOverride("outline_size", 0);
-        foreach (string state in new[] { "normal", "hover", "focus", "pressed" })
-        {
-            string color = state switch { "normal" => "0a1129dd", "pressed" => "ff6187", "hover" => "79f5fa", _ => "ffcb42" };
-            var style = new StyleBoxFlat { BgColor = Hex(color), ContentMarginLeft = small ? 10 : 32,
-                ContentMarginRight = small ? 10 : 21, Skew = new Vector2(-0.095f, 0) };
-            b.AddThemeStyleboxOverride(state, style);
-        }
-        b.AddThemeColorOverride("font_hover_color", Hex("071128"));
-        b.AddThemeColorOverride("font_pressed_color", Hex("071128"));
+        StyleAction(b, small, small ? 26 : 41);
         if (!small)
         {
-            b.Draw += () =>
-            {
-                if (!b.HasFocus() && !b.IsHovered()) return;
-                for (int y = 0; y < 4; y++)
-                    for (int x = 0; x < 4; x++)
-                        if ((x + y) % 2 == 0)
-                            b.DrawRect(new Rect2(b.Size.X - 70 + x * 10 - y, b.Size.Y / 2 - 20 + y * 10, 10, 10), Hex("0a1129"));
-            };
+            string glyph = name switch { "MultiplayerButton" => "team", "DailyRunButton" => "flag",
+                "EndlessRoadButton" => "road", _ => "play" };
+            DecorateAction(b, glyph, 39, true);
         }
         b.Pressed += action;
         return b;

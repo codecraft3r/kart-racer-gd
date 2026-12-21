@@ -1,0 +1,165 @@
+shader_type spatial;
+render_mode unshaded;
+
+// One opaque pass, including the rolling and steering wheel assemblies.
+// Material and module IDs come from the offline bake, never a texture lookup.
+uniform vec4 paint : source_color = vec4(1., .58, .03, 1.);
+uniform vec4 trim : source_color = vec4(.13, .98, .96, 1.);
+uniform vec4 sign_color : source_color = vec4(1., .78, .12, 1.);
+uniform bool rival = false;
+uniform vec4 axles;
+uniform mat3 suspension = mat3(1.);
+uniform vec4 drive; // roll, steer, braking, boost
+uniform vec4 dents; // front, rear, -X, +X
+uniform int missing = 0;
+varying vec3 base;
+varying vec3 pos;
+varying vec4 surface; // paint, glass, chrome, self-lit
+varying float stress;
+varying float crease;
+varying float wheel;
+
+mat2 turn(float a) {
+	float x = cos(a);
+	float y = sin(a);
+	return mat2(vec2(x,y), vec2(-y,x));
+}
+
+void vertex() {
+	int part = int(UV.y + .5);
+	int role = int(UV.x + .5);
+	stress = 0.;
+	crease = 0.;
+	wheel = 0.;
+	if (part >= 20 && part <= 23) {
+		wheel = 1.;
+		vec3 pivot = vec3((part % 2 == 0 ? -1. : 1.) * axles.x, axles.y, part >= 22 ? axles.z : axles.w);
+		VERTEX -= pivot;
+		mat2 roll = turn(drive.x);
+		VERTEX.yz = roll * VERTEX.yz;
+		NORMAL.yz = roll * NORMAL.yz;
+		if (part >= 22) {
+			mat2 yaw = turn(-drive.y);
+			VERTEX.xz = yaw * VERTEX.xz;
+			NORMAL.xz = yaw * NORMAL.xz;
+		}
+		// Cancel chassis pitch and roll around the body origin while leaving
+		// the tires on the ground plane, including during a steering slide.
+		VERTEX = suspension * (VERTEX + pivot);
+		NORMAL = suspension * NORMAL;
+	} else if ((missing & (1 << part)) != 0) {
+		// Degenerate the entire module. No discard or additional draw for a torn panel.
+		VERTEX = vec3(0.);
+	} else if (part != 7 && dot(dents,dents) > .00001) {
+		float depth = VERTEX.z > 0. ? dents.x : dents.y;
+		float flank = VERTEX.x < 0. ? dents.z : dents.w;
+		float t_end = smoothstep(.54, 1.47, abs(VERTEX.z));
+		float t_side = smoothstep(.28, .75, abs(VERTEX.x))
+			* (1. - smoothstep(.43, 1.08, abs(VERTEX.z)));
+		float end = depth * t_end;
+		float side = flank * t_side;
+		stress = max(end,side);
+		// A hard hit folds the sheet hardest at the dent rim, so keep the crease
+		// grain there instead of rippling the whole panel. Light rubs stay flat.
+		crease = max(depth * 4. * t_end * (1. - t_end) * smoothstep(.04, .18, depth),
+			flank * 4. * t_side * (1. - t_side) * smoothstep(.04, .18, flank));
+		float fold = sin(VERTEX.z*23. + VERTEX.x*17. + VERTEX.y*28.);
+		VERTEX.z -= sign(VERTEX.z) * (end * .36 + crease * .053 * fold);
+		VERTEX.x -= sign(VERTEX.x) * (side * .216 + crease * .056 * fold);
+		VERTEX.y += stress * .038 + crease * .056 * fold;
+		NORMAL = normalize(NORMAL + vec3(.45,-.65,.28) * (stress * .28 + crease * fold * .62));
+	}
+	pos = VERTEX;
+	base = COLOR.rgb;
+	surface = vec4(0.);
+	if (role == 1 || role == 2) {
+		base *= role == 1 ? paint.rgb : trim.rgb;
+		surface.x = 1.;
+	} else if (role == 3) {
+		surface.y = 1.;
+	} else if (role == 4) {
+		surface.z = 1.;
+	} else if (role >= 5) {
+		surface.w = 1.;
+		if (role == 5) base *= 1.14;
+		if (role == 6) base = mix(base * .84, vec3(1.4,.23,.17), drive.z);
+		if (role == 8) base = sign_color.rgb;
+		// Rims, racing sidewall marks and center locks stay in the original
+		// steering and rolling assemblies as tire upgrades are purchased.
+		if (role == 9 && (missing & (1 << 15)) == 0) base = trim.rgb;
+		if (role == 10 && (missing & (1 << 16)) == 0) base = vec3(.97,.91,.79);
+		if (role == 11 && (missing & (1 << 17)) == 0) base = vec3(1.,.50,.065);
+		if (role == 12) base = mix(base * .63, vec3(1.45,1.06,.50), drive.w);
+	}
+}
+
+void fragment() {
+	// Stylized clearcoat driven by view direction. Two softboxes and a reflected
+	// sunset band are shared by the menu, city and highway without another camera.
+	vec3 N = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	vec3 sky = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
+	float fresnel = 1. - clamp(dot(NORMAL,VIEW), 0., 1.);
+	float edge = fresnel*fresnel*fresnel;
+	float sun = clamp(dot(N,vec3(-.41,.77,.48)),0.,1.);
+	float up = clamp(.5 + .5*N.y,0.,1.);
+	float lamp = smoothstep(.89,.99,abs(dot(sky,vec3(.34,.81,.47))));
+	float line = 1.-smoothstep(.02,.093,abs(sky.y-.27+sky.x*.09));
+	vec3 ground = vec3(.09,.065,.18);
+	vec3 dusk = mix(vec3(.88,.31,.25),vec3(.21,.39,.72),smoothstep(.04,.63,sky.y));
+	vec3 env = mix(ground,dusk,smoothstep(-.13,.065,sky.y));
+	vec3 ribbon = line*vec3(.88,.86,1.) + lamp*vec3(.80,.96,1.);
+	float fill = .42 + .34*up + .26*sun;
+	float ao = .72 + .28*smoothstep(-.18,.24,pos.y);
+	// Warm sunset key over a cool sky fill. Kept near neutral so every
+	// custom coach colour still reads as itself at chase distance.
+	vec3 key = mix(vec3(.95,.98,1.03), vec3(1.03,.99,.94), sun*.6);
+	vec3 col = base * vec3(fill,fill,fill+.074) * ao * key;
+	// Enamel clearcoat stays restrained; the horizon streak keeps the
+	// paint glossy instead of chalky when the car is small on screen.
+	float horizon = 1. - smoothstep(.015,.14,abs(sky.y - .035));
+	col += surface.x * (env*(.086+.35*edge) + ribbon*.16 + vec3(.025,.046,.094)*edge
+		+ vec3(.30,.12,.045)*horizon*(.18+.20*edge));
+	// Chrome swings darker to brighter than enamel so the two materials
+	// separate by contrast, not just by hue.
+	vec3 chrome = base * (.22 + .80*env + ribbon*.42) + env*.13;
+	col = mix(col, chrome, surface.z);
+	vec3 glass = vec3(.022,.050,.120) + env*(.25+.40*edge) + ribbon*.23;
+	// Reflected sunset band plus a cool roof wash keep the windows legible
+	// against both the bodywork and the road.
+	glass += vec3(.46,.18,.065) * horizon * (.38 + .20*edge);
+	glass += vec3(.07,.21,.29) * smoothstep(.46,1.22,pos.y);
+	// A row of silhouetted towers rolls over the windows with the view.
+	// Fade before the columns become subpixel. No probe or scene color copy.
+	float lane = dot(sky.xz, vec2(13., 18.));
+	float footprint = fwidth(lane);
+	if (surface.y > .5) {
+		float block = fract(floor(lane) * .618 + .33);
+		float crown = .20 + .46 * block;
+		float tower = 1. - smoothstep(crown - .02, crown + .02, sky.y);
+		float close_up = 1. - smoothstep(.085, .36, footprint);
+		float trim_line = 1. - smoothstep(.015,.060, abs(fract(lane) - .12));
+		float band = 1. - smoothstep(.02, .16, abs(sky.y - .39));
+		glass += close_up * (vec3(.39,.15,.21) * band * .42
+		    - tower * glass * .36 + tower * trim_line * vec3(.06,.15,.20));
+	}
+	col = mix(col,glass,surface.y);
+	vec3 light = base;
+	if (rival && surface.w > .5 && pos.y > .72 && mod(floor(pos.x*19.+pos.y*15.),2.) > .5) {
+		light *= .52;
+	}
+	// Dark rubber and trim pick up a little sky, so tires keep a round read
+	// at chase distance. Lamps, rims and sidewalls are already bright.
+	float dark = 1. - clamp(max(light.r,max(light.g,light.b)),0.,1.);
+	light += env * (.13 + .11*edge) * dark * wheel;
+	col = mix(col,light,surface.w);
+	// Wear and folded paint belong to the painted bodywork. Glass, chrome and
+	// self-lit parts keep their cosmetic glow.
+	float wear = stress * surface.x;
+	col = mix(col,col*vec3(.44,.43,.53),wear);
+	float scuff = crease * surface.x;
+	if (scuff > .001) {
+		float grain = .5 + .5*sin(pos.z*67. + pos.y*53. + pos.x*41.);
+		col += vec3(.085,.079,.066) * (grain * scuff * .5);
+	}
+	ALBEDO = col;
+}

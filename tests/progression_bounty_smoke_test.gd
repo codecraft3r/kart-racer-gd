@@ -161,6 +161,56 @@ func _run() -> void:
 	_check(money_after >= money_before + 125, "collecting BountyCrate awarded >= $125 (%d -> %d)" % [money_before, money_after])
 	_check(nitrous_after >= nitrous_before + 1, "collecting BountyCrate granted +1 Nitrous (%d -> %d)" % [nitrous_before, nitrous_after])
 
+	# Bumper crate regression: a successful nudge charge grant banks exactly one
+	# crate (10 XP / 10 Scrap) and never re-banks on a second flush or full charge.
+	var bumper_crates: Array[Area3D] = []
+	for child in taxi_mode.get_children():
+		if child is Area3D and child.name.begins_with("BumperCrate_") and bool(child.get("IsAvailable")):
+			bumper_crates.append(child as Area3D)
+	_check(bumper_crates.size() >= 2, "TaxiMode spawned at least 2 BumperCrates")
+
+	taxi_mode.call("FlushRunProgressionOnExit")
+	await _wait_frames(1)
+	var crate_baseline: Dictionary = shell.call("ObserveHarnessState")
+	var crate_xp := int(crate_baseline.get("dispatch_xp", 0))
+	var crate_scrap := int(crate_baseline.get("scrap", 0))
+
+	if bumper_crates.size() >= 1:
+		var first_crate := bumper_crates[0]
+		for _f in 20:
+			if not bool(first_crate.get("IsAvailable")):
+				break
+			player.set("linear_velocity", Vector3.ZERO)
+			player.global_position = first_crate.global_position + Vector3(0.0, 0.25, 0.0)
+			await _wait_physics_frames(1)
+		_check(not bool(first_crate.get("IsAvailable")), "BumperCrate granted the nudge charge")
+		_check(bool(gm.call("AddNudgeCharge", 1)) == false, "BumperCrate filled the nudge charge slot")
+
+		taxi_mode.call("FlushRunProgressionOnExit")
+		await _wait_frames(1)
+		var crate_awarded: Dictionary = shell.call("ObserveHarnessState")
+		_check(int(crate_awarded.get("dispatch_xp", 0)) == crate_xp + 10, "BumperCrate banked +10 Dispatch XP")
+		_check(int(crate_awarded.get("scrap", 0)) == crate_scrap + 10, "BumperCrate banked +10 Scrap")
+
+		taxi_mode.call("FlushRunProgressionOnExit")
+		await _wait_frames(1)
+		var crate_reflushed: Dictionary = shell.call("ObserveHarnessState")
+		_check(int(crate_reflushed.get("dispatch_xp", 0)) == crate_xp + 10, "second flush did not re-award crate XP")
+		_check(int(crate_reflushed.get("scrap", 0)) == crate_scrap + 10, "second flush did not re-award crate Scrap")
+
+	if bumper_crates.size() >= 2:
+		var second_crate := bumper_crates[1]
+		for _f in 20:
+			player.set("linear_velocity", Vector3.ZERO)
+			player.global_position = second_crate.global_position + Vector3(0.0, 0.25, 0.0)
+			await _wait_physics_frames(1)
+		_check(bool(second_crate.get("IsAvailable")), "full nudge charge did not consume another BumperCrate")
+		taxi_mode.call("FlushRunProgressionOnExit")
+		await _wait_frames(1)
+		var crate_full_charge: Dictionary = shell.call("ObserveHarnessState")
+		_check(int(crate_full_charge.get("dispatch_xp", 0)) == crate_xp + 10, "full nudge charge banked no extra crate XP")
+		_check(int(crate_full_charge.get("scrap", 0)) == crate_scrap + 10, "full nudge charge banked no extra crate Scrap")
+
 	# Exit to main menu to flush progression and check persisted v2 JSON.
 	shell.call("ExitToMainMenu")
 	await _wait_frames(3)

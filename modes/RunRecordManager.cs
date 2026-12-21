@@ -2,12 +2,25 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using File = System.IO.File;
 using System.Text.Json;
 
 public static class RunRecordManager
 {
     private const string RecordsFilePath = "user://pain_taxi_records.json";
+    private static readonly JsonSerializerOptions SaveFormat = new() { WriteIndented = true };
+    private const string BackupFileSuffix = ".bak";
     private static string ResolvedRecordsFilePath => HarnessProfile.Resolve(RecordsFilePath);
+
+    static RunRecordManager()
+    {
+        // Build both JSON contracts on the first menu/profile load. Even a brand-new
+        // driver should not pay this initialization cost during their first payout.
+        // Only a blank record is used here, without touching either save file.
+        string json = System.Text.Encoding.UTF8.GetString(
+            JsonSerializer.SerializeToUtf8Bytes(new RunRecordData(), SaveFormat));
+        _ = JsonSerializer.Deserialize<RunRecordData>(json);
+    }
 
     public class RunRecordData
     {
@@ -37,6 +50,9 @@ public static class RunRecordManager
         // Stage 02 (SchemaVersion 3) Cab Mastery & Pit Stop draft tracking
         public int[] CabMasteryXp { get; set; } = new int[CabPerkRules.VehicleCount];
         public int TotalSkillDraftsBought { get; set; } = 0;
+
+        // Persistent cab upgrades (vehicle * 3 + track: Engine/Tires/Armor), 0..3 ranks.
+        public int[] CabUpgrades { get; set; } = new int[CabPerkRules.VehicleCount * 3];
 
         // Stage 03 (SchemaVersion 4) Dispatcher Permits, Districts & Rival Factions
         public List<string> UnlockedPermits { get; set; } = new() { "permit_downtown" };
@@ -111,70 +127,135 @@ public static class RunRecordManager
         return result;
     }
 
-    public static RunRecordData Load()
+    private static string ToSystemPath(string path)
     {
-        if (!FileAccess.FileExists(ResolvedRecordsFilePath))
-            return new RunRecordData();
-
-        using var file = FileAccess.Open(ResolvedRecordsFilePath, FileAccess.ModeFlags.Read);
-        if (file == null)
-            return new RunRecordData();
-
-        string json = file.GetAsText();
-        try
-        {
-            RunRecordData data = JsonSerializer.Deserialize<RunRecordData>(json) ?? new RunRecordData();
-            // Records written before endless tracking existed have no map for it.
-            data.BestEndlessDistanceBySeed ??= new Dictionary<string, int>();
-            if (data.SchemaVersion < ProgressionRules.CurrentSchemaVersion)
-            {
-                data.SchemaVersion = ProgressionRules.CurrentSchemaVersion;
-                data.DispatchXp = Math.Max(0, data.DispatchXp);
-                data.Scrap = Math.Max(0, data.Scrap);
-                data.LifetimeRivalsWrecked = Math.Max(0, data.LifetimeRivalsWrecked);
-                data.LifetimeEndlessTakedowns = Math.Max(0, data.LifetimeEndlessTakedowns);
-                data.TotalSkillDraftsBought = Math.Max(0, data.TotalSkillDraftsBought);
-                data.LifetimeInterceptorsWrecked = Math.Max(0, data.LifetimeInterceptorsWrecked);
-                data.NeonCells = Math.Max(0, data.NeonCells);
-                data.ContrabandTech = Math.Max(0, data.ContrabandTech);
-            }
-            data.CabMasteryXp = NormalizeIntArray(data.CabMasteryXp, CabPerkRules.VehicleCount);
-            data.UnlockedPermits = NormalizePermits(data.UnlockedPermits);
-            data.DistrictFaresDelivered = NormalizeIntArray(data.DistrictFaresDelivered, DistrictRules.DistrictCount);
-            data.CraftedWeapons = NormalizeCraftedWeapons(data.CraftedWeapons);
-            data.EquippedStartingWeaponId = data.EquippedStartingWeaponId != null && data.CraftedWeapons.ContainsKey(data.EquippedStartingWeaponId)
-                ? data.EquippedStartingWeaponId
-                : string.Empty;
-            data.DispatchRank = ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp);
-            return data;
-        }
-        catch
-        {
-            return new RunRecordData();
-        }
+        return path.StartsWith("user://", StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWith("res://", StringComparison.OrdinalIgnoreCase)
+            ? ProjectSettings.GlobalizePath(path)
+            : path;
     }
 
-    public static void Save(RunRecordData data)
+    private static RunRecordData NormalizeRecord(RunRecordData data)
     {
-        data.SchemaVersion = ProgressionRules.CurrentSchemaVersion;
+        // Records written before endless tracking existed have no map for it.
+        data.BestEndlessDistanceBySeed ??= new Dictionary<string, int>();
+        data.EndlessSplitsBySeed ??= new();
+        data.DailyCityBestBySeed ??= new();
+        data.EquippedCosmeticsByCab ??= new();
+        data.UnlockedAchievements ??= new();
+        data.UnlockedCosmetics ??= new(CosmeticCatalog.StarterIds);
+        data.DailyContractProgress = NormalizeIntArray(data.DailyContractProgress, 3);
+        // A current-version save can still have missing or malformed values.
+        // Retain the valid parts of the garage when an individual field is bad.
+        data.SchemaVersion = Math.Max(data.SchemaVersion, ProgressionRules.CurrentSchemaVersion);
+        data.DispatchXp = Math.Max(0, data.DispatchXp);
+        data.Scrap = Math.Max(0, data.Scrap);
+        data.LifetimeRivalsWrecked = Math.Max(0, data.LifetimeRivalsWrecked);
+        data.LifetimeEndlessTakedowns = Math.Max(0, data.LifetimeEndlessTakedowns);
+        data.TotalSkillDraftsBought = Math.Max(0, data.TotalSkillDraftsBought);
+        data.LifetimeInterceptorsWrecked = Math.Max(0, data.LifetimeInterceptorsWrecked);
+        data.NeonCells = Math.Max(0, data.NeonCells);
+        data.ContrabandTech = Math.Max(0, data.ContrabandTech);
         data.CabMasteryXp = NormalizeIntArray(data.CabMasteryXp, CabPerkRules.VehicleCount);
+        data.CabUpgrades = CabUpgradeRules.Normalize(data.CabUpgrades);
         data.UnlockedPermits = NormalizePermits(data.UnlockedPermits);
         data.DistrictFaresDelivered = NormalizeIntArray(data.DistrictFaresDelivered, DistrictRules.DistrictCount);
         data.CraftedWeapons = NormalizeCraftedWeapons(data.CraftedWeapons);
         data.EquippedStartingWeaponId = data.EquippedStartingWeaponId != null && data.CraftedWeapons.ContainsKey(data.EquippedStartingWeaponId)
             ? data.EquippedStartingWeaponId
             : string.Empty;
-        data.TotalSkillDraftsBought = Math.Max(0, data.TotalSkillDraftsBought);
-        data.LifetimeInterceptorsWrecked = Math.Max(0, data.LifetimeInterceptorsWrecked);
-        data.NeonCells = Math.Max(0, data.NeonCells);
-        data.ContrabandTech = Math.Max(0, data.ContrabandTech);
         data.DispatchRank = ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp);
-        using var file = FileAccess.Open(ResolvedRecordsFilePath, FileAccess.ModeFlags.Write);
-        if (file == null)
-            return;
+        return data;
+    }
 
-        string json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
-        file.StoreString(json);
+    private static bool TryLoadRecord(string path, out RunRecordData data)
+    {
+        data = null;
+        if (!FileAccess.FileExists(path))
+            return false;
+
+        string json;
+        using (var file = FileAccess.Open(path, FileAccess.ModeFlags.Read))
+        {
+            if (file == null)
+                return false;
+            json = file.GetAsText();
+        }
+
+        // Deserializing {} would silently replace a player's progress with
+        // defaults and rotate that empty file over the last good backup.
+        ReadOnlySpan<char> record = json.AsSpan().Trim();
+        if (record.Length < 2 || record[0] != '{' || record[^1] != '}' || record[1..^1].Trim().IsEmpty)
+            return false;
+
+        try
+        {
+            RunRecordData parsed = JsonSerializer.Deserialize<RunRecordData>(json);
+            if (parsed == null)
+                return false;
+            data = NormalizeRecord(parsed);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    public static RunRecordData Load()
+    {
+        string path = ResolvedRecordsFilePath;
+        if (TryLoadRecord(path, out RunRecordData data))
+            return data;
+
+        // A truncated or hand-edited file must not wipe progress: recover the
+        // last good backup instead of silently starting over.
+        if (TryLoadRecord(path + BackupFileSuffix, out data))
+        {
+            GD.PushWarning("RunRecordManager: recovered run records from the last good backup.");
+            return data;
+        }
+
+        if (FileAccess.FileExists(path) || FileAccess.FileExists(path + BackupFileSuffix))
+            GD.PushWarning("RunRecordManager: run records are unreadable and no usable backup exists.");
+        return new RunRecordData();
+    }
+
+    public static void Save(RunRecordData data) => TrySave(data);
+
+    public static bool TrySave(RunRecordData data)
+    {
+        NormalizeRecord(data);
+
+        string path = ResolvedRecordsFilePath;
+        string systemPath = ToSystemPath(path);
+        // Separate temporary files also protect simultaneous game instances.
+        string tempPath = systemPath + "." + System.Environment.ProcessId + ".tmp";
+        try
+        {
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data, SaveFormat);
+            using (var file = File.Open(tempPath, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None))
+            {
+                file.Write(bytes);
+                file.Flush(flushToDisk: true);
+            }
+
+            // A broken primary must never displace the last good backup.
+            if (TryLoadRecord(path, out _))
+                File.Replace(tempPath, systemPath, systemPath + BackupFileSuffix);
+            else
+                File.Move(tempPath, systemPath, overwrite: true);
+            return true;
+        }
+        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException
+            or JsonException or ArgumentException or NotSupportedException)
+        {
+            GD.PushWarning($"RunRecordManager: could not save records ({error.Message}).");
+            try { File.Delete(tempPath); }
+            catch (System.IO.IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return false;
+        }
     }
 
     public static void AwardResources(int scrapDelta, int neonDelta, int techDelta)
@@ -219,6 +300,7 @@ public static class RunRecordManager
             current.ContrabandTech -= found.Value.UpgradeTech;
             current.CraftedWeapons[found.Value.Id] = 2;
         }
+        EvaluateCareerAchievements(current);
         Save(current);
         return true;
     }
@@ -246,31 +328,116 @@ public static class RunRecordManager
         return data?.UnlockedCosmetics != null && data.UnlockedCosmetics.Contains(cosmeticId);
     }
 
+    public static bool ApplyAchievement(RunRecordData data, string achievementId)
+    {
+        var found = AchievementCatalog.Find(achievementId);
+        if (found == null || data == null)
+            return false;
+
+        data.UnlockedAchievements ??= new List<string>();
+        if (data.UnlockedAchievements.Contains(found.Value.Id))
+            return false;
+
+        data.UnlockedAchievements.Add(found.Value.Id);
+        data.DispatchXp += Math.Max(0, found.Value.XpReward);
+        data.Scrap += Math.Max(0, found.Value.ScrapReward);
+        data.NeonCells += Math.Max(0, found.Value.NeonReward);
+        data.ContrabandTech += Math.Max(0, found.Value.TechReward);
+        data.UnlockedCosmetics ??= new List<string>(CosmeticCatalog.StarterIds);
+        if (!string.IsNullOrEmpty(found.Value.CosmeticRewardId) && !data.UnlockedCosmetics.Contains(found.Value.CosmeticRewardId))
+            data.UnlockedCosmetics.Add(found.Value.CosmeticRewardId);
+        data.DispatchRank = ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp);
+        return true;
+    }
+
     public static bool TryUnlockAchievement(string achievementId, out AchievementCatalog.AchievementDef unlocked)
     {
         unlocked = default;
         var found = AchievementCatalog.Find(achievementId);
-        if (found == null) return false;
-        var current = Load();
-        current.UnlockedAchievements ??= new List<string>();
-        if (current.UnlockedAchievements.Contains(found.Value.Id)) return false;
+        if (found == null)
+            return false;
 
-        current.UnlockedAchievements.Add(found.Value.Id);
-        current.DispatchXp += Math.Max(0, found.Value.XpReward);
-        current.Scrap += Math.Max(0, found.Value.ScrapReward);
-        current.NeonCells += Math.Max(0, found.Value.NeonReward);
-        current.ContrabandTech += Math.Max(0, found.Value.TechReward);
-        current.UnlockedCosmetics ??= new List<string>(CosmeticCatalog.StarterIds);
-        if (!string.IsNullOrEmpty(found.Value.CosmeticRewardId) && !current.UnlockedCosmetics.Contains(found.Value.CosmeticRewardId))
-            current.UnlockedCosmetics.Add(found.Value.CosmeticRewardId);
+        var current = Load();
+        if (!ApplyAchievement(current, found.Value.Id))
+            return false;
+
         Save(current);
         unlocked = found.Value;
         return true;
     }
 
+    private static void EvaluateCareerAchievements(RunRecordData data)
+    {
+        if (data == null)
+            return;
+
+        // Walk the actual catalogs so duplicate, obsolete and invalid save entries don't count.
+        if (Array.TrueForAll(PermitCatalog.All, permit => HasPermit(data, permit.Id)))
+            ApplyAchievement(data, "full_license");
+
+        int craftedCount = 0;
+        foreach (var weapon in WeaponCatalog.Craftables)
+            if (GetWeaponTier(data, weapon.Id) > 0) craftedCount++;
+        if (craftedCount >= 3)
+            ApplyAchievement(data, "chop_shop_regular");
+
+        if (ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp) >= 3)
+        {
+            data.UnlockedCosmetics ??= new List<string>(CosmeticCatalog.StarterIds);
+            if (!data.UnlockedCosmetics.Contains("cyan_plasma")) data.UnlockedCosmetics.Add("cyan_plasma");
+        }
+
+        if (data.GoldenFaresDelivered >= 3)
+            ApplyAchievement(data, "golden_touch");
+
+        if (data.CabMasteryXp != null)
+        {
+            int count = Math.Min(data.CabMasteryXp.Length, CabPerkRules.VehicleCount);
+            for (int i = 0; i < count; i++)
+            {
+                if (CabPerkRules.ComputeMasteryLevel(data.CabMasteryXp[i]) >= 5)
+                {
+                    ApplyAchievement(data, "cab_master");
+                    break;
+                }
+            }
+        }
+
+        int rank = ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp);
+        bool allUnlocked = true;
+        for (int i = 0; i < CabPerkRules.VehicleCount; i++)
+        {
+            if (!CabPerkRules.CheckVehicleUnlock(i, data.HighestTotalCash, data.BestEndlessDistance, rank))
+            {
+                allUnlocked = false;
+                break;
+            }
+        }
+        if (allUnlocked)
+            ApplyAchievement(data, "full_fleet");
+    }
+
     public static LootRollRules.DropOutcome ExecuteCosmeticDropRoll(int seed, bool guaranteeCosmetic = false)
     {
         var current = Load();
+        var outcome = ApplyCosmeticDrop(current, seed, guaranteeCosmetic);
+        Save(current);
+        return outcome;
+    }
+
+    public static LootRollRules.DropOutcome RecordGoldenDelivery(int seed)
+    {
+        var data = Load();
+        data.GoldenFaresDelivered++;
+        var drop = ApplyCosmeticDrop(data, seed);
+        EvaluateCareerAchievements(data);
+        data.DispatchRank = ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp);
+        Save(data);
+        return drop;
+    }
+
+    internal static LootRollRules.DropOutcome ApplyCosmeticDrop(RunRecordData current, int seed, bool guaranteeCosmetic = false)
+    {
         current.UnlockedCosmetics ??= new List<string>(CosmeticCatalog.StarterIds);
         int nonce = ++current.CosmeticRollNonce;
         var outcome = LootRollRules.Roll(seed, nonce, current.CosmeticPityCounter, current.UnlockedCosmetics, guaranteeCosmetic);
@@ -280,7 +447,6 @@ public static class RunRecordManager
         current.Scrap += Math.Max(0, outcome.ScrapBonus);
         current.NeonCells += Math.Max(0, outcome.NeonBonus);
         current.DispatchXp += Math.Max(0, outcome.XpBonus);
-        Save(current);
         return outcome;
     }
 
@@ -289,24 +455,7 @@ public static class RunRecordManager
         var found = CosmeticCatalog.Find(cosmeticId);
         if (found == null) return false;
         var current = Load();
-        if (!HasCosmetic(current, found.Value.Id)) return false;
-        if (found.Value.Slot == CosmeticCatalog.CosmeticSlot.Badge)
-        {
-            current.EquippedBadgeId = found.Value.Id;
-        }
-        else
-        {
-            current.EquippedCosmeticsByCab ??= new Dictionary<string, Dictionary<string, string>>();
-            string key = Math.Clamp(vehicleOption, 0, CabPerkRules.VehicleCount - 1).ToString(CultureInfo.InvariantCulture);
-            if (!current.EquippedCosmeticsByCab.TryGetValue(key, out var slotMap))
-            {
-                slotMap = new Dictionary<string, string>(StringComparer.Ordinal);
-                current.EquippedCosmeticsByCab[key] = slotMap;
-            }
-            slotMap[found.Value.Slot.ToString().ToLowerInvariant()] = found.Value.Id;
-        }
-        Save(current);
-        return true;
+        return CabLoadout.Equip(current, vehicleOption, found.Value.Slot, cosmeticId) && TrySave(current);
     }
 
     public static bool HasPermit(RunRecordData data, string permitId)
@@ -334,6 +483,7 @@ public static class RunRecordManager
         PermitCatalog.PermitDef def = PermitCatalog.Find(permitId)!.Value;
         current.Scrap = Math.Max(0, current.Scrap - def.ScrapCost);
         current.UnlockedPermits.Add(def.Id);
+        EvaluateCareerAchievements(current);
         Save(current);
         return true;
     }
@@ -341,6 +491,12 @@ public static class RunRecordManager
     public static void RecordDistrictProgress(int[] districtFaresDelta, int interceptorsWreckedDelta)
     {
         RunRecordData current = Load();
+        ApplyDistrictProgress(current, districtFaresDelta, interceptorsWreckedDelta);
+        Save(current);
+    }
+
+    internal static void ApplyDistrictProgress(RunRecordData current, int[] districtFaresDelta, int interceptorsWreckedDelta)
+    {
         if (districtFaresDelta != null)
         {
             int count = Math.Min(districtFaresDelta.Length, DistrictRules.DistrictCount);
@@ -348,7 +504,6 @@ public static class RunRecordManager
                 current.DistrictFaresDelivered[i] += Math.Max(0, districtFaresDelta[i]);
         }
         current.LifetimeInterceptorsWrecked += Math.Max(0, interceptorsWreckedDelta);
-        Save(current);
     }
 
     public static void AwardProgression(int earnedXp, int earnedScrap, int rivalsWrecked, int endlessTakedowns, out ProgressionRules.RunProgressionSummary summary)
@@ -357,9 +512,12 @@ public static class RunRecordManager
     /// <summary>
     /// Awards Dispatch XP, Scrap, Cab Mastery XP (when a valid vehicleOption is supplied), and takedown tallies atomically.
     /// </summary>
-    public static void AwardProgression(int earnedXp, int earnedScrap, int rivalsWrecked, int endlessTakedowns, int vehicleOption, out ProgressionRules.RunProgressionSummary summary)
+    public static void AwardProgression(int earnedXp, int earnedScrap, int rivalsWrecked, int endlessTakedowns, int vehicleOption,
+        out ProgressionRules.RunProgressionSummary summary, Action<RunRecordData> updateRun = null)
     {
         RunRecordData current = Load();
+        int oldXp = current.DispatchXp;
+        int oldScrap = current.Scrap;
         int oldRank = ProgressionRules.ComputeRankFromTotalXp(current.DispatchXp);
         int safeXp = Math.Max(0, earnedXp);
         int safeScrap = Math.Max(0, earnedScrap);
@@ -371,11 +529,14 @@ public static class RunRecordManager
         if (vehicleOption >= 0 && vehicleOption < CabPerkRules.VehicleCount && safeXp > 0)
             current.CabMasteryXp[vehicleOption] += safeXp;
 
+        // Persist run totals, checkpoint records and one-time bonuses together.
+        updateRun?.Invoke(current);
+        EvaluateCareerAchievements(current);
         int newRank = ProgressionRules.ComputeRankFromTotalXp(current.DispatchXp);
         current.DispatchRank = newRank;
         Save(current);
 
-        summary = new ProgressionRules.RunProgressionSummary(safeXp, safeScrap, current.DispatchXp, oldRank, newRank);
+        summary = new ProgressionRules.RunProgressionSummary(current.DispatchXp - oldXp, current.Scrap - oldScrap, current.DispatchXp, oldRank, newRank);
     }
 
     public static void RecordSkillDraftPurchased(int count = 1)
@@ -395,8 +556,18 @@ public static class RunRecordManager
     public static int RecordEndlessRun(int seed, int distanceMeters)
     {
         RunRecordData current = Load();
-        string key = RoadKey(seed);
+        int previous = ApplyRoadRecord(current, seed, distanceMeters, null);
+        EvaluateCareerAchievements(current);
+        Save(current);
+        return previous;
+    }
 
+    internal static int ApplyRoadRecord(RunRecordData current, int seed, int distanceMeters, RoadPace pace)
+    {
+        string key = RoadKey(seed);
+        current.EndlessSplitsBySeed.TryGetValue(key, out float[] best);
+        if (pace != null && pace.MergeFasterInto(ref best))
+            current.EndlessSplitsBySeed[key] = best;
         current.BestEndlessDistanceBySeed.TryGetValue(key, out int previousBest);
         if (distanceMeters > previousBest)
             current.BestEndlessDistanceBySeed[key] = distanceMeters;
@@ -404,13 +575,12 @@ public static class RunRecordManager
         if (distanceMeters > current.BestEndlessDistance)
             current.BestEndlessDistance = distanceMeters;
 
-        Save(current);
         return previousBest;
     }
 
     // Plain numeric keys were estimated from a timer. Preserve them and all garage
     // unlocks, but compare new runs only against measured progress on the same road.
-    private static string RoadKey(int seed) => "z:" + seed.ToString(CultureInfo.InvariantCulture);
+    internal static string RoadKey(int seed) => "z:" + seed.ToString(CultureInfo.InvariantCulture);
 
     public static int GetEndlessBest(int seed)
     {
@@ -449,6 +619,7 @@ public static class RunRecordManager
         current.TotalFaresDelivered += Math.Max(0, faresCount);
         current.TotalStyleTipsEarned += Math.Max(0, styleTips);
 
+        EvaluateCareerAchievements(current);
         Save(current);
         return isNewRecord;
     }

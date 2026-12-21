@@ -72,6 +72,18 @@ func _run() -> void:
 	_check(gm != null, "GameManager present")
 	if gm != null:
 		_check(bool(gm.call("HasPlayerWeapon", 1)), "Starting crafted weapon equipped at shift start")
+		_check(bool(gm.call("EquipCraftedWeapon", 1, "side_flak", 2)), "equip Mk.II flak for replication")
+		gm.call("AwardPayout", 1, 100)
+		var mk2: Dictionary = shell.call("ObserveHarnessState")
+		_check(int(mk2.get("weapon_tier", 0)) == 2, "state sync keeps the Mk.II upgrade")
+		_check(int(mk2.get("weapon_capacity", 0)) == 9 and int(mk2.get("weapon_ammo", 0)) == 9, "state sync keeps Mk.II magazine")
+		_check(bool(gm.call("AddNudgeCharge", 1)) == true, "AddNudgeCharge arms EMP Shunt over the crafted weapon")
+		var obs_emp: Dictionary = shell.call("ObserveHarnessState")
+		_check(str(obs_emp.get("weapon_id", "")) == "emp_shunt", "EMP Shunt weapon_id exposed in harness state")
+		_check(str(obs_emp.get("weapon_name", "")) == "EMP SHUNT", "EMP Shunt uses authoritative display name")
+		_check(int(obs_emp.get("weapon_ammo", 0)) == 1, "EMP Shunt ammo is 1")
+		_check(int(obs_emp.get("weapon_class", -1)) == 2, "EMP Shunt weapon_class is Special")
+		_check(bool(gm.call("AddNudgeCharge", 1)) == false, "AddNudgeCharge rejects duplicate EMP Shunt")
 
 	shell.call("ExitToMainMenu")
 	await _wait_frames(3)
