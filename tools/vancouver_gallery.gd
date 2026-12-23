@@ -81,7 +81,7 @@ func _run() -> void:
 	if quick:
 		await _finish(scene, shell, probe)
 		return
-	await _shot(camera, Vector3(-34.0, 115.0, -70.0), Vector3(0.0, 12.0, 60.0), 62.0, "downtown-avenue")
+	await _shot(camera, Vector3(-34.0, 7.5, -28.0), Vector3(18.0, 4.0, 105.0), 64.0, "sunset-overview")
 	if landmarks.has("canada_place"):
 		var p: Vector3 = landmarks["canada_place"]
 		await _shot(camera, p + Vector3(62.0, 31.0, 72.0), p + Vector3(0.0, 9.0, 0.0), 54.0, "canada-place")
