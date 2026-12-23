@@ -78,9 +78,9 @@ func _run() -> void:
 			var hit_pos: Vector3 = hit.get("position")
 			var idx := int(field.call("ResolveBuildingIndexAtPoint", hit_pos))
 			_check(idx >= 0, "ray hit point resolves to a city building index (%d)" % idx)
-			var stage_before := int(field.call("GetStageForIndex", 0))
-			var dealt := int(field.call("DamageForTest", 0, 300, 0, 7777)) # Ballistic
-			var stage_after := int(field.call("GetStageForIndex", 0))
+			var stage_before := int(field.call("GetStageForIndex", idx))
+			var dealt := int(field.call("DamageForTest", idx, 300, 0, 7777)) # Ballistic
+			var stage_after := int(field.call("GetStageForIndex", idx))
 			_check(dealt > 0 and stage_after >= 1 and stage_after != stage_before, "real hit path damages original city building (dealt=%d stage=%d)" % [dealt, stage_after])
 
 	await _finish()

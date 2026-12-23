@@ -403,11 +403,11 @@ func _run() -> void:
 	# Touch RELOAD is a one-shot press (no stuck state).
 	_check(bool(gm.call("EquipWeapon", 1, "rattle_mg", 1)), "EquipWeapon grants Rattle Can for touch reload check")
 	await _wait_physics_frames(2)
-	var reload_shots_before := int(director.call("GetShotCount"))
 	Input.action_press("fire_weapon")
 	await _wait_physics_frames(4)
 	Input.action_release("fire_weapon")
 	await _wait_physics_frames(10)
+	var reload_ammo_before := int(shell.call("ObserveHarnessState").get("weapon_ammo", -1))
 	var reload_down := InputEventScreenTouch.new()
 	reload_down.index = 14
 	reload_down.pressed = true
@@ -418,8 +418,10 @@ func _run() -> void:
 	reload_up.pressed = false
 	reload_up.position = reload_center
 	director.call("_unhandled_input", reload_up)
-	await _wait_physics_frames(2)
-	_check(int(director.call("GetShotCount")) >= reload_shots_before, "touch RELOAD button did not break combat state")
+	await _wait_physics_frames(110)
+	var reload_ammo_after := int(shell.call("ObserveHarnessState").get("weapon_ammo", -1))
+	_check(reload_ammo_before >= 0 and reload_ammo_after > reload_ammo_before,
+		"touch RELOAD refills the magazine (before=%d after=%d)" % [reload_ammo_before, reload_ammo_after])
 
 	# Hit confirmation state: applied hit sets timer; it clears deterministically.
 	var hud := director.find_child("CombatHud", true, false)
