@@ -27,14 +27,16 @@ public partial class CombatDirector : Node
     public bool HasActiveDriverActor() => _localActor != null && GodotObject.IsInstanceValid(_localActor) && _localActor.IsActive;
     public Vector3 GetActiveDriverPosition() => _localActor != null && GodotObject.IsInstanceValid(_localActor) ? _localActor.GlobalPosition : Vector3.Zero;
     public float GetLocalAimYaw() => _aimYaw;
-    public void SetLocalAimYaw(float yaw) { _aimYaw = yaw; _aimPitch = 0.0f; _aimInitialized = true; _manualAimOverride = false; }
+    public void SetLocalAimYaw(float yaw) { _aimYaw = yaw; _aimPitch = 0.0f; _aimInitialized = true; _aimInput.ClearOverride(); }
     public void SetLocalAimAngles(float yaw, float pitch)
     {
         _aimYaw = yaw;
         _aimPitch = Mathf.Clamp(pitch, AimPitchMin, AimPitchMax);
         _aimInitialized = true;
-        _manualAimOverride = true;
+        // Keep the explicit test/helper aim stable long enough for scripted shots.
+        _aimInput.SuspendAssist(2.0f);
     }
+    public int GetAimInputMode() => (int)_aimInput.Mode;
     public int GetBreakableCount() => Destructibles != null ? Destructibles.RegisteredPropCount : 0;
     public int GetBrokenBreakableCount() => Destructibles != null ? Destructibles.BrokenPropCount : 0;
     public int GetActiveDebrisCount() => Destructibles != null ? Destructibles.ActiveDebrisCount : 0;
@@ -81,7 +83,11 @@ public partial class CombatDirector : Node
     private float _aimPitch;
     private float _aimRefreshTimer;
     private bool _aimInitialized;
-    private bool _manualAimOverride;
+    private readonly CombatAimInput _aimInput = new();
+    private CombatVfx _combatVfx;
+    private CombatFeedback _combatFeedback;
+    private int _touchAimIndex = -1;
+    private Vector2 _touchAimLast;
     private bool _capturedPointer;
     private bool _uiBlocking;
     private bool _lastFireHeld;
@@ -148,6 +154,10 @@ public partial class CombatDirector : Node
             Projectiles.ProjectileImpact -= OnProjectileImpact;
             Projectiles.BlastResolved -= OnBlastResolved;
         }
+        _combatFeedback?.Detach();
+        _combatFeedback?.Dispose();
+        _combatFeedback = null;
+        _combatVfx = null;
         _shotResolver.Dispose();
         DestructibleProp.ReleaseFallbackCache();
         StreetBreakableKit.ReleaseCaches();
@@ -199,6 +209,11 @@ public partial class CombatDirector : Node
         Projectiles.Initialize();
         Projectiles.ProjectileImpact += OnProjectileImpact;
         Projectiles.BlastResolved += OnBlastResolved;
+
+        _combatVfx = new CombatVfx { Name = "CombatVfx" };
+        AddChild(_combatVfx);
+        _combatFeedback = new CombatFeedback(_combatVfx);
+        _combatFeedback.Attach(_shotResolver, Projectiles);
 
         Aim = new AimSolver { Name = "AimSolver" };
         AddChild(Aim);
@@ -255,6 +270,8 @@ public partial class CombatDirector : Node
     public void ResetCombatRound()
     {
         Projectiles?.ClearAll();
+        _combatFeedback?.Clear();
+        _combatVfx?.Clear();
         _peerCombat.Clear();
         // Reset bridge channels before the world reset so the resulting sparse
         // deltas still reach connected clients. Break revisions stay monotonic
@@ -268,6 +285,8 @@ public partial class CombatDirector : Node
         _currentTargetRoot = -1;
         _currentTargetPart = -1;
         _solution = default;
+        _aimInput.ClearOverride();
+        _touchAimIndex = -1;
         _wasGadgetDown = false;
         _lastFireHeld = false;
         _netLastAim = false;
@@ -309,14 +328,44 @@ public partial class CombatDirector : Node
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (!_capturedPointer || _localKart == null || !GodotObject.IsInstanceValid(_localKart))
+        if (_localKart == null || !GodotObject.IsInstanceValid(_localKart))
             return;
+
         if (@event is InputEventMouseMotion motion)
         {
-            _aimYaw -= motion.Relative.X * AimMouseSensitivity;
-            _aimPitch = Mathf.Clamp(_aimPitch - motion.Relative.Y * AimPitchSensitivity, AimPitchMin, AimPitchMax);
-            _manualAimOverride = true;
+            if (!_capturedPointer)
+                return;
+            if (_aimInput.ApplyMouseMotion(motion.Relative, ref _aimYaw, ref _aimPitch, AimPitchMin, AimPitchMax))
+                _aimInitialized = true;
             GetViewport()?.SetInputAsHandled();
+            return;
+        }
+
+        if (@event is InputEventScreenTouch touch)
+        {
+            if (!touch.Pressed && touch.Index == _touchAimIndex)
+            {
+                _touchAimIndex = -1;
+                return;
+            }
+
+            if (touch.Pressed && CombatInputActive() && IsTouchInAimZone(touch.Position))
+            {
+                _touchAimIndex = touch.Index;
+                _touchAimLast = touch.Position;
+                _aimInput.NotifyTouch();
+            }
+            return;
+        }
+
+        if (@event is InputEventScreenDrag drag && drag.Index == _touchAimIndex && CombatInputActive())
+        {
+            Vector2 relative = drag.Relative;
+            if (relative.LengthSquared() < 0.0001f)
+                relative = drag.Position - _touchAimLast;
+            _touchAimLast = drag.Position;
+            if (_aimInput.ApplyTouchDrag(relative, ref _aimYaw, ref _aimPitch, AimPitchMin, AimPitchMax))
+                _aimInitialized = true;
         }
     }
 
@@ -402,14 +451,24 @@ public partial class CombatDirector : Node
         else
         {
             _wasGadgetDown = false;
+            _aimInput.Tick(dt);
+
             if (!_aimInitialized || _stance.CurrentStance == CombatStance.Driving && !aimHeld && !fireHeld)
             {
                 _aimInitialized = true;
                 _aimYaw = KartYaw(_localKart);
                 _aimPitch = 0.0f;
-                _manualAimOverride = false;
+                _aimInput.ClearOverride();
                 _currentTargetRoot = -1;
                 _currentTargetPart = -1;
+            }
+
+            bool combatAimContext = aimHeld || fireHeld || firePressed || _stance.CurrentStance != CombatStance.Driving;
+            if (controls && combatAimContext)
+            {
+                Vector2 stick = Input.GetVector("aim_left", "aim_right", "aim_up", "aim_down");
+                if (_aimInput.ApplyStick(stick, dt, ref _aimYaw, ref _aimPitch, AimPitchMin, AimPitchMax))
+                    _aimInitialized = true;
             }
 
             if (runtime != null && runtime.IsEquipped)
@@ -587,6 +646,27 @@ public partial class CombatDirector : Node
         if (!_localKart.ControlsEnabled || _localKart.IsAI || !_localKart.IsLocalPlayer)
             return false;
         return true;
+    }
+
+    private bool CombatInputActive()
+    {
+        if (!LocalInputAllowed() || _stance == null || !GodotObject.IsInstanceValid(_stance))
+            return false;
+        return _stance.CurrentStance != CombatStance.Driving
+            || Input.IsActionPressed("aim_weapon")
+            || Input.IsActionPressed("fire_weapon")
+            || Input.IsActionJustPressed("fire_weapon");
+    }
+
+    private bool IsTouchInAimZone(Vector2 position)
+    {
+        Viewport viewport = GetViewport();
+        if (viewport == null)
+            return false;
+        Vector2 size = viewport.GetVisibleRect().Size;
+        if (size.X <= 0.0f)
+            return false;
+        return position.X >= size.X * 0.45f;
     }
 
     private bool HasLiveNetworkPeer() => NetworkCombatBridge.HasLiveNetworkPeer(this);
@@ -1011,12 +1091,19 @@ public partial class CombatDirector : Node
             pc?.Stance?.SetAimDirection(direction);
             pc?.Rig?.SetAim(direction);
         }
+        else
+        {
+            direction = Vector3.Forward;
+        }
         if (pc?.Rig != null && GodotObject.IsInstanceValid(pc.Rig))
             pc.Rig.ShowMuzzleFlash();
         int fireMode = (packet.Flags >> 1) & 0x7;
         bool projectile = fireMode is (int)WeaponFireMode.Projectile or (int)WeaponFireMode.Lobbed;
         if (!projectile)
-            _network?.PlayTracer(muzzle, aim);
+        {
+            EnsureCombatServices();
+            _combatFeedback?.ReplayHitscan(muzzle, aim, -direction, 1, CombatSurface.Generic, DamageType.Ballistic);
+        }
 
         string weaponId = CombatWeaponCodec.IdOf(packet.WeaponCode);
         AudioManager.Cue cue = weaponId is WeaponCatalog.ProblemRpg or WeaponCatalog.PinballGl
@@ -1028,6 +1115,8 @@ public partial class CombatDirector : Node
     private void ApplyReplicatedBlast(CombatEventPacket packet)
     {
         Vector3 origin = new(packet.X, packet.Y, packet.Z);
+        EnsureCombatServices();
+        _combatFeedback?.ReplayBlast(origin);
         AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, origin, 1.2f, (float)GD.RandRange(0.93, 1.07), 120.0f);
         if (_localKart != null && GodotObject.IsInstanceValid(_localKart)
             && _localKart.GlobalPosition.DistanceSquaredTo(origin) < 28.0f * 28.0f)
@@ -1041,6 +1130,13 @@ public partial class CombatDirector : Node
         Kart kart = _game?.GetKart(packet.PeerId);
         if (kart == null || !GodotObject.IsInstanceValid(kart))
             return;
+        string weaponId = CombatWeaponCodec.IdOf(packet.WeaponCode);
+        // Pulse gadgets do not broadcast a separate Blast event; show their radial VFX here.
+        if (packet.ValueA > 0 && string.Equals(weaponId, WeaponCatalog.EmpHorn, StringComparison.Ordinal))
+        {
+            EnsureCombatServices();
+            _combatFeedback?.ReplayBlast(kart.GlobalPosition + Vector3.Up * 0.5f);
+        }
         AudioManager.Instance?.PlayWorld(AudioManager.Cue.Warning, kart.GlobalPosition, 0.0f, 1.2f, 80.0f);
     }
 
@@ -1291,11 +1387,11 @@ public partial class CombatDirector : Node
         }
         _aimRefreshTimer = AimRefreshSeconds;
 
-        if (allowAssist && !_manualAimOverride && _currentTargetRoot < 0 && TryAutoAcquireAim(eye))
+        if (allowAssist && !_aimInput.AssistSuspended && _currentTargetRoot < 0 && TryAutoAcquireAim(eye))
             forward = ComputeAimDirection(true);
 
         RefreshTargets();
-        var query = new AimQuery(eye, forward, muzzle, AimInputMode.Mouse, allowAssist, _targets, _targetCount, _localKart.DamageRootId, _localKart);
+        var query = new AimQuery(eye, forward, muzzle, _aimInput.Mode, allowAssist && !_aimInput.AssistSuspended, _targets, _targetCount, _localKart.DamageRootId, _localKart);
         bool hasCurrent = _currentTargetRoot >= 0 && _game != null && _game.GetKart(_currentTargetRoot) != null;
         float distanceToCurrent = hasCurrent ? eye.DistanceTo(_game.GetKart(_currentTargetRoot).GlobalPosition) : 0.0f;
         _solution = Aim.Solve(stats, in query, distanceToCurrent, hasCurrent, _currentTargetRoot, _currentTargetPart);
@@ -1565,7 +1661,7 @@ public partial class CombatDirector : Node
             _currentTargetRoot = -1;
             _currentTargetPart = -1;
             _aimRefreshTimer = 0.0f;
-            _manualAimOverride = false;
+            _aimInput.ClearOverride();
         }
     }
 
@@ -1856,16 +1952,19 @@ public partial class CombatDirector : Node
         else if (stats.FireMode == WeaponFireMode.Pulse)
         {
             FirePulse(shooter, stats, shotId);
+            _combatFeedback?.ReplayBlast(shooter.GlobalPosition + Vector3.Up * 0.5f);
             AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, shooter.GlobalPosition, -3.0f, 1.35f, 80.0f);
         }
         else
         {
+            Vector3 origin = shooter.GlobalPosition + Vector3.Up * 0.5f;
             BlastResolver.BlastResult result = Blasts.Explode(
-                shooter.GetWorld3D(), shooter.GlobalPosition + Vector3.Up * 0.5f, stats, request, Damage, 999, shooter.DamageRootId);
+                shooter.GetWorld3D(), origin, stats, request, Damage, 999, shooter.DamageRootId);
             rootsApplied = result.RootsApplied;
             totalDamage = result.TotalDamageApplied;
             if (result.RootsApplied > 0)
                 shooter.RecordBrawlEvent();
+            _combatFeedback?.ReplayBlast(origin);
             AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, shooter.GlobalPosition, -3.0f, 1.35f, 80.0f);
         }
         ShotCount++;

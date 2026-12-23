@@ -246,6 +246,88 @@ func _run() -> void:
 	_check(int(director.call("GetShotCount")) > rpg_shots_before, "Problem Solver launched from the pooled projectile path")
 	_check(int(gm.call("GetPlayerHealth", 199)) < interceptor_hp_before, "RPG direct damage reached the Interceptor")
 
+	# --- Pooled combat VFX are built lazily and cleared on round reset ------------
+	var vfx := director.find_child("CombatVfx", false, false) as Node
+	_check(vfx != null, "CombatDirector created pooled CombatVfx node on first combat action")
+	if vfx != null:
+		_check(bool(vfx.PoolsBuilt), "CombatVfx pools were built lazily by firing")
+		_check(bool(gm.call("EquipWeapon", 1, "rattle_mg", 1)), "EquipWeapon grants Rattle Can for VFX check")
+		for rival in [rival_a, rival_b, rival_c]:
+			_park_far(rival)
+		var vfx_forward: Vector3 = player.global_transform.basis.z.normalized()
+		director.call("SetLocalAimYaw", atan2(vfx_forward.x, vfx_forward.z))
+		_place_in_front(rival_a, player.global_position, vfx_forward, 8.0)
+		await _wait_physics_frames(2)
+		Input.action_press("aim_weapon")
+		await _wait_physics_frames(3)
+		Input.action_press("fire_weapon")
+		await _wait_physics_frames(4)
+		Input.action_release("fire_weapon")
+		await _wait_physics_frames(2)
+		var saw_feedback := int(vfx.ActiveTracerCount) > 0 or int(vfx.ActiveSparkCount) > 0
+		# If already aged out by timing, fire again and sample immediately.
+		if not saw_feedback:
+			Input.action_press("fire_weapon")
+			await _wait_physics_frames(2)
+			Input.action_release("fire_weapon")
+			await _wait_physics_frames(1)
+			saw_feedback = int(vfx.ActiveTracerCount) > 0 or int(vfx.ActiveSparkCount) > 0
+		_check(saw_feedback, "firing created active tracers/sparks in the pooled VFX node")
+		await _wait_physics_frames(60)
+		_check(int(vfx.ActiveTracerCount) == 0 and int(vfx.ActiveSparkCount) == 0, "combat VFX tracers/sparks aged out")
+		Input.action_press("fire_weapon")
+		await _wait_physics_frames(2)
+		Input.action_release("fire_weapon")
+		await _wait_physics_frames(1)
+		director.call("ResetCombatRound")
+		_check(int(vfx.ActiveTracerCount) == 0 and int(vfx.ActiveSparkCount) == 0, "ResetCombatRound cleared pooled combat VFX")
+		Input.action_release("aim_weapon")
+		await _wait_physics_frames(2)
+
+	# --- Gamepad/touch aim simulation (no physical devices) -----------------------
+	_check(bool(gm.call("EquipWeapon", 1, "rattle_mg", 1)), "EquipWeapon grants Rattle Can for aim-mode check")
+	await _wait_physics_frames(2)
+	Input.action_press("aim_weapon")
+	await _wait_physics_frames(4)
+	var yaw_before_stick := float(director.call("GetLocalAimYaw"))
+	var stick := InputEventJoypadMotion.new()
+	stick.axis = JOY_AXIS_RIGHT_X
+	stick.axis_value = 1.0
+	Input.parse_input_event(stick)
+	await _wait_physics_frames(8)
+	var yaw_after_stick := float(director.call("GetLocalAimYaw"))
+	_check(absf(yaw_after_stick - yaw_before_stick) > 0.01, "right-stick axis input changes aim yaw")
+	_check(int(director.call("GetAimInputMode")) == 1, "right-stick aim sets Gamepad AimInputMode")
+	stick = InputEventJoypadMotion.new()
+	stick.axis = JOY_AXIS_RIGHT_X
+	stick.axis_value = 0.0
+	Input.parse_input_event(stick)
+
+	var yaw_before_touch := float(director.call("GetLocalAimYaw"))
+	var vp_size: Vector2 = _scene.get_viewport().get_visible_rect().size
+	var touch_pos := Vector2(vp_size.x * 0.8, vp_size.y * 0.5)
+	var touch_down := InputEventScreenTouch.new()
+	touch_down.index = 7
+	touch_down.pressed = true
+	touch_down.position = touch_pos
+	Input.parse_input_event(touch_down)
+	var touch_drag := InputEventScreenDrag.new()
+	touch_drag.index = 7
+	touch_drag.position = touch_pos + Vector2(64.0, -18.0)
+	touch_drag.relative = Vector2(64.0, -18.0)
+	Input.parse_input_event(touch_drag)
+	await _wait_physics_frames(2)
+	var yaw_after_touch := float(director.call("GetLocalAimYaw"))
+	_check(absf(yaw_after_touch - yaw_before_touch) > 0.01, "touch drag in right aim zone changes aim yaw")
+	_check(int(director.call("GetAimInputMode")) == 2, "touch drag sets Touch AimInputMode")
+	var touch_up := InputEventScreenTouch.new()
+	touch_up.index = 7
+	touch_up.pressed = false
+	touch_up.position = touch_pos + Vector2(64.0, -18.0)
+	Input.parse_input_event(touch_up)
+	Input.action_release("aim_weapon")
+	await _wait_physics_frames(2)
+
 	await _finish()
 
 
