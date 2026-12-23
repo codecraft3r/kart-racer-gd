@@ -320,7 +320,9 @@ internal static class LandmarkStageKit
     private static void Prism(KitBrush b, Vector3 center, float y0, float y1, float radius, float topRadius, int sides,
         Color side, Color top, Color shade, bool capTop, bool capBottom = false)
     {
-        b.Prism(center, y0, y1, radius, topRadius, sides, side, top, shade, capTop, capBottom);
+        // KitBrush.Prism adds y0/y1 to center.Y; stage builder supplies absolute
+        // ground-relative heights, so keep only the horizontal center here.
+        b.Prism(new Vector3(center.X, 0f, center.Z), y0, y1, radius, topRadius, sides, side, top, shade, capTop, capBottom);
     }
 
     private static void AddScorchBands(KitBrush b, Vector3 c, float hw, float hd, float baseY, float top)
