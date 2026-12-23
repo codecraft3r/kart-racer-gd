@@ -106,7 +106,8 @@ public partial class GameUI : CanvasLayer
         }
 
         // Pause/unpause input (ui_cancel covers ESC + pad start/back).
-        if (Input.IsActionJustPressed(CancelAction))
+        // The retro shell owns pause when active; legacy input would double-toggle.
+        if (RetroNeonCabShell.Instance == null && Input.IsActionJustPressed(CancelAction))
         {
             TogglePause();
         }
