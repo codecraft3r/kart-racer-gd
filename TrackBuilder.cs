@@ -85,6 +85,7 @@ public partial class TrackBuilder : Node3D
     private readonly List<Footprint> _occupiedCurbs = new();
     private bool _buildingCapacityWarningEmitted;
     private CityBlockDestruction _cityBlockDestruction;
+    private LandmarkDestruction _landmarkDestruction;
 
     private readonly struct SceneMeshTransform
     {
@@ -181,6 +182,7 @@ public partial class TrackBuilder : Node3D
     internal IReadOnlyList<VancouverMap.Road> VancouverRoadsMap => _vancouverMap?.Roads;
     public IReadOnlyList<RepairShop> RepairShops => _repairShops;
     public CityBlockDestruction CityBlockDestruction => _cityBlockDestruction;
+    public LandmarkDestruction LandmarkDestruction => _landmarkDestruction;
     public float MaxHalfX { get; private set; } = 120.0f;
     public float MaxHalfZ { get; private set; } = 80.0f;
 
@@ -195,6 +197,7 @@ public partial class TrackBuilder : Node3D
         // left the city's south collision wall across the highway at ~94 m.
         Visible = !active;
         ProcessMode = active ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+        _landmarkDestruction?.SetEndlessPresentation(active);
         if (GetNodeOrNull<CsgBox3D>("../Ground") is { } ground)
         {
             ground.Visible = !active;
@@ -211,7 +214,13 @@ public partial class TrackBuilder : Node3D
             _cityBlockDestruction.QueueFree();
             _cityBlockDestruction = null;
         }
+        if (_landmarkDestruction != null && GodotObject.IsInstanceValid(_landmarkDestruction))
+        {
+            _landmarkDestruction.QueueFree();
+            _landmarkDestruction = null;
+        }
         CityBlockStageKit.ReleaseCaches();
+        LandmarkStageKit.ReleaseCaches();
         foreach (MultiMeshInstance3D batchNode in _instancedBatchNodes)
         {
             if (!GodotObject.IsInstanceValid(batchNode))
@@ -574,17 +583,23 @@ public partial class TrackBuilder : Node3D
             AlbedoColor = Colors.White
         };
 
+        var landmarkNodes = new List<MeshInstance3D>(_vancouverMap.Landmarks.Count);
+        var landmarkAabbs = new List<Aabb>(_vancouverMap.Landmarks.Count);
         foreach (VancouverMap.Landmark landmark in _vancouverMap.Landmarks)
         {
-            AddChild(new MeshInstance3D
+            ArrayMesh landmarkMesh = VancouverLandmarks.Build(landmark.Kind);
+            var node = new MeshInstance3D
             {
                 Name = $"Landmark_{landmark.Kind}",
-                Mesh = VancouverLandmarks.Build(landmark.Kind),
+                Mesh = landmarkMesh,
                 MaterialOverride = _landmarkMaterial,
                 Position = new Vector3(landmark.Position.X, 0f, landmark.Position.Y),
                 Rotation = Vector3.Up * landmark.Yaw,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
+            };
+            AddChild(node);
+            landmarkNodes.Add(node);
+            landmarkAabbs.Add(landmarkMesh.GetAabb());
         }
 
         for (int i = 0; i < _vancouverMap.RepairBays.Count; i++)
@@ -630,12 +645,50 @@ public partial class TrackBuilder : Node3D
             _cityBlockDestruction.RegisterProxyGroup(entry.Value, proxyGroups[entry.Key]);
         _cityBlockDestruction.SetStageBatchMaterial(_facadeFinish);
 
+        // Landmark collision (separate body so city blast collector and landmark collector can both run).
+        var landmarkCollisionFaces = new Vector3[_vancouverMap.Landmarks.Count * LandmarkDestruction.CollisionVertexCount];
+        for (int i = 0; i < _vancouverMap.Landmarks.Count; i++)
+        {
+            VancouverMap.Landmark lm = _vancouverMap.Landmarks[i];
+            Aabb aabb = i < landmarkAabbs.Count ? landmarkAabbs[i] : default;
+            Vector3 size = aabb.Size;
+            Vector3 center = aabb.Position + size * 0.5f;
+            float halfX = Mathf.Max(0.5f, size.X * 0.5f + 0.15f);
+            float halfZ = Mathf.Max(0.5f, size.Z * 0.5f + 0.15f);
+            float fullHeight = Mathf.Max(1.0f, aabb.Position.Y + size.Y);
+            Vector3 worldCenter = LandmarkDestruction.LocalToWorld(new Vector3(lm.Position.X, 0f, lm.Position.Y), lm.Yaw, center);
+            LandmarkDestruction.BuildBoxWalls(landmarkCollisionFaces, i * LandmarkDestruction.CollisionVertexCount, worldCenter, lm.Yaw, halfX, halfZ, fullHeight);
+        }
+        var landmarkCollisionShape = new ConcavePolygonShape3D { BackfaceCollision = true };
+        landmarkCollisionShape.SetFaces(landmarkCollisionFaces);
+        var landmarkCollisionBody = new StaticBody3D
+        {
+            Name = "LandmarkCollision",
+            CollisionLayer = 1,
+            CollisionMask = 0
+        };
+        landmarkCollisionBody.AddChild(new CollisionShape3D { Name = "LandmarkGeometry", Shape = landmarkCollisionShape });
+        AddChild(landmarkCollisionBody);
+
+        _landmarkDestruction?.QueueFree();
+        _landmarkDestruction = new LandmarkDestruction { Name = "LandmarkDestruction" };
+        AddChild(_landmarkDestruction);
+        _landmarkDestruction.Configure(landmarkCollisionBody, landmarkCollisionShape, landmarkCollisionFaces, this);
+        for (int i = 0; i < _vancouverMap.Landmarks.Count; i++)
+        {
+            VancouverMap.Landmark lm = _vancouverMap.Landmarks[i];
+            _landmarkDestruction.AddLandmark(i, lm.Kind, new Vector3(lm.Position.X, 0f, lm.Position.Y), lm.Yaw,
+                i < landmarkAabbs.Count ? landmarkAabbs[i] : default, i < landmarkNodes.Count ? landmarkNodes[i] : null);
+        }
+        _landmarkDestruction.AssignDamageRootIds(950000);
+        _landmarkDestruction.SetStageBatchMaterial(_landmarkMaterial);
+
         if (GetParent()?.GetNodeOrNull<Node3D>("Kart") is { } kart)
             kart.GlobalTransform = _vancouverMap.GetSpawnTransform();
         GD.Print($"TrackBuilder: Downtown Vancouver loaded: {_vancouverMap.Roads.Count} roads, " +
             $"{_vancouverMap.Buildings.Count} procedural buildings, {_vancouverMap.Props.Count} roof props, " +
             $"{_vancouverMap.Palms.Count} palms, {_vancouverMap.Lights.Count} lamps, " +
-            $"{_intersectionPositions.Count} intersections, {collisionTriangles.Count / 3} collision triangles.");
+            $"{_intersectionPositions.Count} intersections, {collisionTriangles.Count / 3} collision triangles, {_vancouverMap.Landmarks.Count} landmarks.");
     }
 
     /// <summary>
