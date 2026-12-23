@@ -9,16 +9,29 @@ extends SceneTree
 #   godot --headless --path . --script res://tests/network_combat_smoke_test.gd -- --network-combat-role=host --network-combat-port=17100
 #   godot --headless --path . --script res://tests/network_combat_smoke_test.gd -- --network-combat-role=client --network-combat-port=17100
 #
+# Optional late join (-LateJoin in tools/test_network_combat_local.ps1): the host
+# and first client finish their sequence, then a third "late" peer connects and
+# asserts the ready-handshake snapshot (stance/ammo/driver), the sparse prop
+# snapshot, and (Vancouver) the external city-building snapshot. Pass
+# --network-combat-late-join=yes to host/client and --network-combat-role=late
+# to the third peer.
+#
 # The host resolves a client aim/stance/fire intent through the bridge, a Rattle
-# Can damages the host kart, and a host-authored prop break reaches the client.
+# Can damages the host kart, a host-authored prop break reaches the client, and
+# the host fires a real Problem Solver projectile that the client renders as a
+# pooled ghost (the host keeps using the real ProjectilePool).
 
 const MAIN_SCENE := "res://default_3d.tscn"
 const CONNECT_TIMEOUT := 20.0
+const LATE_JOIN_CONNECT_TIMEOUT := 40.0
 const SETTLE_DELAY := 2.0
 const MATCH_READY_DELAY := 3.6
+const SNAPSHOT_TIMEOUT := 12.0
+const GHOST_POLL_TIMEOUT := 2.0
 
 var _failures: Array[String] = []
 var _role := ""
+var _late_join := false
 var _port := 17100
 var _scene: Node
 var _peer: ENetMultiplayerPeer
@@ -26,6 +39,7 @@ var _peer: ENetMultiplayerPeer
 
 func _initialize() -> void:
 	_role = _argument_value("--network-combat-role=")
+	_late_join = _argument_value("--network-combat-late-join=") == "yes"
 	var port_text := _argument_value("--network-combat-port=")
 	if port_text != "":
 		_port = int(port_text)
@@ -66,11 +80,11 @@ func _finish_probe() -> void:
 # --- two-instance mode -----------------------------------------------------
 
 func _run_network() -> void:
-	if _role != "host" and _role != "client":
+	if _role != "host" and _role != "client" and _role != "late":
 		_fail("invalid role: %s" % _role)
 		return
 	# Bounded run: a failed await must never leave a headless instance alive.
-	create_timer(90.0).timeout.connect(_on_network_watchdog)
+	create_timer(160.0 if _late_join else 80.0).timeout.connect(_on_network_watchdog)
 
 	_peer = ENetMultiplayerPeer.new()
 	var error: Error
@@ -104,8 +118,10 @@ func _run_network() -> void:
 	if gm == null:
 		_fail("scene has no GameManager")
 		return
-	if not await _wait_for_player_count(gm, 2, CONNECT_TIMEOUT):
-		_fail("timed out waiting for two karts (role=%s)" % _role)
+	var expected_players := 3 if _role == "late" else 2
+	var connect_timeout := LATE_JOIN_CONNECT_TIMEOUT if _role == "late" else CONNECT_TIMEOUT
+	if not await _wait_for_player_count(gm, expected_players, connect_timeout):
+		_fail("timed out waiting for %d karts (role=%s)" % [expected_players, _role])
 		return
 
 	await create_timer(SETTLE_DELAY).timeout
@@ -131,8 +147,15 @@ func _run_network() -> void:
 		_fail("live session did not create NetworkCombatBridge")
 		return
 
+	if _role == "late":
+		await _run_late_client(gm, director, local_id)
+		await _shutdown()
+		return
+
 	if _argument_value("--network-combat-city-only=") == "yes":
 		await _run_city_only(gm, director, local_id, remote_id)
+		if _late_join:
+			await _run_late_join_tail(gm)
 		await _shutdown()
 		return
 
@@ -140,6 +163,8 @@ func _run_network() -> void:
 		await _run_host(gm, director, bridge, local_id, remote_id)
 	else:
 		await _run_client(gm, director, bridge, local_id, remote_id)
+	if _late_join:
+		await _run_late_join_tail(gm)
 	await _shutdown()
 
 
@@ -159,9 +184,20 @@ func _run_city_only(gm: Node, director: Node, local_id: int, remote_id: int) -> 
 		var dealt := int(city_field.call("DamageForTest", 0, 300, 0, 779))
 		var host_stage := int(city_field.call("GetStageForIndex", 0))
 		_check(dealt > 0 and host_stage >= 1, "server city stage changed through shared damage path (%d -> stage %d)" % [dealt, host_stage])
+		if _late_join:
+			# Give the late peer a weapon/ammo state for both existing peers and a
+			# broken-prop snapshot entry.
+			if not bool(gm.call("EquipWeapon", local_id, "rattle_mg", 1)):
+				_fail("host could not equip itself for the late-join prop break")
+			if not bool(gm.call("EquipWeapon", remote_id, "rattle_mg", 1)):
+				_fail("host could not equip the first client for the late-join snapshot")
+			await create_timer(0.5).timeout
+			await _break_registered_prop(gm, director, local_id)
 		# Keep the host alive while the heavier Vancouver client finishes loading and
-		# applies the delta (the legacy scene loads much faster).
-		await create_timer(25.0).timeout
+		# applies the delta (the legacy scene loads much faster). A late-join run
+		# keeps it alive for the third peer instead.
+		if not _late_join:
+			await create_timer(25.0).timeout
 		if _failures.is_empty():
 			print("NETWORK_COMBAT_CITY_HOST_PASS city_stage=%d" % host_stage)
 	else:
@@ -229,36 +265,31 @@ func _run_host(gm: Node, director: Node, bridge: Node, local_id: int, remote_id:
 
 	# Now break a prop through the host's own shared pipeline and let the sparse
 	# delta replicate to the client.
-	for other_id in gm.call("GetRegisteredPlayerIds"):
-		if int(other_id) == local_id:
-			continue
-		var other := gm.call("GetKart", int(other_id)) as Node3D
-		if other != null:
-			other.set("linear_velocity", Vector3.ZERO)
-			other.global_position = Vector3(420.0, 0.5, 420.0)
-	var before_break := int(director.call("GetBrokenBreakableCount"))
-	var forward: Vector3 = local_kart.global_transform.basis.z.normalized()
-	var prop_pos: Vector3 = local_kart.global_position + forward * 5.0
-	prop_pos.y = 0.08
-	director.call("SpawnWorldBreakable", 0, prop_pos, 0.0)
-	await create_timer(0.3).timeout
-	Input.action_press("aim_weapon")
-	await create_timer(0.25).timeout
-	director.call("SetLocalAimYaw", atan2(forward.x, forward.z))
-	await create_timer(0.2).timeout
-	Input.action_press("fire_weapon")
-	await create_timer(2.0).timeout
-	Input.action_release("fire_weapon")
-	Input.action_release("aim_weapon")
-
-	var prop_broke := false
-	var deadline2 := Time.get_ticks_msec() + 6000
-	while Time.get_ticks_msec() < deadline2:
-		await process_frame
-		if int(director.call("GetBrokenBreakableCount")) > before_break:
-			prop_broke = true
-			break
-	_check(prop_broke, "server broke a registered prop through the shared pipeline")
+	await _break_registered_prop(gm, director, local_id)
+	# After the Rattle Can check, fire a real Problem Solver projectile on the
+	# server. The client must render a pooled ghost from the shot event; the host
+	# keeps simulating the real ProjectilePool and never builds ghost state.
+	var host_vfx := _find_combat_vfx(director)
+	if not bool(gm.call("EquipWeapon", local_id, "problem_rpg", 1)):
+		_fail("host could not equip the Problem Solver")
+	else:
+		await create_timer(0.6).timeout
+		var shot_forward: Vector3 = local_kart.global_transform.basis.z.normalized()
+		director.call("SetLocalAimAngles", atan2(shot_forward.x, shot_forward.z), 0.6)
+		var shots_before := int(director.call("GetShotCount"))
+		var fired := bool(director.call("TryFireDirect", local_kart))
+		_check(fired, "server fired a Problem Solver projectile through the authoritative pipeline")
+		await create_timer(0.8).timeout
+		_check(int(director.call("GetShotCount")) > shots_before,
+			"server shot counter advanced for the projectile")
+		host_vfx = _find_combat_vfx(director)
+		if host_vfx != null:
+			_check(not bool(host_vfx.ProjectilePoolBuilt),
+				"host server did not build a ghost projectile pool")
+			_check(int(host_vfx.ActiveProjectileCount) == 0,
+				"host server has no ghost projectiles (real ProjectilePool only)")
+		else:
+			_fail("host has no CombatVfx to check for ghost projectiles")
 	# With a Vancouver scene, also exercise the external city-building delta namespace.
 	var city_field := _find_city_field()
 	if city_field != null:
@@ -335,6 +366,25 @@ func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_i
 			break_seen = true
 			break
 	_check(break_seen, "client applied the server's sparse break state")
+
+	# The host fires a Problem Solver projectile right after the prop break. The
+	# authoritative shot event must reach this client and build the pooled ghost.
+	var ghost_pool_built := false
+	var ghost_seen := false
+	var ghost_deadline := Time.get_ticks_msec() + int(GHOST_POLL_TIMEOUT * 1000.0)
+	while Time.get_ticks_msec() < ghost_deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		var vfx := _find_combat_vfx(director)
+		if vfx != null:
+			ghost_pool_built = ghost_pool_built or bool(vfx.ProjectilePoolBuilt)
+			if int(vfx.ActiveProjectileCount) > 0:
+				ghost_seen = true
+				break
+		await process_frame
+	_check(ghost_pool_built, "client built the pooled ghost projectile batch")
+	_check(ghost_seen, "client rendered a pooled ghost projectile from the server shot event")
+
 	var city_field := _find_city_field()
 	var city_stage := -1
 	if city_field != null:
@@ -350,6 +400,182 @@ func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_i
 			final_ammo, stance, int(director.call("GetBrokenBreakableCount")), city_stage])
 
 
+# --- late-join mode --------------------------------------------------------
+
+func _break_registered_prop(gm: Node, director: Node, local_id: int) -> void:
+	if not is_instance_valid(gm) or not is_instance_valid(director):
+		return
+	var local_kart := gm.call("GetKart", local_id) as Node3D
+	if local_kart == null:
+		_fail("host has no local kart to break a prop with")
+		return
+	if not bool(gm.call("HasPlayerWeapon", local_id)):
+		if not bool(gm.call("EquipWeapon", local_id, "rattle_mg", 1)):
+			_fail("host could not equip a weapon to break a prop")
+			return
+		await create_timer(0.5).timeout
+	for other_id in gm.call("GetRegisteredPlayerIds"):
+		if int(other_id) == local_id:
+			continue
+		var other := gm.call("GetKart", int(other_id)) as Node3D
+		if other != null:
+			other.set("linear_velocity", Vector3.ZERO)
+			other.global_position = Vector3(420.0, 0.5, 420.0)
+	var before_break := int(director.call("GetBrokenBreakableCount"))
+	var forward: Vector3 = local_kart.global_transform.basis.z.normalized()
+	var prop_pos: Vector3 = local_kart.global_position + forward * 5.0
+	prop_pos.y = 0.08
+	director.call("SpawnWorldBreakable", 0, prop_pos, 0.0)
+	await create_timer(0.3).timeout
+	Input.action_press("aim_weapon")
+	await create_timer(0.25).timeout
+	director.call("SetLocalAimYaw", atan2(forward.x, forward.z))
+	await create_timer(0.2).timeout
+	Input.action_press("fire_weapon")
+	await create_timer(2.0).timeout
+	Input.action_release("fire_weapon")
+	Input.action_release("aim_weapon")
+
+	var prop_broke := false
+	var deadline := Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		await process_frame
+		if int(director.call("GetBrokenBreakableCount")) > before_break:
+			prop_broke = true
+			break
+	_check(prop_broke, "server broke a registered prop through the shared pipeline")
+
+
+func _run_late_join_tail(gm: Node) -> void:
+	if _role == "host":
+		await _host_wait_for_late_join(gm)
+	elif _role == "client":
+		await _client_hold_for_late_join()
+
+
+func _host_wait_for_late_join(gm: Node) -> void:
+	var joined := await _wait_for_player_count(gm, 3, 90.0)
+	_check(joined, "host saw the late peer join")
+	if not joined:
+		return
+	var left := await _wait_for_player_count_below(gm, 3, 90.0)
+	_check(left, "late peer finished and left")
+	await create_timer(1.0).timeout
+	if _failures.is_empty():
+		print("NETWORK_COMBAT_LATE_JOIN_HOST_PASS peers=%d" % int(gm.call("GetRegisteredPlayerCount")))
+
+
+func _client_hold_for_late_join() -> void:
+	print("NETWORK_COMBAT_LATE_JOIN_READY")
+	# The runner watches this file instead of the live log to start the third peer.
+	var marker_path := _argument_value("--network-combat-late-join-marker=")
+	if marker_path != "":
+		var marker := FileAccess.open(marker_path, FileAccess.WRITE)
+		if marker != null:
+			marker.store_string("ready")
+			marker.close()
+	# Stay connected so the first client's replicated combat state is part of the
+	# late snapshot, then leave when the host tears the session down.
+	var deadline := Time.get_ticks_msec() + 120000
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene):
+			break
+		var peer := root.multiplayer.multiplayer_peer
+		if peer == null or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+			break
+		await process_frame
+
+
+func _run_late_client(gm: Node, director: Node, local_id: int) -> void:
+	var host_id := 1
+	var first_client_id := 0
+	for peer_id in root.multiplayer.get_peers():
+		if int(peer_id) != host_id and int(peer_id) != local_id:
+			first_client_id = int(peer_id)
+	_check(int(gm.call("GetRegisteredPlayerCount")) >= 3, "late peer spawned with the existing players")
+	_check(gm.call("GetKart", host_id) != null, "late peer has the host kart")
+	if first_client_id > 0:
+		_check(gm.call("GetKart", first_client_id) != null, "late peer has the first client kart")
+
+	# Ready-handshake snapshot: stance/ammo/driver events for every existing peer.
+	var stance_host := -1
+	var stance_client := -1
+	var ammo_host := -1
+	var ammo_client := -1
+	var deadline := Time.get_ticks_msec() + int(SNAPSHOT_TIMEOUT * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		stance_host = int(director.call("GetPeerStanceKind", host_id))
+		ammo_host = int(director.call("GetPeerMagazine", host_id))
+		if first_client_id > 0:
+			stance_client = int(director.call("GetPeerStanceKind", first_client_id))
+			ammo_client = int(director.call("GetPeerMagazine", first_client_id))
+		if stance_host >= 0 and ammo_host >= 0 and (first_client_id <= 0 or (stance_client >= 0 and ammo_client >= 0)):
+			break
+		await process_frame
+	_check(stance_host >= 0, "late peer applied the host stance from the snapshot (%d)" % stance_host)
+	_check(ammo_host >= 0, "late peer applied the host ammo from the snapshot (%d)" % ammo_host)
+	_check(bool(director.call("HasPeerCombat", host_id)), "late peer has host driver combat state")
+	var host_driver_health := int(director.call("GetPeerDriverHealth", host_id))
+	if stance_host >= 2:
+		_check(host_driver_health > 0, "late peer applied the active host driver state (hp=%d)" % host_driver_health)
+	if first_client_id > 0:
+		_check(stance_client >= 0, "late peer applied the first client stance from the snapshot (%d)" % stance_client)
+		_check(ammo_client >= 0, "late peer applied the first client ammo from the snapshot (%d)" % ammo_client)
+		_check(bool(director.call("HasPeerCombat", first_client_id)), "late peer has first client driver combat state")
+
+	# Sparse prop snapshot. Wait for the deterministic street props, then reserve
+	# the extra index the host used for its spawned prop.
+	var broken_before := int(director.call("GetBrokenBreakableCount"))
+	var last_count := -1
+	var stable_deadline := Time.get_ticks_msec() + 8000
+	while Time.get_ticks_msec() < stable_deadline:
+		if not is_instance_valid(_scene):
+			break
+		var count := int(director.call("GetBreakableCount"))
+		if count > 0 and count == last_count:
+			break
+		last_count = count
+		await create_timer(0.5).timeout
+	var replica_seen := false
+	for attempt in range(4):
+		if not is_instance_valid(_scene):
+			break
+		director.call("SpawnWorldBreakable", 0, Vector3(500.0 + attempt * 6.0, 0.1, 500.0), 0.0)
+		var poll_deadline := Time.get_ticks_msec() + 1500
+		while Time.get_ticks_msec() < poll_deadline:
+			if not is_instance_valid(_scene):
+				break
+			if int(director.call("GetBrokenBreakableCount")) > broken_before:
+				replica_seen = true
+				break
+			await process_frame
+		if replica_seen:
+			break
+	_check(replica_seen, "late peer applied the host's broken prop from BreakSnapshotRpc (%d -> %d)" % [
+		broken_before, int(director.call("GetBrokenBreakableCount"))])
+
+	var city_field := _find_city_field()
+	var city_stage := -1
+	if city_field != null:
+		var city_deadline := Time.get_ticks_msec() + 12000
+		while Time.get_ticks_msec() < city_deadline:
+			if not is_instance_valid(_scene) or not is_instance_valid(city_field):
+				break
+			city_stage = int(city_field.call("GetStageForIndex", 0))
+			if city_stage > 0:
+				break
+			await process_frame
+		_check(city_stage == 1, "late peer applied city building 0 stage 1 from the external snapshot (%d)" % city_stage)
+	if _failures.is_empty():
+		print("NETWORK_COMBAT_LATE_CLIENT_PASS stance_host=%d ammo_host=%d stance_client=%d ammo_client=%d broken=%d city_stage=%d" % [
+			stance_host, ammo_host, stance_client, ammo_client,
+			int(director.call("GetBrokenBreakableCount")), city_stage])
+
+
 # --- shared helpers --------------------------------------------------------
 
 func _wait_for_player_count(gm: Node, expected: int, timeout: float) -> bool:
@@ -358,6 +584,17 @@ func _wait_for_player_count(gm: Node, expected: int, timeout: float) -> bool:
 		if not is_instance_valid(gm):
 			return false
 		if int(gm.call("GetRegisteredPlayerCount")) >= expected:
+			return true
+		await process_frame
+	return false
+
+
+func _wait_for_player_count_below(gm: Node, expected: int, timeout: float) -> bool:
+	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(gm):
+			return false
+		if int(gm.call("GetRegisteredPlayerCount")) < expected:
 			return true
 		await process_frame
 	return false
@@ -377,6 +614,12 @@ func _find_city_field() -> Node:
 	if track == null:
 		return null
 	return track.find_child("CityBlockDestruction", false, false) as Node
+
+
+func _find_combat_vfx(director: Node) -> Node:
+	if director == null or not is_instance_valid(director):
+		return null
+	return director.find_child("CombatVfx", false, false) as Node
 
 
 func _argument_value(prefix: String) -> String:

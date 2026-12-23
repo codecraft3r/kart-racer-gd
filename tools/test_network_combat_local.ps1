@@ -3,29 +3,42 @@ param(
     [int]$NetworkPort = 17160,
     [int]$TimeoutSeconds = 90,
     [string]$Scene = "",
-    [switch]$CityOnly
+    [switch]$CityOnly,
+    [switch]$LateJoin
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 if ($CityOnly -and [string]::IsNullOrWhiteSpace($Scene)) { $Scene = "res://downtown_vancouver.tscn" }
 if ($CityOnly -and $TimeoutSeconds -lt 150) { $TimeoutSeconds = 150 }
+if ($LateJoin -and $TimeoutSeconds -lt 200) { $TimeoutSeconds = 200 }
 $logRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pain-taxi-network-combat-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $logRoot | Out-Null
 $hostOut = Join-Path $logRoot "host.out.log"
 $clientOut = Join-Path $logRoot "client.out.log"
+$lateOut = Join-Path $logRoot "late.out.log"
+$lateJoinMarker = (Join-Path $logRoot "late-join.ready") -replace '\\', '/'
 
 function Start-CombatPeer([string]$Role) {
-    $log = if ($Role -eq "host") { $hostOut } else { $clientOut }
+    $log = if ($Role -eq "host") { $hostOut } elseif ($Role -eq "late") { $lateOut } else { $clientOut }
+    $command = Get-Command $Godot -ErrorAction SilentlyContinue
+    $godotPath = if ($command) { $command.Source } else { $Godot }
     $info = [System.Diagnostics.ProcessStartInfo]::new()
-    $info.FileName = $Godot
     $info.WorkingDirectory = $root
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $scriptArgs = @("--headless", "--path", $root, "--log-file", $log, "--script", "res://tests/network_combat_smoke_test.gd", "--network-combat-role=$Role", "--network-combat-port=$NetworkPort")
     if (-not [string]::IsNullOrWhiteSpace($Scene)) { $scriptArgs += "--network-combat-scene=$Scene" }
     if ($CityOnly) { $scriptArgs += "--network-combat-city-only=yes" }
-    $info.Arguments = $scriptArgs -join " "
+    if ($LateJoin) { $scriptArgs += "--network-combat-late-join=yes" }
+    if ($LateJoin -and $Role -eq "client") { $scriptArgs += "--network-combat-late-join-marker=$lateJoinMarker" }
+    if ($godotPath -match '\.(cmd|bat)$') {
+        $info.FileName = "cmd.exe"
+        $info.Arguments = "/c `"$godotPath`" $($scriptArgs -join ' ')"
+    } else {
+        $info.FileName = $godotPath
+        $info.Arguments = $scriptArgs -join ' '
+    }
     $proc = [System.Diagnostics.Process]::new()
     $proc.StartInfo = $info
     [void]$proc.Start()
@@ -41,23 +54,54 @@ function Wait-CombatPeer([System.Diagnostics.Process]$Process, [string]$Role) {
     if ($Process.ExitCode -ne 0) { throw "combat $Role exited with $($Process.ExitCode) (logs: $logRoot)" }
 }
 
+function Wait-CombatMarkerFile([System.Diagnostics.Process]$Process, [string]$MarkerPath, [int]$TimeoutSeconds) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        if ($Process.HasExited) {
+            throw "combat peer exited ($($Process.ExitCode)) before writing $MarkerPath (logs: $logRoot)"
+        }
+        if (Test-Path -LiteralPath $MarkerPath) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "timed out waiting for $MarkerPath (logs: $logRoot)"
+}
+
 try {
     $hostProc = Start-CombatPeer "host"
     Start-Sleep -Seconds 4
     $clientProc = Start-CombatPeer "client"
+    $lateProc = $null
+    if ($LateJoin) {
+        Wait-CombatMarkerFile $clientProc $lateJoinMarker $TimeoutSeconds
+        $lateProc = Start-CombatPeer "late"
+        Wait-CombatPeer $lateProc "late"
+    }
     Wait-CombatPeer $clientProc "client"
     Wait-CombatPeer $hostProc "host"
+
     $hostLog = Get-Content -Raw -LiteralPath $hostOut
     $clientLog = Get-Content -Raw -LiteralPath $clientOut
+    $lateLog = if ($LateJoin) { Get-Content -Raw -LiteralPath $lateOut } else { "" }
     $hostMarker = if ($CityOnly) { "NETWORK_COMBAT_CITY_HOST_PASS" } else { "NETWORK_COMBAT_HOST_PASS" }
     $clientMarker = if ($CityOnly) { "NETWORK_COMBAT_CITY_CLIENT_PASS" } else { "NETWORK_COMBAT_CLIENT_PASS" }
-    foreach ($marker in @($hostMarker, "NETWORK_COMBAT_INSTANCE_PASS")) {
+    $hostMarkers = @($hostMarker, "NETWORK_COMBAT_INSTANCE_PASS")
+    $clientMarkers = @($clientMarker, "NETWORK_COMBAT_INSTANCE_PASS")
+    if ($LateJoin) {
+        $hostMarkers += "NETWORK_COMBAT_LATE_JOIN_HOST_PASS"
+        $clientMarkers += "NETWORK_COMBAT_LATE_JOIN_READY"
+    }
+    foreach ($marker in $hostMarkers) {
         if ($hostLog -notmatch [regex]::Escape($marker)) { throw "host log missing $marker (logs: $logRoot)" }
     }
-    foreach ($marker in @($clientMarker, "NETWORK_COMBAT_INSTANCE_PASS")) {
+    foreach ($marker in $clientMarkers) {
         if ($clientLog -notmatch [regex]::Escape($marker)) { throw "client log missing $marker (logs: $logRoot)" }
     }
-    $allLog = ($hostLog + "`n" + $clientLog) -replace '(?m)^.*(resources still in use at exit|ObjectDB instances leaked).*$', ''
+    if ($LateJoin) {
+        foreach ($marker in @("NETWORK_COMBAT_LATE_CLIENT_PASS", "NETWORK_COMBAT_INSTANCE_PASS")) {
+            if ($lateLog -notmatch [regex]::Escape($marker)) { throw "late log missing $marker (logs: $logRoot)" }
+        }
+    }
+    $allLog = ($hostLog + "`n" + $clientLog + "`n" + $lateLog) -replace '(?m)^.*(resources still in use at exit|ObjectDB instances leaked).*$', ''
     if ($allLog -match "NETWORK_COMBAT_FAIL|SCRIPT ERROR|ERROR:") {
         throw "combat smoke logs contain a failure (logs: $logRoot)"
     }
@@ -65,7 +109,11 @@ try {
     $clientPass = ($clientLog -split "`n" | Where-Object { $_ -match $clientMarker } | Select-Object -First 1).Trim()
     Write-Host "$hostPass"
     Write-Host "$clientPass"
-    Write-Host "Network combat two-instance smoke test passed. Logs: $logRoot"
+    if ($LateJoin) {
+        $latePass = ($lateLog -split "`n" | Where-Object { $_ -match "NETWORK_COMBAT_LATE_CLIENT_PASS" } | Select-Object -First 1).Trim()
+        Write-Host "$latePass"
+    }
+    Write-Host "Network combat smoke test passed. Logs: $logRoot"
 } catch {
     Write-Error $_.Exception.Message
     Write-Host "Logs retained at: $logRoot"
