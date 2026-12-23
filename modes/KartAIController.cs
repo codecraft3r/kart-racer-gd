@@ -39,6 +39,18 @@ public partial class KartAIController : Node
     private float _gunOutAimErrorDegrees = 2.5f;
     private bool _gunOutLastShotFired;
     private string _gunOutLastDeclineReason = string.Empty;
+    private WeaponStatsCache _weaponStatsCache;
+
+    private static readonly string[] RamTaunts = { "Nice fare, rookie!", "Outta my way!", "Eat bumper!", "That fare was MINE!" };
+    private static readonly string[] IdlePhrases =
+    {
+        "Outta my way!",
+        "This fare is mine!",
+        "Beep beep!",
+        "Pain Taxi coming through!",
+        "Out of my way!",
+        "Fasten your seatbelts!"
+    };
 
     public override void _Ready()
     {
@@ -161,6 +173,13 @@ public partial class KartAIController : Node
         ResolvedWeaponStats stats = WeaponRules.Resolve(id, Mathf.Clamp(weapon.Tier, 1, 2));
         return stats != null && stats.WieldStyle == WeaponWieldStyle.Handheld;
     }
+
+    /// <summary>
+    /// Reuses the last resolved immutable snapshot for a stable weapon+tier so the
+    /// per-physics-tick Gun-Out path does not rebuild it (and its strings) twice.
+    /// </summary>
+    private ResolvedWeaponStats ResolveWeaponCached(string rawId, int tier, out string canonicalId)
+        => _weaponStatsCache.Resolve(rawId, tier, out canonicalId);
 
     public override void _PhysicsProcess(double delta)
     {
@@ -288,8 +307,7 @@ public partial class KartAIController : Node
                         isRammingPlayer = true;
                         if (GD.Randf() < dt * 0.4f)
                         {
-                            string[] taunts = { "Nice fare, rookie!", "Outta my way!", "Eat bumper!", "That fare was MINE!" };
-                            _kart.TriggerSpeechBubble(taunts[GD.RandRange(0, taunts.Length - 1)]);
+                            _kart.TriggerSpeechBubble(RamTaunts[GD.RandRange(0, RamTaunts.Length - 1)]);
                         }
                     }
                 }
@@ -391,15 +409,7 @@ public partial class KartAIController : Node
             _speechTimer = 0.0f;
             if (GD.Randf() < 0.35f)
             {
-                string[] phrases = {
-                    "Outta my way!",
-                    "This fare is mine!",
-                    "Beep beep!",
-                    "Pain Taxi coming through!",
-                    "Out of my way!",
-                    "Fasten your seatbelts!"
-                };
-                _kart.TriggerSpeechBubble(phrases[GD.RandRange(0, phrases.Length - 1)]);
+                _kart.TriggerSpeechBubble(IdlePhrases[GD.RandRange(0, IdlePhrases.Length - 1)]);
             }
         }
 
@@ -416,7 +426,11 @@ public partial class KartAIController : Node
 
         var archetype = _kart.RivalArchetype;
         var weapon = GameManager.Instance?.GetPlayerWeapon(_kart.OwnerPeerId);
-        bool canUse = CanUseGunOut(archetype, weapon);
+        int tier = Mathf.Clamp(weapon?.Tier ?? 1, 1, 2);
+        ResolvedWeaponStats stats = ResolveWeaponCached(weapon?.WeaponId, tier, out string weaponId);
+        bool canUse = archetype != RivalArchetypeRules.RivalArchetype.MetroInterceptor
+            && weapon != null && !weapon.IsDepleted
+            && stats != null && stats.WieldStyle == WeaponWieldStyle.Handheld;
         bool offlineOrServer = !Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer || Multiplayer.IsServer();
         if (!offlineOrServer)
         {
@@ -461,8 +475,6 @@ public partial class KartAIController : Node
         _gunOutAimVelocity = target.LinearVelocity;
 
         float distance = _kart.GlobalPosition.DistanceTo(target.GlobalPosition);
-        string weaponId = WeaponCatalog.CanonicalId(weapon?.WeaponId ?? string.Empty);
-        ResolvedWeaponStats stats = WeaponRules.Resolve(weaponId, Mathf.Clamp(weapon?.Tier ?? 1, 1, 2));
         float maxRange = stats?.RangeMeters ?? 40.0f;
         float engageRange = Mathf.Min(maxRange + 4.0f, archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 42.0f : 34.0f);
         float minRange = 4.0f;

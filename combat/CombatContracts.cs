@@ -1,4 +1,5 @@
 using Godot;
+using System;
 
 /// <summary>
 /// Shared data contracts for weapon, aiming, stance, and destruction code.
@@ -100,6 +101,38 @@ public sealed class ResolvedWeaponStats
     public float ArmingSeconds { get; init; } = 0.12f;
     public float Impulse { get; init; }
     public int Tier { get; init; } = 1;
+}
+
+/// <summary>
+/// Reusable last-value cache for immutable weapon stat snapshots. Store one per
+/// holder as a field: repeated ticks for the same weapon+tier return the same
+/// instance without rebuilding catalog objects or strings.
+/// </summary>
+public struct WeaponStatsCache
+{
+    private string _rawId;
+    private string _canonicalId;
+    private int _tier;
+    private ResolvedWeaponStats _stats;
+    private bool _valid;
+
+    public ResolvedWeaponStats Resolve(string rawId, int tier, out string canonicalId)
+    {
+        string key = rawId ?? string.Empty;
+        if (_valid && tier == _tier && string.Equals(key, _rawId, StringComparison.Ordinal))
+        {
+            canonicalId = _canonicalId;
+            return _stats;
+        }
+
+        canonicalId = WeaponCatalog.CanonicalId(key);
+        _stats = WeaponRules.Resolve(canonicalId, tier);
+        _rawId = key;
+        _canonicalId = canonicalId;
+        _tier = tier;
+        _valid = true;
+        return _stats;
+    }
 }
 
 /// <summary>World-space result of the player's aim solve.</summary>

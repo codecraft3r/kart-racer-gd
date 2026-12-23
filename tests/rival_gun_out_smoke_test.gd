@@ -115,6 +115,23 @@ func _run() -> void:
 	_check(int(rival_weapon.get("weapon_ammo", 999)) < 36, "real runtime ammo was consumed by rival shot")
 	_check(int(ai_controller.call("GetGunOutTargetPeerId")) == 1, "rival aimed at local player")
 
+	# Steady AI ticks must reuse resolved weapon stats instead of rebuilding them.
+	player.global_position = Vector3(-6.0, 0.5, 120.0)
+	_probe.call("SetPerfProbeEnabled", true)
+	_probe.call("ResetPerfProbe")
+	for _i in 60:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
+	var ai_row := _find_hotspot(_probe.call("CapturePerfHotspots"), "AiControllerPhysics")
+	_probe.call("SetPerfProbeEnabled", false)
+	player.global_position = player_home
+	var ai_calls := int(ai_row.get("calls", 0))
+	var ai_bytes := int(ai_row.get("allocated_bytes", 0))
+	_check(ai_calls > 0 and ai_bytes <= ai_calls * 64,
+		"steady AI ticks reuse weapon stats (calls=%d bytes=%d)" % [ai_calls, ai_bytes])
+
 	var nodes_after_first := _scene.get_tree().get_node_count()
 	# Allow the one-time lazy combat-service creation, then verify a second real shot
 	# adds no nodes. Rivals keep their normal steering input, so pin the test cab.
@@ -225,6 +242,13 @@ func _find_ai_controller(rival: Node) -> Node:
 		if child.has_method("GetGunOutState"):
 			return child
 	return null
+
+
+func _find_hotspot(rows: Array, hotspot: String) -> Dictionary:
+	for row in rows:
+		if str(row.get("hotspot", "")) == hotspot:
+			return row
+	return {}
 
 
 func _wait_frames(count: int) -> void:

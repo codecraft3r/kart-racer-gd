@@ -394,6 +394,20 @@ public partial class GameManager : Node
         return ids;
     }
 
+    /// <summary>
+    /// Fill-style twin of <see cref="GetRegisteredPlayerIds"/> for per-tick callers.
+    /// The buffer belongs to the caller, so nested iteration cannot corrupt it.
+    /// </summary>
+    public void FillRegisteredPlayerIds(List<int> buffer)
+    {
+        if (buffer == null)
+            return;
+        buffer.Clear();
+        foreach (int id in _playerKarts.Keys)
+            buffer.Add(id);
+        buffer.Sort();
+    }
+
     public void SetAllKartControlsEnabled(bool enabled)
     {
         foreach (Kart kart in _playerKarts.Values)

@@ -67,6 +67,10 @@ func _run() -> void:
 		player.set("linear_velocity", Vector3.ZERO)
 	await _wait_physics_frames(2)
 
+	var alloc_probe := preload("res://tests/harness/CombatAllocationProbe.cs").new()
+	for failure in alloc_probe.call("CheckRegisteredIdReuse", gm):
+		_check(false, str(failure))
+
 	# --- Gun-Out with Rattle Can -------------------------------------------------
 	_check(bool(gm.call("EquipWeapon", 1, "rattle_mg", 1)), "EquipWeapon grants rattle_mg")
 	var forward: Vector3 = player.global_transform.basis.z.normalized()

@@ -139,6 +139,13 @@ public partial class CombatDirector : Node
 
     private GameManager _game;
     private Kart _localKart;
+    private readonly List<int> _tickPeerIds = new();
+    private readonly List<int> _serverPeerIds = new();
+    private readonly List<int> _clientPeerIds = new();
+    private readonly List<int> _targetPeerIds = new();
+    private readonly List<int> _acquirePeerIds = new();
+    private readonly List<int> _pulsePeerIds = new();
+    private static readonly StringName CombatPickupsGroup = new("combat_pickups");
     private DriverRig _localRig;
     private DriverActor _localActor;
     private StanceController _stance;
@@ -951,10 +958,10 @@ public partial class CombatDirector : Node
         if (!Multiplayer.IsServer() || _game == null)
             return;
 
-        int[] ids = _game.GetRegisteredPlayerIds();
-        for (int i = 0; i < ids.Length; i++)
+        _game.FillRegisteredPlayerIds(_serverPeerIds);
+        for (int i = 0; i < _serverPeerIds.Count; i++)
         {
-            int id = ids[i];
+            int id = _serverPeerIds[i];
             Kart peerKart = _game.GetKart(id);
             // Player combat only: AI and the Interceptor keep their legacy vehicle path.
             if (peerKart == null || peerKart.IsAI)
@@ -1151,10 +1158,10 @@ public partial class CombatDirector : Node
         if (Multiplayer.IsServer() || _game == null)
             return;
         EnsureLocalBinding();
-        int[] ids = _game.GetRegisteredPlayerIds();
-        for (int i = 0; i < ids.Length; i++)
+        _game.FillRegisteredPlayerIds(_clientPeerIds);
+        for (int i = 0; i < _clientPeerIds.Count; i++)
         {
-            int id = ids[i];
+            int id = _clientPeerIds[i];
             Kart peerKart = _game.GetKart(id);
             if (peerKart == null || peerKart.IsAI)
                 continue;
@@ -1440,8 +1447,10 @@ public partial class CombatDirector : Node
         // A live client mirrors magazine/reserve from server events; ticking its own
         // runtime would auto-reload and spend reserve behind the authority's back.
         bool networkClient = _network != null && HasLiveNetworkPeer() && !Multiplayer.IsServer();
-        foreach (int id in _game.GetRegisteredPlayerIds())
+        _game.FillRegisteredPlayerIds(_tickPeerIds);
+        for (int i = 0; i < _tickPeerIds.Count; i++)
         {
+            int id = _tickPeerIds[i];
             WeaponRuntime runtime = GetRuntimeForPeer(id, out _, out _);
             if (runtime == null || !runtime.IsEquipped)
                 continue;
@@ -1483,23 +1492,35 @@ public partial class CombatDirector : Node
             return runtime;
         }
 
-        string id = WeaponCatalog.CanonicalId(weapon.WeaponId);
-        if (!WeaponRules.IsKnown(id))
+        int tier = Mathf.Clamp(weapon.Tier, 1, 2);
+        // Steady state: the runtime already holds the immutable snapshot for this
+        // weapon+tier, so reuse it instead of rebuilding it every tick.
+        if (runtime != null && runtime.IsEquipped && runtime.Stats.Tier == tier
+            && string.Equals(weapon.WeaponId, runtime.Stats.Id, StringComparison.Ordinal))
         {
-            id = weapon.Class switch
+            stats = runtime.Stats;
+        }
+        else
+        {
+            string id = WeaponCatalog.CanonicalId(weapon.WeaponId);
+            bool known = WeaponRules.IsKnown(id);
+            if (!known)
             {
-                GameManager.WeaponClass.Rocket => WeaponCatalog.ProblemRpg,
-                GameManager.WeaponClass.Assault => WeaponCatalog.RattleMg,
-                _ => WeaponCatalog.EmpShunt
-            };
+                id = weapon.Class switch
+                {
+                    GameManager.WeaponClass.Rocket => WeaponCatalog.ProblemRpg,
+                    GameManager.WeaponClass.Assault => WeaponCatalog.RattleMg,
+                    _ => WeaponCatalog.EmpShunt
+                };
+            }
+            if (string.IsNullOrEmpty(weapon.WeaponId) || !known)
+            {
+                weapon.WeaponId = id;
+                if (weapon.Tier < 1 || weapon.Tier > 2)
+                    weapon.Tier = 1;
+            }
+            stats = WeaponRules.Resolve(id, tier);
         }
-        if (string.IsNullOrEmpty(weapon.WeaponId) || !WeaponRules.IsKnown(weapon.WeaponId))
-        {
-            weapon.WeaponId = id;
-            if (weapon.Tier < 1 || weapon.Tier > 2)
-                weapon.Tier = 1;
-        }
-        stats = WeaponRules.Resolve(id, Mathf.Clamp(weapon.Tier, 1, 2));
         if (runtime == null)
         {
             runtime = new WeaponRuntime();
@@ -1668,8 +1689,10 @@ public partial class CombatDirector : Node
         if (_game == null || _localKart == null)
             return;
         int localPeer = _localKart.OwnerPeerId;
-        foreach (int id in _game.GetRegisteredPlayerIds())
+        _game.FillRegisteredPlayerIds(_targetPeerIds);
+        for (int i = 0; i < _targetPeerIds.Count; i++)
         {
+            int id = _targetPeerIds[i];
             if (id == localPeer || _targetCount >= _targets.Length)
                 continue;
             Kart other = _game.GetKart(id);
@@ -1717,9 +1740,10 @@ public partial class CombatDirector : Node
                     radius: radius);
             }
         }
-        if (_targetCount < _targets.Length && GetTree() != null)
+        SceneTree tree = GetTree();
+        if (_targetCount < _targets.Length && tree != null && tree.GetNodeCountInGroup(CombatPickupsGroup) > 0)
         {
-            Godot.Collections.Array<Node> pickups = GetTree().GetNodesInGroup("combat_pickups");
+            Godot.Collections.Array<Node> pickups = tree.GetNodesInGroup(CombatPickupsGroup);
             for (int i = 0; i < pickups.Count && _targetCount < _targets.Length; i++)
             {
                 Node3D aimNode = null;
@@ -1834,8 +1858,10 @@ public partial class CombatDirector : Node
         float bestScore = float.MaxValue;
         Vector3 bestDirection = Vector3.Zero;
         bool found = false;
-        foreach (int id in _game.GetRegisteredPlayerIds())
+        _game.FillRegisteredPlayerIds(_acquirePeerIds);
+        for (int i = 0; i < _acquirePeerIds.Count; i++)
         {
+            int id = _acquirePeerIds[i];
             if (id == _localKart.OwnerPeerId || _game.GetPlayerHealth(id) <= 0)
                 continue;
             Kart other = _game.GetKart(id);
@@ -2539,8 +2565,10 @@ public partial class CombatDirector : Node
         int damage = stats.DirectDamage > 0 ? stats.DirectDamage : stats.BlastCenterDamage;
         int hits = 0;
         Vector3 origin = shooter.GlobalPosition + Vector3.Up * 0.5f;
-        foreach (int id in _game.GetRegisteredPlayerIds())
+        _game.FillRegisteredPlayerIds(_pulsePeerIds);
+        for (int i = 0; i < _pulsePeerIds.Count; i++)
         {
+            int id = _pulsePeerIds[i];
             if (id == shooter.OwnerPeerId)
                 continue;
             Kart target = _game.GetKart(id);

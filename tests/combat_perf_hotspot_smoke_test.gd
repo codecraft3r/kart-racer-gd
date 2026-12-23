@@ -9,6 +9,10 @@ func _run() -> void:
 	for failure in probe.call("CheckCombatPerfHotspots"):
 		failures.append(str(failure))
 		push_error("COMBAT_PERF_HOTSPOT_FAIL: %s" % failure)
+	var alloc_probe := preload("res://tests/harness/CombatAllocationProbe.cs").new()
+	for failure in alloc_probe.call("CheckWeaponStatsCacheReuse"):
+		failures.append(str(failure))
+		push_error("COMBAT_ALLOCATION_FAIL: %s" % failure)
 	var harness := preload("res://tests/harness/HarnessProbe.cs").new()
 	harness.call("ReleaseAudioManagerResources")
 	var audio_manager := root.get_node_or_null("AudioManager") as Node
