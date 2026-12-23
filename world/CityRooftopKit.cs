@@ -8,7 +8,7 @@ using Side = KitBrush.Side;
 /// </summary>
 internal static class CityRooftopKit
 {
-    internal const int VariantCount = 5;
+    internal const int VariantCount = 6;
 
     private static readonly Color MetalDark = new(0.22f, 0.25f, 0.36f);
     private static readonly Color MetalMid = new(0.42f, 0.46f, 0.58f);
@@ -32,6 +32,7 @@ internal static class CityRooftopKit
         2 => VentPlant(),
         3 => Mast(),
         4 => Penthouse(),
+        5 => Skylight(),
         _ => WaterTower(),
     };
 
@@ -149,6 +150,67 @@ internal static class CityRooftopKit
         b.Box(new Vector3(0.60f, 3.22f, -0.42f), new Vector3(0.96f, 3.34f, -0.06f), MetalMid, MetalLight, MetalMid);
         b.Box(new Vector3(-0.66f, 2.06f, -1.30f), new Vector3(-0.32f, 2.18f, -1.20f), Amber, LampWarm, Amber);
         return b.Commit("RoofPenthouse");
+    }
+
+    /// <summary>
+    /// Low Art Deco glass lantern: a warm, pitched amber skylight in a dark
+    /// bronze curb. It gives mid-distance roofs a readable amber accent while
+    /// keeping the same 3 m prop footprint and single unshaded surface.
+    /// </summary>
+    private static ArrayMesh Skylight()
+    {
+        var b = new KitBrush(0f, 0f, 2.0f);
+        Color warmDark = new(0.58f, 0.29f, 0.18f);
+        Color warmMid = new(0.88f, 0.51f, 0.25f);
+        Color warmBright = LampWarm;
+
+        // Raised bronze curb and cream sill catch the roof edge.
+        b.Box(new Vector3(-1.52f, 0f, -1.12f), new Vector3(1.52f, 0.23f, 1.12f), MetalDark, CreamDark, MetalDark);
+        b.Box(new Vector3(-1.44f, 0.23f, -1.04f), new Vector3(1.44f, 0.34f, 1.04f), MetalMid, Cream, MetalMid);
+
+        // Front and back glazed roof slopes. Three bays give the glass a
+        // graduated amber temperature rather than a flat white slab.
+        const float ridgeY = 1.34f;
+        for (int i = 0; i < 3; i++)
+        {
+            float x0 = -1.30f + i * 0.86f;
+            float x1 = x0 + 0.82f;
+            Color low = i == 1 ? warmMid : warmDark;
+            Color high = i == 1 ? warmBright : warmMid;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector3 a = new(x0, 0.38f, side * 0.94f);
+                Vector3 c = new(x1, 0.38f, side * 0.94f);
+                Vector3 d = new(x1, ridgeY, 0f);
+                Vector3 e = new(x0, ridgeY, 0f);
+                Vector3 normal = new(0f, 0.95f, side * 0.31f);
+                b.QuadN(a, c, d, e, normal, low, low, high, high);
+            }
+        }
+        // Glazed triangular ends under the ridge.
+        foreach (int sx in new[] { -1, 1 })
+        {
+            Vector3 normal = Vector3.Right * sx;
+            Vector3 a = new(sx * 1.30f, 0.38f, -0.94f);
+            Vector3 c = new(sx * 1.30f, 0.38f, 0.94f);
+            Vector3 apex = new(sx * 1.30f, ridgeY, 0f);
+            b.TriN(a, c, apex, normal, warmDark);
+        }
+
+        // Bronze glazing bars along the eave, ridge and end bays.
+        foreach (float x in new[] { -1.34f, -0.46f, 0.44f, 1.34f })
+        {
+            b.Box(new Vector3(x - 0.055f, 0.34f, -0.98f), new Vector3(x + 0.055f, 1.38f, -0.88f), MetalDark, MetalMid, MetalDark);
+            b.Box(new Vector3(x - 0.055f, 0.34f, 0.88f), new Vector3(x + 0.055f, 1.38f, 0.98f), MetalDark, MetalMid, MetalDark);
+        }
+        b.Box(new Vector3(-1.44f, ridgeY - 0.06f, -0.10f), new Vector3(1.44f, ridgeY + 0.08f, 0.10f), MetalDark, Cream, MetalDark);
+        b.Box(new Vector3(-1.44f, 0.34f, -1.02f), new Vector3(1.44f, 0.42f, -0.88f), MetalDark, MetalMid, MetalDark);
+        b.Box(new Vector3(-1.44f, 0.34f, 0.88f), new Vector3(1.44f, 0.42f, 1.02f), MetalDark, MetalMid, MetalDark);
+
+        // Small ridge finials echo the street-lamp brass.
+        foreach (int sx in new[] { -1, 1 })
+            b.Box(new Vector3(sx * 1.30f - 0.10f, ridgeY + 0.05f, -0.12f), new Vector3(sx * 1.30f + 0.10f, ridgeY + 0.24f, 0.12f), Amber, LampWarm, Amber);
+        return b.Commit("RoofSkylight");
     }
 
     private static void Disc(KitBrush b, Vector3 center, float radius, Color color, int sides)

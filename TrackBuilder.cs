@@ -28,6 +28,7 @@ public partial class TrackBuilder : Node3D
     [Export] public float TrackLightEnergy = 0.95f;
     [Export] public float TrackLightRange = 16.0f;
     [Export] public int Seed = -1;
+    [Export] public bool UseVancouverMap = false;
 
     // Procedural kit pieces (world/CityBlockKit, world/CityRooftopKit) replace
     // the imported industrial pack; every block is one vertex-coloured mesh.
@@ -175,6 +176,8 @@ public partial class TrackBuilder : Node3D
     public int BuildingCapacityWarningCount { get; private set; }
 
     public IReadOnlyList<Vector3> IntersectionPositions => _intersectionPositions;
+    public Vector3[] GetIntersectionPositionsArray() => _intersectionPositions.ToArray();
+    internal IReadOnlyList<VancouverMap.Road> VancouverRoadsMap => _vancouverMap?.Roads;
     public IReadOnlyList<RepairShop> RepairShops => _repairShops;
     public float MaxHalfX { get; private set; } = 120.0f;
     public float MaxHalfZ { get; private set; } = 80.0f;
@@ -246,6 +249,12 @@ public partial class TrackBuilder : Node3D
             GD.Print($"TrackBuilder: Seeding generation with random seed: {_rng.Seed}");
         }
 
+        if (UseVancouverMap)
+        {
+            BuildDowntownVancouver();
+            return;
+        }
+
         CreateMaterials();
         BuildCityLayout();
         GenerateRoadSurface();
@@ -273,6 +282,293 @@ public partial class TrackBuilder : Node3D
         FlushSceneMeshBatches();
         GenerateNeonLandmarks();
     }
+
+    /// <summary>
+    /// Downtown Vancouver geography compiled from OpenStreetMap. The peninsula
+    /// is the landmass; roads are real ribbons, while buildings reuse the
+    /// existing CityBlockKit at native scale. Buildings/roof props/palms/lights
+    /// share a handful of MultiMeshes and all building/shore collisions merge
+    /// into one static concave shape, keeping the 2.7 km island inexpensive.
+    /// </summary>
+    private void BuildDowntownVancouver()
+    {
+        _vancouverMap = VancouverMap.Load();
+        CreateMaterials();
+        MaxHalfX = _vancouverMap.Width * 0.5f;
+        MaxHalfZ = _vancouverMap.Depth * 0.5f;
+        _intersectionPositions.Clear();
+        foreach (int node in _vancouverMap.Intersections)
+            _intersectionPositions.Add(_vancouverMap.Nodes[node]);
+
+        if (GetNodeOrNull<CsgBox3D>("../Ground") is { } ground)
+        {
+            ground.Size = new Vector3(_vancouverMap.Width + 3600f, 1f, _vancouverMap.Depth + 3600f);
+            ground.Position = new Vector3(0f, -0.5f, 0f);
+        }
+
+        BuildCityKit();
+        _vancouverRoadMaterial = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://assets/shader/vancouver_road.gdshader")
+        };
+        _vancouverRoadMaterial.SetShaderParameter("road_grain", GD.Load<Texture2D>("res://assets/shader/road_grain.res"));
+        _vancouverRoadMaterial.SetShaderParameter("daylight", 0f);
+        _vancouverRoadMaterial.SetShaderParameter("rainfall", 0f);
+
+        _vancouverWaterMaterial = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://assets/shader/vancouver_water.gdshader")
+        };
+        _vancouverWaterMaterial.SetShaderParameter("motion", AccessibilitySettings.ReducedMotion ? 0f : 1f);
+        _vancouverWaterMaterial.SetShaderParameter("atmosphere", 1f);
+        _vancouverWater = new MeshInstance3D
+        {
+            Name = "DowntownVancouverWater",
+            Mesh = new PlaneMesh { Size = new Vector2(_vancouverMap.Width + 4200f, _vancouverMap.Depth + 4200f) },
+            MaterialOverride = _vancouverWaterMaterial,
+            Position = new Vector3(0f, 0.036f, 0f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        AddChild(_vancouverWater);
+
+        var landMaterial = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://assets/shader/vancouver_ground.gdshader")
+        };
+        AddChild(new MeshInstance3D
+        {
+            Name = "DowntownVancouverLand",
+            Mesh = _vancouverMap.BuildLandMesh(),
+            MaterialOverride = landMaterial,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        AddChild(new MeshInstance3D
+        {
+            Name = "DowntownVancouverRoads",
+            Mesh = _vancouverMap.BuildRoadMesh(),
+            MaterialOverride = _vancouverRoadMaterial,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+
+        // Spatial chunks keep the 2.7 km city dense nearby without submitting
+        // all four million building vertices every frame. Godot measures a
+        // MultiMesh visibility range to its AABB, so each 384 m cell owns both
+        // a detailed set and a matching cheap far proxy; the two sets swap at
+        // the same distance and no chunk is ever absent from the skyline.
+        var buildingGroups = new Dictionary<(int X, int Z, int Model), List<Transform3D>>();
+        foreach (VancouverMap.Building building in _vancouverMap.Buildings)
+        {
+            int model = Mathf.Clamp(building.Model, 0, _buildingMeshes.Length - 1);
+            int cx = Mathf.FloorToInt((building.Position.X + MaxHalfX) / VancouverMap.GridChunkMeters);
+            int cz = Mathf.FloorToInt((building.Position.Y + MaxHalfZ) / VancouverMap.GridChunkMeters);
+            var key = (cx, cz, model);
+            if (!buildingGroups.TryGetValue(key, out List<Transform3D> group))
+                buildingGroups[key] = group = new List<Transform3D>();
+            group.Add(new Transform3D(new Basis(Vector3.Up, building.Yaw),
+                new Vector3(building.Position.X, 0f, building.Position.Y)));
+        }
+        foreach (var entry in buildingGroups)
+        {
+            var key = entry.Key;
+            AddOpenWorldBatch($"CityBlock{key.Model:00}_{key.X:00}_{key.Z:00}", entry.Value,
+                _facadeFinish, _buildingMeshes[key.Model], 420f);
+        }
+
+        // Twelve-triangle distant proxies, one MultiMesh per cell. They carry
+        // pastel silhouettes at the real building positions for aerials and
+        // long sightlines; detailed chunks own the nearby hero range.
+        float[] proxyHeights = { 12f, 15f, 12.5f, 15f, 20f, 20f, 23f, 26f, 33f, 36f, 27f, 30f };
+        Color[] proxyColours =
+        {
+            new(.88f,.62f,.68f), new(.60f,.82f,.78f), new(.88f,.68f,.54f), new(.72f,.66f,.88f),
+            new(.58f,.84f,.80f), new(.88f,.58f,.66f), new(.86f,.68f,.54f), new(.70f,.64f,.87f),
+            new(.56f,.82f,.80f), new(.88f,.58f,.68f), new(.86f,.66f,.52f), new(.68f,.62f,.86f)
+        };
+        var proxyGroups = new Dictionary<(int X, int Z), List<int>>();
+        for (int i = 0; i < _vancouverMap.Buildings.Count; i++)
+        {
+            VancouverMap.Building b = _vancouverMap.Buildings[i];
+            var key = (Mathf.FloorToInt((b.Position.X + MaxHalfX) / VancouverMap.GridChunkMeters),
+                Mathf.FloorToInt((b.Position.Y + MaxHalfZ) / VancouverMap.GridChunkMeters));
+            if (!proxyGroups.TryGetValue(key, out List<int> group))
+                proxyGroups[key] = group = new List<int>();
+            group.Add(i);
+        }
+        var proxyBox = new BoxMesh { Size = Vector3.One };
+        var proxyMaterial = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            VertexColorUseAsAlbedo = true
+        };
+        foreach (var entry in proxyGroups)
+        {
+            var key = entry.Key;
+            var proxy = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true,
+                InstanceCount = entry.Value.Count,
+                Mesh = proxyBox
+            };
+            for (int j = 0; j < entry.Value.Count; j++)
+            {
+                VancouverMap.Building b = _vancouverMap.Buildings[entry.Value[j]];
+                int model = Mathf.Clamp(b.Model, 0, proxyHeights.Length - 1);
+                float height = proxyHeights[model];
+                Basis basis = new Basis(Vector3.Up, b.Yaw) * Basis.FromScale(new Vector3(10.0f, height, 9.2f));
+                proxy.SetInstanceTransform(j, new Transform3D(basis, new Vector3(b.Position.X, height * 0.5f, b.Position.Y)));
+                proxy.SetInstanceColor(j, proxyColours[model]);
+            }
+            AddChild(new MultiMeshInstance3D
+            {
+                Name = $"VancouverFarBuildings_{key.X:00}_{key.Z:00}",
+                Multimesh = proxy,
+                MaterialOverride = proxyMaterial,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                VisibilityRangeBegin = 420f,
+                VisibilityRangeBeginMargin = 60f,
+                VisibilityRangeEnd = 2800f,
+                VisibilityRangeEndMargin = 260f
+            });
+        }
+
+        // Rooftop props are tiny (about 340 instances total), so keep them in
+        // six full-map batches instead of adding another swarm of chunk nodes.
+        var propGroups = new List<Transform3D>[_decorationMeshes.Length];
+        for (int i = 0; i < propGroups.Length; i++) propGroups[i] = new();
+        foreach (VancouverMap.Prop prop in _vancouverMap.Props)
+        {
+            int model = Mathf.Clamp(prop.Model, 0, _decorationMeshes.Length - 1);
+            propGroups[model].Add(new Transform3D(new Basis(Vector3.Up, prop.Yaw), prop.Position));
+        }
+        for (int i = 0; i < propGroups.Length; i++)
+        {
+            if (propGroups[i].Count > 0)
+                AddInstancedBatch($"Roof{i:00}", propGroups[i], _facadeFinish, _decorationMeshes[i], false);
+        }
+
+        if (_vancouverMap.Palms.Count > 0)
+        {
+            var palmGroups = new Dictionary<(int X, int Z), List<Transform3D>>();
+            foreach (VancouverMap.Palm palm in _vancouverMap.Palms)
+            {
+                int cx = Mathf.FloorToInt((palm.Position.X + MaxHalfX) / VancouverMap.GridChunkMeters);
+                int cz = Mathf.FloorToInt((palm.Position.Y + MaxHalfZ) / VancouverMap.GridChunkMeters);
+                var key = (cx, cz);
+                if (!palmGroups.TryGetValue(key, out List<Transform3D> group))
+                    palmGroups[key] = group = new List<Transform3D>();
+                var basis = new Basis(Vector3.Up, palm.Yaw) * Basis.FromScale(Vector3.One * palm.Scale);
+                group.Add(new Transform3D(basis, new Vector3(palm.Position.X, 0.074f, palm.Position.Y)));
+            }
+            foreach (var entry in palmGroups)
+            {
+                var key = entry.Key;
+                var tile = new Aabb(new Vector3(key.X * VancouverMap.GridChunkMeters - MaxHalfX, 0f,
+                    key.Z * VancouverMap.GridChunkMeters - MaxHalfZ),
+                    new Vector3(VancouverMap.GridChunkMeters, 26f, VancouverMap.GridChunkMeters));
+                MultiMeshInstance3D palmBand = DistantSkyline.AddPalmBand(this,
+                    $"VancouverPalms_{key.X:00}_{key.Z:00}", entry.Value, tile);
+                if (palmBand != null)
+                {
+                    palmBand.VisibilityRangeEnd = 420f;
+                    palmBand.VisibilityRangeEndMargin = 60f;
+                }
+            }
+        }
+
+        var lighting = new BoulevardLighting(new Vector2(-MaxHalfX, -MaxHalfZ),
+            new Vector2(MaxHalfX * 2f, MaxHalfZ * 2f), _vancouverMap.Lights.Count);
+        var poleGroups = new Dictionary<(int X, int Z), List<Transform3D>>();
+        var headGroups = new Dictionary<(int X, int Z), List<Transform3D>>();
+        var altHeadGroups = new Dictionary<(int X, int Z), List<Transform3D>>();
+        Vector3 poleSize = new(0.22f, 5.2f, 0.22f);
+        Vector3 headSize = new(1.1f, 0.3f, 0.55f);
+        for (int i = 0; i < _vancouverMap.Lights.Count; i++)
+        {
+            VancouverMap.Lamp lamp = _vancouverMap.Lights[i];
+            Vector3 position = new(lamp.Position.X, 0f, lamp.Position.Y);
+            Vector3 forward = new(lamp.Forward.X, 0f, lamp.Forward.Y);
+            if (forward.LengthSquared() < 0.01f) forward = Vector3.Forward;
+            forward = forward.Normalized();
+            Vector3 right = Vector3.Up.Cross(forward).Normalized();
+            Basis basis = new Basis(right, Vector3.Up, forward).Orthonormalized();
+            int cx = Mathf.FloorToInt((lamp.Position.X + MaxHalfX) / VancouverMap.GridChunkMeters);
+            int cz = Mathf.FloorToInt((lamp.Position.Y + MaxHalfZ) / VancouverMap.GridChunkMeters);
+            var key = (cx, cz);
+            if (!poleGroups.TryGetValue(key, out List<Transform3D> poleGroup))
+            {
+                poleGroups[key] = poleGroup = new List<Transform3D>();
+                headGroups[key] = new List<Transform3D>();
+                altHeadGroups[key] = new List<Transform3D>();
+            }
+            poleGroup.Add(new Transform3D(new Basis(basis.X * poleSize.X, basis.Y * poleSize.Y, basis.Z * poleSize.Z), position + Vector3.Up * 2.6f));
+            Transform3D head = new(new Basis(basis.X * headSize.X, basis.Y * headSize.Y, basis.Z * headSize.Z), position + Vector3.Up * 5.35f + forward * 0.85f);
+            if (i % 3 == 0)
+                altHeadGroups[key].Add(head);
+            else
+                headGroups[key].Add(head);
+            Color lampColor = ((i + lamp.Palette) % 3) switch
+            {
+                0 => new Color(1.0f, 0.72f, 0.36f),
+                1 => new Color(0.12f, 0.86f, 0.98f),
+                _ => new Color(1.0f, 0.22f, 0.58f)
+            };
+            lighting.Lamp(i, head.Origin, forward, lampColor, TrackLightEnergy * (i % 3 == 0 ? 0.82f : 1f), TrackLightRange);
+        }
+        foreach (var entry in poleGroups)
+        {
+            var key = entry.Key;
+            AddOpenWorldBatch($"TrackLightPole_{key.X:00}_{key.Z:00}", entry.Value, _lightPoleMaterial, null, 420f);
+            if (headGroups[key].Count > 0)
+                AddOpenWorldBatch($"TrackLightHead_{key.X:00}_{key.Z:00}", headGroups[key], _lightHeadMaterial, null, 420f);
+            if (altHeadGroups[key].Count > 0)
+                AddOpenWorldBatch($"TrackLightHeadAlt_{key.X:00}_{key.Z:00}", altHeadGroups[key], _lightHeadAltMaterial, null, 420f);
+        }
+        lighting.Finish(this, _vancouverRoadMaterial, _vancouverRoadMaterial);
+        FlushInstancedBatches();
+
+        _landmarkMaterial ??= new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            VertexColorUseAsAlbedo = true,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            AlbedoColor = Colors.White
+        };
+
+        foreach (VancouverMap.Landmark landmark in _vancouverMap.Landmarks)
+        {
+            AddChild(new MeshInstance3D
+            {
+                Name = $"Landmark_{landmark.Kind}",
+                Mesh = VancouverLandmarks.Build(landmark.Kind),
+                MaterialOverride = _landmarkMaterial,
+                Position = new Vector3(landmark.Position.X, 0f, landmark.Position.Y),
+                Rotation = Vector3.Up * landmark.Yaw,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+        }
+
+        var collisionTriangles = new List<Vector3>(_vancouverMap.Buildings.Count * 12 + _vancouverMap.Boundary.Count * 6);
+        _vancouverMap.AppendCollisionTriangles(collisionTriangles);
+        var collisionShape = new ConcavePolygonShape3D { BackfaceCollision = true };
+        collisionShape.SetFaces(collisionTriangles.ToArray());
+        var collisionBody = new StaticBody3D
+        {
+            Name = "VancouverCollision",
+            CollisionLayer = 1,
+            CollisionMask = 0
+        };
+        collisionBody.AddChild(new CollisionShape3D { Name = "IslandGeometry", Shape = collisionShape });
+        AddChild(collisionBody);
+
+        if (GetParent()?.GetNodeOrNull<Node3D>("Kart") is { } kart)
+            kart.GlobalTransform = _vancouverMap.GetSpawnTransform();
+        GD.Print($"TrackBuilder: Downtown Vancouver loaded: {_vancouverMap.Roads.Count} roads, " +
+            $"{_vancouverMap.Buildings.Count} procedural buildings, {_vancouverMap.Props.Count} roof props, " +
+            $"{_vancouverMap.Palms.Count} palms, {_vancouverMap.Lights.Count} lamps, " +
+            $"{_intersectionPositions.Count} intersections, {collisionTriangles.Count / 3} collision triangles.");
+    }
+
 
     private void BuildCityKit()
     {
@@ -447,6 +743,8 @@ public partial class TrackBuilder : Node3D
     // from the central depot, as do all networked starts and respawns.
     public Transform3D GetCoastalStart()
     {
+        if (_vancouverMap != null)
+            return _vancouverMap.GetSpawnTransform();
         int east = CityColumnCount();
         var origin = new Vector3(VerticalStreetCoordinate(east), .71f,
             HorizontalStreetCoordinate(0) + HorizontalStreetWidth(0) * .5f + 5f);
@@ -463,6 +761,8 @@ public partial class TrackBuilder : Node3D
 
     public Vector3 GetDepotPosition()
     {
+        if (_vancouverMap != null)
+            return _vancouverMap.NearestIntersectionToOrigin();
         if (_intersectionPositions.Count == 0)
             return new Vector3(0.0f, 0.1f, 0.0f);
 
@@ -483,6 +783,8 @@ public partial class TrackBuilder : Node3D
 
     public Vector3 GetNearestIntersection(Vector3 position)
     {
+        if (_vancouverMap != null)
+            return _vancouverMap.NearestIntersection(position);
         if (_intersectionPositions.Count == 0)
             return position;
 
@@ -508,9 +810,16 @@ public partial class TrackBuilder : Node3D
         return route;
     }
 
+    public Vector3[] GetStreetRoute(Vector3 from, Vector3 to) => BuildStreetRoute(from, to).ToArray();
+
     internal void FillStreetRoute(Vector3 from, Vector3 to, List<Vector3> route)
     {
         route.Clear();
+        if (_vancouverMap != null)
+        {
+            _vancouverMap.FillRoute(from, to, route);
+            return;
+        }
         if (_intersectionPositions.Count == 0)
         {
             route.Add(to);
@@ -1091,6 +1400,16 @@ public partial class TrackBuilder : Node3D
         _instancedBatchNodes.Add(batchNode);
     }
 
+    private void AddOpenWorldBatch(string name, List<Transform3D> transforms, Material material, Mesh mesh, float range)
+    {
+        AddInstancedBatch(name, transforms, material, mesh, false);
+        if (GetChild(GetChildCount() - 1) is MultiMeshInstance3D batch)
+        {
+            batch.VisibilityRangeEnd = range;
+            batch.VisibilityRangeEndMargin = range * 0.17f;
+        }
+    }
+
     private void FlushSceneMeshBatches()
     {
         foreach (SceneMeshBatch batch in _sceneMeshBatches.Values)
@@ -1480,6 +1799,11 @@ public partial class TrackBuilder : Node3D
     private ShaderMaterial _sidewalkMaterial;
     private ShaderMaterial _foreshore;
     private ShaderMaterial _gullMotion;
+    private VancouverMap _vancouverMap;
+    private ShaderMaterial _vancouverRoadMaterial;
+    private ShaderMaterial _vancouverWaterMaterial;
+    private MeshInstance3D _vancouverWater;
+    private StandardMaterial3D _landmarkMaterial;
 
     internal void SetForeshoreMotion(bool reduced)
     {
@@ -1489,6 +1813,7 @@ public partial class TrackBuilder : Node3D
         PromenadeCrowd.SetMotion(reduced);
         BayAirship.SetMotion(reduced);
         DistantSkyline.SetPalmMotion(reduced);
+        _vancouverWaterMaterial?.SetShaderParameter("motion", motion);
     }
 
     internal void SetFacadeAtmosphere(int atmosphere)
@@ -1501,6 +1826,10 @@ public partial class TrackBuilder : Node3D
         _roadMaterial?.SetShaderParameter("rainfall", rain);
         _intersectionMaterial?.SetShaderParameter("rainfall", rain);
         _sidewalkMaterial?.SetShaderParameter("rainfall", rain);
+        _vancouverRoadMaterial?.SetShaderParameter("daylight", daylight);
+        _vancouverRoadMaterial?.SetShaderParameter("rainfall", rain);
+        float waterAtmosphere = atmosphere == 0 ? 0f : atmosphere == 2 ? 0.62f : 1f;
+        _vancouverWaterMaterial?.SetShaderParameter("atmosphere", waterAtmosphere);
     }
 
     private readonly List<Transform3D>[] _hotelLots = { new(), new(), new(), new(), new() };

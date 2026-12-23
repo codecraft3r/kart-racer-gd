@@ -46,7 +46,10 @@ internal sealed class KitBrush
     private Color Graded(Color c, Vector3 p)
     {
         float k = 0.82f + 0.24f * Mathf.Clamp(p.Y / _top, 0f, 1f);
-        return new Color(c.R * k, c.G * k, c.B * k, 1f);
+        // Keep the authored alpha: the city kit tags amber interior panes with
+        // alpha < 1 so facade_finish can warm their lower glass without
+        // guessing from stucco pigment alone.
+        return new Color(c.R * k, c.G * k, c.B * k, c.A);
     }
 
     private void Vertex(Vector3 p, Vector3 n, Color c)

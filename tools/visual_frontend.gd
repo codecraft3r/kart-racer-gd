@@ -18,7 +18,7 @@ func _run() -> void:
 		push_error("Use a rendered Godot session with --output=<absolute directory>")
 		quit(1)
 		return
-	var scene := preload("res://default_3d.tscn").instantiate()
+	var scene := preload("res://downtown_vancouver.tscn").instantiate()
 	var probe := preload("res://tests/harness/HarnessProbe.cs").new()
 	probe.call("ConfigureScene", scene, seed_value, out.path_join("profile"))
 	root.add_child(scene)

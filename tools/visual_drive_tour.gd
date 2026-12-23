@@ -6,12 +6,16 @@ extends SceneTree
 
 var out := ""
 var seed_value := 1337
+var shift := 1
 var failed := false
+var map_name := "city"
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="): out = arg.trim_prefix("--output=")
 		if arg.begins_with("--seed="): seed_value = arg.trim_prefix("--seed=").to_int()
+		if arg.begins_with("--shift="): shift = arg.trim_prefix("--shift=").to_int()
+		if arg.begins_with("--map="): map_name = arg.trim_prefix("--map=")
 	call_deferred("_run")
 
 func _run() -> void:
@@ -19,7 +23,8 @@ func _run() -> void:
 		push_error("Use a rendered Godot session with --output=<absolute directory>")
 		quit(1)
 		return
-	var scene := preload("res://default_3d.tscn").instantiate()
+	var scene_path := "res://downtown_vancouver.tscn" if map_name == "vancouver" else "res://default_3d.tscn"
+	var scene := (load(scene_path) as PackedScene).instantiate()
 	var probe := preload("res://tests/harness/HarnessProbe.cs").new()
 	probe.call("ConfigureScene", scene, seed_value, out.path_join("profile"))
 	root.add_child(scene)
@@ -35,6 +40,9 @@ func _run() -> void:
 	shell.call("StartRun")
 	await physics_frame
 	for i in 12: await process_frame
+	if shift >= 1 and shift <= 4:
+		mode.call("ApplyShiftAtmosphere", shift)
+		for i in 4: await process_frame
 	await _shot("00-standby")
 
 	Input.action_press("move_forward")

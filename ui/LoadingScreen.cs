@@ -7,7 +7,7 @@ using System;
 /// </summary>
 public partial class LoadingScreen : Control
 {
-    private const string TargetScenePath = "res://default_3d.tscn";
+    private const string TargetScenePath = "res://downtown_vancouver.tscn";
     private const string SettingsPath = "user://pain_taxi_settings.cfg";
     private const float LogicalWidth = 1920.0f;
     private const float LogicalHeight = 1080.0f;

@@ -694,7 +694,10 @@ public partial class TaxiMode : Node3D
             3 => new Color(0.38f, 0.10f, 0.24f),
             _ => new Color(0.44f, 0.22f, 0.41f),
         };
-        world.FogDensity = atmosphere switch { 1 => 0.0042f, 2 => 0.0065f, 3 => 0.0048f, _ => 0.0032f };
+        // The Vancouver open world spans 2.7 km; scale the same authored fog
+        // look to the map depth so distant streets and skyline remain visible.
+        float fogScale = TrackBuilder.Instance?.UseVancouverMap == true ? 0.22f : 1f;
+        world.FogDensity = atmosphere switch { 1 => 0.0042f, 2 => 0.0065f, 3 => 0.0048f, _ => 0.0032f } * fogScale;
         world.FogSkyAffect = atmosphere == 0 ? 0.012f : 0.018f;
         world.TonemapExposure = atmosphere switch { 1 => 0.98f, 2 => 0.92f, 3 => 1.0f, _ => 1.02f };
         world.GlowIntensity = atmosphere switch { 1 => 0.88f, 2 => 0.80f, 3 => 0.94f, _ => 0.78f };
@@ -977,23 +980,26 @@ public partial class TaxiMode : Node3D
         var playerKart = GameManager.Instance?.GetKart(peerId);
         Vector3 currentPos = playerKart != null ? playerKart.GlobalPosition : Vector3.Zero;
 
-        // Filter intersections based on distance bounds
-        float minRange = 40.0f;
-        float maxRange = 100.0f;
+        // Filter intersections based on distance bounds. The 1:1 Vancouver
+        // open world is roughly 3.5x wider than the test grid, so route lengths
+        // scale with it while the legacy layout keeps its tuned values.
+        float mapScale = TrackBuilder.Instance.UseVancouverMap ? 3.5f : 1.0f;
+        float minRange = 40.0f * mapScale;
+        float maxRange = 100.0f * mapScale;
 
         switch (distanceType)
         {
             case GameManager.CustomerDistance.Near:
-                minRange = 35.0f;
-                maxRange = 85.0f;
+                minRange = 35.0f * mapScale;
+                maxRange = 85.0f * mapScale;
                 break;
             case GameManager.CustomerDistance.Moderate:
-                minRange = 85.0f;
-                maxRange = 175.0f;
+                minRange = 85.0f * mapScale;
+                maxRange = 175.0f * mapScale;
                 break;
             case GameManager.CustomerDistance.Far:
-                minRange = 175.0f;
-                maxRange = 500.0f;
+                minRange = 175.0f * mapScale;
+                maxRange = 500.0f * mapScale;
                 break;
         }
 

@@ -771,10 +771,10 @@ public partial class DistantSkyline : Node3D
         _palmMesh = mesh;
     }
 
-    internal static void AddPalmBand(Node3D band, string name, List<Transform3D> transforms, Aabb bounds)
+    internal static MultiMeshInstance3D AddPalmBand(Node3D band, string name, List<Transform3D> transforms, Aabb bounds)
     {
         if (transforms.Count == 0)
-            return;
+            return null;
 
         EnsurePalmAssets();
         var multimesh = new MultiMesh
@@ -788,12 +788,14 @@ public partial class DistantSkyline : Node3D
         for (int index = 0; index < transforms.Count; index++)
             multimesh.SetInstanceTransform(index, transforms[index]);
 
-        band.AddChild(new MultiMeshInstance3D
+        var instance = new MultiMeshInstance3D
         {
             Name = name,
             Multimesh = multimesh,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off
-        });
+        };
+        band.AddChild(instance);
+        return instance;
     }
 }

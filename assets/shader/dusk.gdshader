@@ -16,17 +16,21 @@ void sky() {
 	float d = distance(EYEDIR, sun);
 	float h = max(EYEDIR.y, 0.0);
 	float az = atan(EYEDIR.x, EYEDIR.z) / TAU;
-	vec2 uv = vec2(az, clamp(h * 1.20, .002, .995));
-	float field = textureLod(cloud_field, uv, 0.).r;
-	float below = textureLod(cloud_field, uv - vec2(0., .008), 1.).r;
-	float banks = smoothstep(.515, .568, field);
-	float light = clamp((field - below) * 3.4 + .37, 0., 1.);
-	float wisps = smoothstep(.42, .54, field);
+	// Read the painted field through a softer mip and a broader sky scale. The
+	// cloud banks keep their light/dark undersides without becoming high-
+	// frequency marbling behind the gameplay HUD and skyline.
+	vec2 uv = vec2(az, clamp(h * .94, .002, .995));
+	float field = textureLod(cloud_field, uv, 1.15).r;
+	float below = textureLod(cloud_field, uv - vec2(0., .012), 2.0).r;
+	float banks = smoothstep(.505, .590, field);
+	float light = clamp((field - below) * 2.15 + .39, 0., 1.);
+	float wisps = smoothstep(.43, .58, field);
 	float reach = 1.0 - smoothstep(.44, .80, h);
 	float horizon = 1.0 - smoothstep(.0, .23, h);
 	float sunward = exp(-2.85 * d);
 	vec3 air;
 	vec3 cloud;
+	float cloud_cover = .80;
 	if (atmosphere == 0) {
 		// Four distinct bands: apricot horizon, vermilion, violet, midnight blue.
 		air = mix(vec3(1., .38, .29), vec3(.87, .085, .34), smoothstep(0., .19, h));
@@ -37,9 +41,9 @@ void sky() {
 		vec3 shadow = mix(vec3(.44,.037,.20), vec3(.043,.053,.20), smoothstep(.05,.39,h));
 		vec3 pink = mix(vec3(.98,.066,.216), vec3(.47,.03,.25), smoothstep(.17,.51,h));
 		vec3 fire = mix(vec3(1.,.19,.25), vec3(1.,.68,.14), sunward);
-		cloud = mix(shadow, pink, clamp(light * .65 + sunward * .74, 0., 1.));
-		cloud = mix(cloud, fire, light * (.37 + sunward * .67));
-		air += wisps * reach * vec3(.19,.031,.024);
+		cloud = mix(shadow, pink, clamp(light * .55 + sunward * .66, 0., 1.));
+		cloud = mix(cloud, fire, light * (.27 + sunward * .57));
+		air += wisps * reach * vec3(.14,.025,.026);
 		float radius = .125;
 		float disc = 1. - smoothstep(radius - .001, radius + .0015, d);
 		float y = (EYEDIR.y - sun.y) / radius;
@@ -50,7 +54,7 @@ void sky() {
 		disc *= mix(1., cut, 1. - smoothstep(-.9, -.12, y));
 		air = mix(air, solar, disc);
 		banks *= 1. - disc * smoothstep(-.83, .24, y) * .97;
-		cloud += vec3(.30,.12,.01) * exp(-8. * d);
+		cloud += vec3(.22,.10,.02) * exp(-8. * d);
 	} else {
 		bool rain = atmosphere == 2;
 		bool alert = atmosphere == 3;
@@ -62,9 +66,10 @@ void sky() {
 		float moon = 1. - smoothstep(.057,.059,d);
 		float crescent = smoothstep(.046,.049,distance(EYEDIR, normalize(sun + vec3(.022,.016,.0))));
 		air = mix(air, alert ? vec3(1.,.41,.18) : vec3(.79,.97,1.), moon * (alert ? 1. : crescent));
-		banks = smoothstep(rain ? .36 : .51, rain ? .56 : .60, field);
-		cloud = mix(night, low, light * (.32 + sunward * .54));
+		cloud_cover = rain ? .66 : .72;
+		banks = smoothstep(rain ? .40 : .535, rain ? .60 : .665, field);
+		cloud = mix(night, low, light * (.17 + sunward * .41));
 	}
-	air = mix(air, cloud, banks * reach * (.91 - .33 * horizon));
+	air = mix(air, cloud, banks * reach * cloud_cover * (1.0 - .22 * horizon));
 	COLOR = mix(vec3(.023,.025,.092), air, smoothstep(-.045, .003, EYEDIR.y));
 }
