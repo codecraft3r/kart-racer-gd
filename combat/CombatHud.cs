@@ -102,8 +102,11 @@ public partial class CombatHudDraw : Control
     private CombatTouchControls _touchControls;
     private float _hitConfirmTimer;
     private bool _hitConfirmLethal;
+    private float _touchHintTimer;
+    private bool _touchHintShown;
 
     public const float HitConfirmDuration = 0.18f;
+    public const float TouchHintDuration = 4.5f;
 
     // Cached strings/state to avoid per-frame allocations.
     private int _cachedMag = int.MinValue;
@@ -125,6 +128,7 @@ public partial class CombatHudDraw : Control
     public bool HasTouchControls => _touchControls != null && _touchControls.Visible;
     public float HitConfirmTimer => _hitConfirmTimer;
     public bool HitConfirmLethal => _hitConfirmLethal;
+    public float TouchHintTimer => _touchHintTimer;
 
     public override void _Ready()
     {
@@ -153,6 +157,8 @@ public partial class CombatHudDraw : Control
 
         if (_hitConfirmTimer > 0.0f)
             _hitConfirmTimer = Mathf.Max(0.0f, _hitConfirmTimer - dt);
+        if (_touchHintTimer > 0.0f)
+            _touchHintTimer = Mathf.Max(0.0f, _touchHintTimer - dt);
 
         QueueRedraw();
     }
@@ -160,6 +166,11 @@ public partial class CombatHudDraw : Control
     public void SetTouchControls(CombatTouchControls controls)
     {
         _touchControls = controls;
+        if (!_touchHintShown && _touchControls != null && _touchControls.Visible)
+        {
+            _touchHintShown = true;
+            _touchHintTimer = TouchHintDuration;
+        }
         if (HasTouchControls)
             Visible = true;
     }
@@ -231,6 +242,8 @@ public partial class CombatHudDraw : Control
     {
         ResetCombatState();
         _breathTime = 0.0f;
+        _touchHintTimer = 0.0f;
+        _touchHintShown = false;
         ClearHitConfirmation();
     }
 
@@ -490,6 +503,27 @@ public partial class CombatHudDraw : Control
         DrawLine(new Vector2(hintX - 2.0f, hintY + 12.0f), new Vector2(hintX + 18.0f, hintY + 12.0f), new Color(hintColor, hintColor.A * 0.8f), 1.2f, true);
         DrawLine(new Vector2(hintX + 18.0f, hintY + 12.0f), new Vector2(hintX + 13.0f, hintY + 8.0f), new Color(hintColor, hintColor.A * 0.8f), 1.2f, true);
         DrawLine(new Vector2(hintX + 18.0f, hintY + 12.0f), new Vector2(hintX + 13.0f, hintY + 16.0f), new Color(hintColor, hintColor.A * 0.8f), 1.2f, true);
+
+        if (_touchHintTimer > 0.0f)
+            DrawTouchTutorialHint(size, font);
+    }
+
+    private void DrawTouchTutorialHint(Vector2 size, Font font)
+    {
+        float scale = Mathf.Clamp(Mathf.Min(size.X, size.Y) / 720.0f, 0.75f, 1.35f);
+        float width = 420.0f * scale;
+        float height = 46.0f * scale;
+        float x = Mathf.Max(12.0f, (size.X - width) * 0.5f);
+        float y = size.Y - (268.0f * scale);
+        float fade = Mathf.Clamp(_touchHintTimer / 0.8f, 0.0f, 1.0f);
+        Rect2 panel = new Rect2(x, y, width, height);
+        DrawRect(panel, new Color(PanelBg.R, PanelBg.G, PanelBg.B, PanelBg.A * fade));
+        DrawRect(panel, new Color(PanelEdge.R, PanelEdge.G, PanelEdge.B, PanelEdge.A * fade), false, 1.6f);
+        DrawRect(new Rect2(x, y, 4.0f * scale, height), new Color(Amber.R, Amber.G, Amber.B, 0.92f * fade));
+        int fontSize = Mathf.Clamp(Mathf.RoundToInt(13.0f * scale), 12, 17);
+        DrawString(font, new Vector2(x + (12.0f * scale), panel.GetCenter().Y + (fontSize * 0.35f)),
+            "TOUCH  ·  DRAG RIGHT TO AIM  ·  HOLD FIRE  ·  CAB BRAKES",
+            HorizontalAlignment.Center, width - (24.0f * scale), fontSize, new Color(TextMain.R, TextMain.G, TextMain.B, fade));
     }
 
     private void DrawTouchButton(Rect2 rect, string label, bool pressed, bool fire, Font font)
