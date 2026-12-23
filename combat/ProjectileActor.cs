@@ -166,7 +166,7 @@ public partial class ProjectileActor : Node3D
         GlobalPosition = hitPoint;
 
         bool armed = _armingSeconds <= 0.0f;
-        int colliderRootId = ResolveRootId(collider);
+        int colliderRootId = ResolveRootId(collider, hitPoint);
         bool hitShooterRoot = _request.IgnoreRootId >= 0 && colliderRootId == _request.IgnoreRootId;
 
         if (!armed && hitShooterRoot)
@@ -181,7 +181,7 @@ public partial class ProjectileActor : Node3D
         {
             // A lob that strikes a combat target detonates on that impact. Only a
             // world/ground contact bounces once before the next contact detonates.
-            if (_bounces == 0 && DamageService.ResolveReceiver(collider) != null)
+            if (_bounces == 0 && DamageService.ResolveReceiver(collider, hitPoint) != null)
             {
                 Detonate(hitPoint, collider, colliderRootId, wasDirectImpact: true);
                 return;
@@ -234,9 +234,9 @@ public partial class ProjectileActor : Node3D
         LookAt(GlobalPosition + dir, up);
     }
 
-    private static int ResolveRootId(Node collider)
+    private static int ResolveRootId(Node collider, Vector3 worldPoint)
     {
-        IDamageReceiver receiver = DamageService.ResolveReceiver(collider);
+        IDamageReceiver receiver = DamageService.ResolveReceiver(collider, worldPoint);
         return receiver?.DamageRootId ?? -1;
     }
 }

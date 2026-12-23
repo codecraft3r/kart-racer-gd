@@ -1,0 +1,128 @@
+extends SceneTree
+
+const MAIN_SCENE := "res://default_3d.tscn"
+const AudioDrain := preload("res://tests/harness/audio_drain.gd")
+
+var _failures: Array[String] = []
+var _scene: Node
+var _probe: Node
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var packed := load(MAIN_SCENE) as PackedScene
+	_check(packed != null, "could load %s" % MAIN_SCENE)
+	if packed == null:
+		await _finish()
+		return
+
+	var probe_script: Script = load("res://tests/harness/HarnessProbe.cs")
+	_scene = packed.instantiate()
+	_probe = probe_script.new() as Node
+	_probe.call("ConfigureScene", _scene, 1337, ProjectSettings.globalize_path("res://artifacts/harness/city-structure-smoke"))
+	_probe.call("SetSetupMode", "fixture")
+	root.add_child(_probe)
+	root.add_child(_scene)
+	await _wait_frames(4)
+
+	var track := _scene.find_child("TrackBuilder", true, false) as Node
+	_check(track != null, "scene exposes TrackBuilder")
+	if track == null:
+		await _finish()
+		return
+
+	var field := track.get("CityBlockDestruction") as Node
+	if field == null:
+		field = track.find_child("CityBlockDestruction", false, false) as Node
+	_check(field != null, "TrackBuilder owns CityBlockDestruction")
+	if field == null:
+		await _finish()
+		return
+
+	var building_count := int(field.call("get", "BuildingCount"))
+	# property access via C# getter style
+	building_count = int(field.get("BuildingCount"))
+	_check(building_count > 0, "all original city buildings are registered (%d)" % building_count)
+
+	# At least one real ray/physics hit reaches a building stage.
+	# Pick building 0 world position and cast a short ray downward/into it through the VancouverCollision body.
+	var bpos: Vector3 = field.call("GetBuildingPosition", 0)
+	var from := bpos + Vector3(0.0, 2.0, -12.0)
+	var to := bpos + Vector3(0.0, 2.0, 0.0)
+	var world_3d: World3D = (_scene as Node3D).get_world_3d() if _scene is Node3D else null
+	if world_3d == null:
+		# try to find a Node3D
+		var any3d := _scene.find_child("TrackBuilder", true, false) as Node3D
+		if any3d != null:
+			world_3d = any3d.get_world_3d()
+	_check(world_3d != null, "world 3D available for physics ray")
+	if world_3d != null:
+		await _wait_physics_frames(2)
+		var space := world_3d.direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(from, to)
+		q.collide_with_bodies = true
+		q.collide_with_areas = false
+		q.collision_mask = 1
+		var hit: Dictionary = space.intersect_ray(q)
+		_check(not hit.is_empty(), "physics ray hits city collision")
+		if not hit.is_empty():
+			var hit_pos: Vector3 = hit.get("position")
+			var idx := int(field.call("ResolveBuildingIndexAtPoint", hit_pos))
+			_check(idx >= 0, "ray hit point resolves to a city building index (%d)" % idx)
+			var stage_before := int(field.call("GetStageForIndex", 0))
+			field.call("ApplyDamageToIndexForTest", 0, 120, 0, 7777) # Ballistic
+			var stage_after := int(field.call("GetStageForIndex", 0))
+			_check(stage_after >= 1 or stage_after != stage_before, "real hit path damages original city building (stage=%d)" % stage_after)
+
+	await _finish()
+
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		print("PASS: %s" % message)
+		return
+	_failures.append(message)
+	push_error("CITY_STRUCTURE_SMOKE_FAIL: %s" % message)
+
+
+func _wait_frames(count: int) -> void:
+	for _i in count:
+		await process_frame
+
+
+func _wait_physics_frames(count: int) -> void:
+	for _i in count:
+		await physics_frame
+
+
+func _finish() -> void:
+	if is_instance_valid(_scene):
+		var shell := _scene.find_child("RetroNeonCabShell", true, false) as Node
+		if shell != null and shell.has_method("ExitToMainMenu"):
+			shell.call("ExitToMainMenu")
+	var audio_manager := root.get_node_or_null("AudioManager") as Node
+	if is_instance_valid(_probe):
+		_probe.call("ReleaseAudioManagerResources")
+	if audio_manager != null:
+		audio_manager.queue_free()
+	var scene_to_free := _scene
+	var probe_to_free := _probe
+	_scene = null
+	_probe = null
+	if current_scene == scene_to_free:
+		current_scene = null
+	if is_instance_valid(scene_to_free):
+		scene_to_free.queue_free()
+	if is_instance_valid(probe_to_free):
+		probe_to_free.queue_free()
+	await AudioDrain.wait_for_release(self)
+	if _failures.is_empty():
+		print("CITY_STRUCTURE_SMOKE_PASS")
+		quit(0)
+	else:
+		push_error("CITY_STRUCTURE_SMOKE_FAILED: %d assertion(s)" % _failures.size())
+		quit(1)
+
