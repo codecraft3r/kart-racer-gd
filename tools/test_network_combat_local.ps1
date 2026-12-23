@@ -6,19 +6,23 @@ param(
     [switch]$CityOnly,
     [switch]$LateJoin,
     [switch]$ArmedVancouver,
-    [switch]$StreetWalk
+    [switch]$StreetWalk,
+    [switch]$StreetLateJoin
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+if ($StreetLateJoin) { $StreetWalk = $true; $LateJoin = $true }
+$streetLateJoinMode = $StreetWalk -and $LateJoin
 if ($ArmedVancouver -and $CityOnly) { throw "-ArmedVancouver and -CityOnly are different modes; pick one." }
-if ($StreetWalk -and ($ArmedVancouver -or $CityOnly -or $LateJoin)) { throw "-StreetWalk runs the default legacy scene on its own; do not combine it with -ArmedVancouver, -CityOnly or -LateJoin." }
+if ($StreetWalk -and ($ArmedVancouver -or $CityOnly)) { throw "-StreetWalk runs the default legacy scene on its own; do not combine it with -ArmedVancouver or -CityOnly." }
 if ($ArmedVancouver -and [string]::IsNullOrWhiteSpace($Scene)) { $Scene = "res://downtown_vancouver.tscn" }
 if ($ArmedVancouver -and $TimeoutSeconds -lt 240) { $TimeoutSeconds = 240 }
 if ($CityOnly -and [string]::IsNullOrWhiteSpace($Scene)) { $Scene = "res://downtown_vancouver.tscn" }
 if ($CityOnly -and $TimeoutSeconds -lt 150) { $TimeoutSeconds = 150 }
 if ($LateJoin -and $TimeoutSeconds -lt 200) { $TimeoutSeconds = 200 }
 if ($StreetWalk -and $TimeoutSeconds -lt 150) { $TimeoutSeconds = 150 }
+if ($streetLateJoinMode -and $TimeoutSeconds -lt 220) { $TimeoutSeconds = 220 }
 $logRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pain-taxi-network-combat-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $logRoot | Out-Null
 $hostOut = Join-Path $logRoot "host.out.log"
@@ -39,6 +43,7 @@ function Start-CombatPeer([string]$Role) {
     if ($CityOnly) { $scriptArgs += "--network-combat-city-only=yes" }
     if ($LateJoin) { $scriptArgs += "--network-combat-late-join=yes" }
     if ($StreetWalk) { $scriptArgs += "--network-combat-street-walk=yes" }
+    if ($streetLateJoinMode) { $scriptArgs += "--network-combat-street-late-join=yes" }
     if ($LateJoin -and $Role -eq "client") { $scriptArgs += "--network-combat-late-join-marker=$lateJoinMarker" }
     if ($godotPath -match '\.(cmd|bat)$') {
         $info.FileName = "cmd.exe"
@@ -90,8 +95,8 @@ try {
     $hostLog = Get-Content -Raw -LiteralPath $hostOut
     $clientLog = Get-Content -Raw -LiteralPath $clientOut
     $lateLog = if ($LateJoin) { Get-Content -Raw -LiteralPath $lateOut } else { "" }
-    $hostMarker = if ($CityOnly) { "NETWORK_COMBAT_CITY_HOST_PASS" } elseif ($StreetWalk) { "NETWORK_COMBAT_STREET_HOST_PASS" } else { "NETWORK_COMBAT_HOST_PASS" }
-    $clientMarker = if ($CityOnly) { "NETWORK_COMBAT_CITY_CLIENT_PASS" } elseif ($StreetWalk) { "NETWORK_COMBAT_STREET_CLIENT_PASS" } else { "NETWORK_COMBAT_CLIENT_PASS" }
+    $hostMarker = if ($CityOnly) { "NETWORK_COMBAT_CITY_HOST_PASS" } elseif ($streetLateJoinMode) { "NETWORK_COMBAT_STREET_LATE_HOST_PASS" } elseif ($StreetWalk) { "NETWORK_COMBAT_STREET_HOST_PASS" } else { "NETWORK_COMBAT_HOST_PASS" }
+    $clientMarker = if ($CityOnly) { "NETWORK_COMBAT_CITY_CLIENT_PASS" } elseif ($streetLateJoinMode) { "NETWORK_COMBAT_STREET_LATE_CLIENT_PASS" } elseif ($StreetWalk) { "NETWORK_COMBAT_STREET_CLIENT_PASS" } else { "NETWORK_COMBAT_CLIENT_PASS" }
     $hostMarkers = @($hostMarker, "NETWORK_COMBAT_INSTANCE_PASS")
     $clientMarkers = @($clientMarker, "NETWORK_COMBAT_INSTANCE_PASS")
     if ($LateJoin) {
@@ -105,7 +110,8 @@ try {
         if ($clientLog -notmatch [regex]::Escape($marker)) { throw "client log missing $marker (logs: $logRoot)" }
     }
     if ($LateJoin) {
-        foreach ($marker in @("NETWORK_COMBAT_LATE_CLIENT_PASS", "NETWORK_COMBAT_INSTANCE_PASS")) {
+        $lateMarker = if ($streetLateJoinMode) { "NETWORK_COMBAT_STREET_LATE_JOIN_LATE_PASS" } else { "NETWORK_COMBAT_LATE_CLIENT_PASS" }
+        foreach ($marker in @($lateMarker, "NETWORK_COMBAT_INSTANCE_PASS")) {
             if ($lateLog -notmatch [regex]::Escape($marker)) { throw "late log missing $marker (logs: $logRoot)" }
         }
     }
@@ -118,13 +124,16 @@ try {
     Write-Host "$hostPass"
     Write-Host "$clientPass"
     if ($LateJoin) {
-        $latePass = ($lateLog -split "`n" | Where-Object { $_ -match "NETWORK_COMBAT_LATE_CLIENT_PASS" } | Select-Object -First 1).Trim()
+        $lateMarker = if ($streetLateJoinMode) { "NETWORK_COMBAT_STREET_LATE_JOIN_LATE_PASS" } else { "NETWORK_COMBAT_LATE_CLIENT_PASS" }
+        $latePass = ($lateLog -split "`n" | Where-Object { $_ -match $lateMarker } | Select-Object -First 1).Trim()
         Write-Host "$latePass"
     }
     Write-Host "Network combat smoke test passed. Logs: $logRoot"
-    if ($StreetWalk) { Write-Host "NETWORK_COMBAT_STREET_WALK_PASS" }
+    if ($streetLateJoinMode) { Write-Host "NETWORK_COMBAT_STREET_LATE_JOIN_PASS" }
+    elseif ($StreetWalk) { Write-Host "NETWORK_COMBAT_STREET_WALK_PASS" }
 } catch {
-    if ($StreetWalk) { Write-Host "NETWORK_COMBAT_STREET_WALK_FAIL: $($_.Exception.Message)" }
+    if ($streetLateJoinMode) { Write-Host "NETWORK_COMBAT_STREET_LATE_JOIN_FAIL: $($_.Exception.Message)" }
+    elseif ($StreetWalk) { Write-Host "NETWORK_COMBAT_STREET_WALK_FAIL: $($_.Exception.Message)" }
     Write-Error $_.Exception.Message
     Write-Host "Logs retained at: $logRoot"
     exit 1

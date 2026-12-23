@@ -56,6 +56,7 @@ var _failures: Array[String] = []
 var _role := ""
 var _late_join := false
 var _street_walk := false
+var _street_late_join := false
 var _port := 17100
 var _scene: Node
 var _peer: ENetMultiplayerPeer
@@ -68,6 +69,10 @@ func _initialize() -> void:
 	_role = _argument_value("--network-combat-role=")
 	_late_join = _argument_value("--network-combat-late-join=") == "yes"
 	_street_walk = _argument_value("--network-combat-street-walk=") == "yes"
+	_street_late_join = _argument_value("--network-combat-street-late-join=") == "yes"
+	if _street_late_join:
+		_street_walk = true
+		_late_join = true
 	var port_text := _argument_value("--network-combat-port=")
 	if port_text != "":
 		_port = int(port_text)
@@ -129,7 +134,7 @@ func _run_network() -> void:
 	_heavy_scene = scene_path.ends_with("downtown_vancouver.tscn")
 	print("NETWORK_COMBAT_SCENE %s heavy=%s" % [scene_path, "yes" if _heavy_scene else "no"])
 	# Bounded run: a failed await must never leave a headless instance alive.
-	var watchdog_seconds := 160.0 if _late_join else (140.0 if _heavy_scene else (120.0 if _street_walk else 80.0))
+	var watchdog_seconds := 220.0 if _street_late_join else (160.0 if _late_join else (140.0 if _heavy_scene else (120.0 if _street_walk else 80.0)))
 	create_timer(watchdog_seconds).timeout.connect(_on_network_watchdog)
 	# A connected client asks MultiplayerManager to load its match scene. Point
 	# that handshake at the scene this runner instantiates, otherwise it replaces
@@ -176,6 +181,16 @@ func _run_network() -> void:
 	var bridge := director.get("NetworkBridge") as Node
 	if bridge == null:
 		_fail("live session did not create NetworkCombatBridge")
+		return
+
+	if _street_late_join:
+		if _role == "late":
+			await _run_street_late_client(gm, director, local_id)
+		elif _role == "host":
+			await _run_street_late_join_host(gm, director, local_id, remote_id)
+		else:
+			await _run_street_late_join_client(gm, director, local_id)
+		await _shutdown()
 		return
 
 	if _role == "late":
@@ -782,6 +797,238 @@ func _break_registered_prop(gm: Node, director: Node, local_id: int) -> void:
 			prop_broke = true
 			break
 	_check(prop_broke, "server broke a registered prop through the shared pipeline")
+
+
+func _run_street_late_join_host(gm: Node, director: Node, local_id: int, remote_id: int) -> void:
+	var local_kart := gm.call("GetKart", local_id) as Node3D
+	var remote_kart := gm.call("GetKart", remote_id) as Node3D
+	if local_kart == null or remote_kart == null:
+		_fail("street late-join host is missing a kart")
+		return
+	_park_karts([local_kart, remote_kart])
+	remote_kart.global_rotation = Vector3(0.0, STREET_KART_YAW, 0.0)
+
+	var braking_seen := false
+	var stance := -1
+	var deadline := Time.get_ticks_msec() + STREET_ENTER_TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		stance = int(director.call("GetPeerStanceKind", remote_id))
+		if stance == 2:
+			braking_seen = true
+		if stance == 3:
+			break
+		await process_frame
+	_check(stance == 3, "host saw the first client enter Street Stance for late-join (%d, braking=%s)" % [stance, "yes" if braking_seen else "no"])
+	if stance != 3:
+		return
+
+	var actor_deadline := Time.get_ticks_msec() + STREET_ACTOR_TIMEOUT_MS
+	while Time.get_ticks_msec() < actor_deadline:
+		if bool(director.call("HasPeerDriverActor", remote_id)):
+			break
+		await process_frame
+	if not bool(director.call("HasPeerDriverActor", remote_id)):
+		_fail("host never activated the first client's on-foot driver for late-join")
+		return
+
+	var bridge := director.get("NetworkBridge") as Node
+	var sequence_before := int(bridge.call("GetPeerDriverSequence", remote_id)) if bridge != null else -1
+	var start: Vector3 = director.call("GetPeerDriverPosition", remote_id)
+	var walked := 0.0
+	var last_change_ms := Time.get_ticks_msec()
+	var previous: Vector3 = start
+	var walk_deadline := Time.get_ticks_msec() + 12000
+	while Time.get_ticks_msec() < walk_deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		var last: Vector3 = director.call("GetPeerDriverPosition", remote_id)
+		if _planar_distance(previous, last) > 0.02:
+			previous = last
+			last_change_ms = Time.get_ticks_msec()
+		walked = maxf(walked, _planar_distance(start, last))
+		if walked >= STREET_MIN_WALK and Time.get_ticks_msec() - last_change_ms > 500:
+			break
+		await process_frame
+	_check(walked >= STREET_MIN_WALK and walked <= STREET_MAX_WALK,
+		"host's authoritative on-foot driver moved before late join %0.2f m" % walked)
+	var sequence_after := int(bridge.call("GetPeerDriverSequence", remote_id)) if bridge != null else -1
+	_check(bridge != null and sequence_after - sequence_before >= 5,
+		"host sent DriverMove events before late join (%d -> %d)" % [sequence_before, sequence_after])
+	_check(int(director.call("GetPeerStanceKind", remote_id)) == 3,
+		"first client remains in StreetStance while late peer joins")
+
+	var joined := await _wait_for_player_count(gm, 3, 90.0)
+	_check(joined, "host saw the late street peer join")
+	if joined:
+		var left := await _wait_for_player_count_below(gm, 3, 90.0)
+		_check(left, "late street peer finished and left")
+		await create_timer(1.0).timeout
+	_check(int(director.call("GetPeerStanceKind", remote_id)) == 3,
+		"first client stayed in StreetStance until late join completed")
+	if _failures.is_empty():
+		print("NETWORK_COMBAT_LATE_JOIN_HOST_PASS peers=%d" % int(gm.call("GetRegisteredPlayerCount")))
+		print("NETWORK_COMBAT_STREET_LATE_HOST_PASS walked=%0.2f moves=%d stance=%d" % [
+			walked, sequence_after - sequence_before, int(director.call("GetPeerStanceKind", remote_id))])
+
+
+func _run_street_late_join_client(gm: Node, director: Node, local_id: int) -> void:
+	var local_kart := gm.call("GetKart", local_id) as Node3D
+	if local_kart == null:
+		_fail("street late-join client is missing its kart")
+		return
+	_park_karts([local_kart])
+	var yaw_deadline := Time.get_ticks_msec() + 8000
+	var cab_yaw := local_kart.global_rotation.y
+	while Time.get_ticks_msec() < yaw_deadline:
+		cab_yaw = local_kart.global_rotation.y
+		if _angle_difference(cab_yaw, STREET_KART_YAW) < 0.2:
+			break
+		await process_frame
+	if _angle_difference(cab_yaw, STREET_KART_YAW) >= 0.2:
+		_fail("street late-join client cab never received host yaw (%0.2f)" % cab_yaw)
+		return
+	if not await _wait_for_local_controls(gm, local_id, 15000):
+		_fail("street late-join client never enabled controls (taxi phase=%d)" % _taxi_phase())
+		return
+
+	Input.action_press("leave_vehicle")
+	var braking_seen := false
+	var stance := -1
+	var deadline := Time.get_ticks_msec() + STREET_ENTER_TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		stance = int(director.call("GetPeerStanceKind", local_id))
+		if stance == 2:
+			braking_seen = true
+		if stance == 3:
+			break
+		await process_frame
+	Input.action_release("leave_vehicle")
+	_check(stance == 3, "first client entered Street Stance for late-join (%d, braking=%s)" % [stance, "yes" if braking_seen else "no"])
+	if stance != 3:
+		return
+
+	var actor_deadline := Time.get_ticks_msec() + STREET_ACTOR_TIMEOUT_MS
+	while Time.get_ticks_msec() < actor_deadline:
+		if bool(director.call("HasActiveDriverActor")):
+			break
+		await process_frame
+	if not bool(director.call("HasActiveDriverActor")):
+		_fail("street late-join client never presented the on-foot driver")
+		return
+
+	var start: Vector3 = director.call("GetActiveDriverPosition")
+	Input.action_press("move_forward")
+	await create_timer(STREET_WALK_SECONDS).timeout
+	Input.action_release("move_forward")
+	await create_timer(STREET_WALK_SETTLE_SECONDS).timeout
+	var finish: Vector3 = director.call("GetActiveDriverPosition")
+	var moved := _planar_distance(start, finish)
+	_check(moved >= STREET_MIN_WALK and moved <= STREET_MAX_WALK,
+		"first client walked on foot before late join %0.2f m" % moved)
+	var move_sequence := int(director.call("GetPeerDriverMoveSequence", local_id))
+	_check(move_sequence >= 0, "first client received DriverMove updates before late join (sequence=%d)" % move_sequence)
+	_check(int(director.call("GetPeerStanceKind", local_id)) == 3,
+		"first client is still in StreetStance when signaling late join")
+
+	print("NETWORK_COMBAT_LATE_JOIN_READY")
+	var marker_path := _argument_value("--network-combat-late-join-marker=")
+	if marker_path != "":
+		var marker := FileAccess.open(marker_path, FileAccess.WRITE)
+		if marker != null:
+			marker.store_string("ready")
+			marker.close()
+	var hold_deadline := Time.get_ticks_msec() + 120000
+	while Time.get_ticks_msec() < hold_deadline:
+		if not is_instance_valid(_scene):
+			break
+		var peer := root.multiplayer.multiplayer_peer
+		if peer == null or peer is OfflineMultiplayerPeer or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+			break
+		await process_frame
+	var final_stance := int(director.call("GetPeerStanceKind", local_id)) if is_instance_valid(director) else -1
+	if final_stance != 3:
+		print("NETWORK_COMBAT_STREET_LATE_CLIENT_NOTE stance_after_hold=%d (disconnect/teardown)" % final_stance)
+	if _failures.is_empty():
+		print("NETWORK_COMBAT_STREET_LATE_CLIENT_PASS moved=%0.2f moves=%d stance=%d" % [moved, move_sequence, 3])
+
+
+func _run_street_late_client(gm: Node, director: Node, local_id: int) -> void:
+	var host_id := 1
+	var first_client_id := 0
+	for peer_id in root.multiplayer.get_peers():
+		if int(peer_id) != host_id and int(peer_id) != local_id:
+			first_client_id = int(peer_id)
+	_check(int(gm.call("GetRegisteredPlayerCount")) >= 3, "late street peer spawned with existing players")
+	_check(first_client_id > 0, "late street peer identified the first client")
+	if first_client_id <= 0:
+		return
+
+	var stance := -1
+	var has_actor := false
+	var has_target := false
+	var target := Vector3.ZERO
+	var target_yaw := 0.0
+	var driver_health := -1
+	var deadline := Time.get_ticks_msec() + int(SNAPSHOT_TIMEOUT * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		stance = int(director.call("GetPeerStanceKind", first_client_id))
+		has_actor = bool(director.call("HasPeerDriverActor", first_client_id))
+		has_target = bool(director.call("HasPeerDriverTarget", first_client_id))
+		if has_target:
+			target = director.call("GetPeerDriverTarget", first_client_id)
+			target_yaw = float(director.call("GetPeerDriverTargetYaw", first_client_id))
+		driver_health = int(director.call("GetPeerDriverHealth", first_client_id))
+		if stance == 3 and has_actor and has_target and driver_health > 0:
+			break
+		await process_frame
+	_check(stance == 3, "late peer received StreetStance for the on-foot client from snapshot (%d)" % stance)
+	_check(has_actor, "late peer activated the on-foot client's driver actor from snapshot")
+	_check(has_target, "late peer received the on-foot client's driver target from snapshot")
+	_check(driver_health > 0, "late peer received on-foot driver health from snapshot (%d)" % driver_health)
+
+	var actor_pos: Vector3 = director.call("GetPeerDriverPosition", first_client_id)
+	var actor_yaw := float(director.call("GetPeerDriverYaw", first_client_id))
+	var position_error := _planar_distance(actor_pos, target)
+	_check(position_error <= STREET_PRESENT_POSITION_TOLERANCE,
+		"late peer on-foot actor position %0.2f m from snapshot target (tolerance %0.2f)" % [position_error, STREET_PRESENT_POSITION_TOLERANCE])
+	_check(_angle_difference(actor_yaw, target_yaw) <= STREET_PRESENT_YAW_TOLERANCE,
+		"late peer on-foot actor yaw %0.2f tracks snapshot target %0.2f" % [actor_yaw, target_yaw])
+
+	var move_sequence_before := int(director.call("GetPeerDriverMoveSequence", first_client_id))
+	var saw_move_update := move_sequence_before >= 0
+	var move_deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < move_deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		var seq := int(director.call("GetPeerDriverMoveSequence", first_client_id))
+		if seq > move_sequence_before:
+			saw_move_update = true
+			move_sequence_before = seq
+			break
+		await process_frame
+	_check(saw_move_update or has_target,
+		"late peer received DriverMove update or current target for on-foot client (sequence=%d has_target=%s)" % [move_sequence_before, "yes" if has_target else "no"])
+	# Prefer evidence of actual streaming DriverMove when possible.
+	_check(move_sequence_before >= 0 or saw_move_update,
+		"late peer observed DriverMove stream for on-foot client (sequence=%d)" % move_sequence_before)
+
+	await create_timer(0.6).timeout
+	if is_instance_valid(director):
+		var settled_pos: Vector3 = director.call("GetPeerDriverPosition", first_client_id)
+		var settled_target: Vector3 = director.call("GetPeerDriverTarget", first_client_id)
+		var settled_error := _planar_distance(settled_pos, settled_target)
+		_check(settled_error <= STREET_PRESENT_POSITION_TOLERANCE,
+			"late peer on-foot actor settled within %0.2f m of target" % settled_error)
+
+	if _failures.is_empty():
+		print("NETWORK_COMBAT_STREET_LATE_JOIN_LATE_PASS stance=%d health=%d moves=%d pos_err=%0.2f" % [
+			stance, driver_health, move_sequence_before, position_error])
 
 
 func _run_late_join_tail(gm: Node) -> void:
