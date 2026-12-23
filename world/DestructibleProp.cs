@@ -78,10 +78,7 @@ public partial class DestructibleProp : Node3D, IDamageReceiver
     public void Configure(DestructibleProfile profile)
     {
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
-        _initialized = false;
-        EnsureInitialized();
-        if (_fallbackVisual != null)
-            EnsureFallbackVisual();
+        _initialized = true;
         ResetProp();
     }
 
@@ -112,7 +109,7 @@ public partial class DestructibleProp : Node3D, IDamageReceiver
         if (shape == null)
             return;
 
-        EnsureInitialized();
+        EnsureInitialized(allowFallback: false);
         _colliders.Add(new ColliderEntry(shape, minStage, maxStage, keepWhenBroken));
         ApplyColliderStage();
 
@@ -127,7 +124,7 @@ public partial class DestructibleProp : Node3D, IDamageReceiver
         if (visual == null)
             return;
 
-        EnsureInitialized();
+        EnsureInitialized(allowFallback: false);
         if (visual.GetParent() != this)
             AddChild(visual);
         while (_stageVisuals.Count <= stage)
@@ -333,12 +330,10 @@ public partial class DestructibleProp : Node3D, IDamageReceiver
         _world.SpawnDebris(point, hit.Normal, _profile.DebrisSurface, strength, count);
     }
 
-    private void EnsureInitialized()
+    private void EnsureInitialized(bool allowFallback = true)
     {
-        if (_initialized)
-            return;
         _initialized = true;
-        if (_profile != null && _stageVisuals.Count == 0)
+        if (allowFallback && _profile != null && _stageVisuals.Count == 0 && _fallbackVisual == null)
             EnsureFallbackVisual();
     }
 

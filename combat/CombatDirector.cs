@@ -74,6 +74,7 @@ public partial class CombatDirector : Node
     private int _gadgetCooldownPeer = -1;
     private float _gadgetCooldown;
     private bool _initialized;
+    private bool _servicesReady;
     private bool _streetBreakablesSpawned;
 
     public override void _Ready()
@@ -108,10 +109,26 @@ public partial class CombatDirector : Node
             return;
         _initialized = true;
         _game = game;
+    }
 
+    private void EnsureDestructibleWorld()
+    {
+        if (Destructibles != null && GodotObject.IsInstanceValid(Destructibles))
+            return;
         Destructibles = new DestructibleWorld { Name = "DestructibleWorld" };
         AddChild(Destructibles);
+    }
 
+    /// <summary>
+    /// Builds combat-only services, the driver rig, and HUD on the first combat
+    /// input. Ordinary driving and Endless Road keep the baseline scene graph and
+    /// do not pay for hidden weapons, pooled projectiles or target solvers.
+    /// </summary>
+    private void EnsureCombatServices()
+    {
+        if (_servicesReady)
+            return;
+        _servicesReady = true;
         Damage = new DamageService { Name = "DamageService" };
         AddChild(Damage);
         Damage.Initialize();
@@ -151,7 +168,12 @@ public partial class CombatDirector : Node
         _stance.StanceChanged += OnLocalStanceChanged;
         _stance.ShotRequested += OnLocalShotRequested;
         _stance.CabPenaltyRequested += OnLocalCabPenaltyRequested;
-        SpawnStreetBreakablesIfNeeded();
+        if (_localKart != null && GodotObject.IsInstanceValid(_localKart))
+        {
+            _localActor.AssignDamageRootId(_localKart.OwnerPeerId + 1000);
+            _stance.Configure(_localKart, _localRig, _localActor, null, null);
+            _localKart.CombatStance = _stance;
+        }
     }
 
     /// <summary>Called by the UI shell when pause/menu screens start or stop blocking input.</summary>
@@ -192,8 +214,7 @@ public partial class CombatDirector : Node
     /// <summary>Adds one authored street prop through the live chunk/world registry.</summary>
     public DestructibleProp SpawnWorldBreakable(StreetBreakableKind kind, Vector3 position, float yawDegrees = 0.0f)
     {
-        if (Destructibles == null)
-            return null;
+        EnsureDestructibleWorld();
         position.Y = Mathf.Max(position.Y, 0.08f);
         DestructibleProp prop = StreetBreakableKit.Build(
             kind,
@@ -236,14 +257,26 @@ public partial class CombatDirector : Node
             return;
         float dt = (float)delta;
         EnsureLocalBinding();
-        SpawnStreetBreakablesIfNeeded();
-        TickRuntimes(dt);
-        if (_localKart == null || !GodotObject.IsInstanceValid(_localKart) || _stance == null)
+        if (_localKart == null || !GodotObject.IsInstanceValid(_localKart))
         {
             _hud?.HideCombat();
             ReleasePointerCapture();
             return;
         }
+        SpawnStreetBreakablesIfNeeded();
+        if (!_servicesReady)
+        {
+            bool wantsCombat = LocalInputAllowed() &&
+                (Input.IsActionPressed("aim_weapon") || Input.IsActionPressed("fire_weapon")
+                 || Input.IsActionJustPressed("fire_weapon") || Input.IsActionPressed("leave_vehicle")
+                 || Input.IsActionPressed("use_gadget") || Input.IsActionJustPressed("reload_weapon"));
+            if (!wantsCombat)
+                return;
+            EnsureCombatServices();
+        }
+        TickRuntimes(dt);
+        if (_stance == null)
+            return;
 
         bool controls = LocalInputAllowed();
         bool aimHeld = controls && Input.IsActionPressed("aim_weapon");
@@ -397,7 +430,7 @@ public partial class CombatDirector : Node
         _currentTargetPart = -1;
         _lastDisplayedWeaponId = string.Empty;
         _wasGadgetDown = false;
-        if (_localKart == null || _stance == null)
+        if (_localKart == null || !_servicesReady || _stance == null)
             return;
 
         _localActor.AssignDamageRootId(_localKart.OwnerPeerId + 1000);
@@ -729,13 +762,16 @@ public partial class CombatDirector : Node
     /// <summary>Seeds a readable set of street fixtures beside the start and at city crossings.</summary>
     private void SpawnStreetBreakablesIfNeeded()
     {
-        if (_streetBreakablesSpawned || Destructibles == null || TrackBuilder.Instance == null)
+        if (_streetBreakablesSpawned || TrackBuilder.Instance == null)
+            return;
+        if (EndlessRoadMode.Instance != null && EndlessRoadMode.Instance.State != EndlessRoadMode.RunState.Idle)
             return;
         IReadOnlyList<Vector3> intersections = TrackBuilder.Instance.IntersectionPositions;
         Transform3D start = TrackBuilder.Instance.GetCoastalStart();
         if (intersections.Count == 0 && start.Origin.LengthSquared() < 0.01f)
             return;
         _streetBreakablesSpawned = true;
+        EnsureDestructibleWorld();
         Basis basis = start.Basis.Orthonormalized();
         Vector3 lateral = basis.X.Normalized();
         Vector3 forward = basis.Z.Normalized();
@@ -743,11 +779,7 @@ public partial class CombatDirector : Node
         SpawnBreakable(StreetBreakableKind.Hydrant, startPos + lateral * 8.6f + forward * 8.0f, 0.0f);
         SpawnBreakable(StreetBreakableKind.NeonSign, startPos + lateral * 8.8f + forward * 14.0f, -90.0f);
         SpawnBreakable(StreetBreakableKind.WeaponCrate, startPos - lateral * 8.4f + forward * 9.0f, 18.0f);
-        SpawnBreakable(StreetBreakableKind.Planter, startPos - lateral * 8.7f + forward * 17.0f, 0.0f);
-        SpawnBreakable(StreetBreakableKind.CafeChair, startPos + lateral * 8.4f + forward * 21.0f, 35.0f);
-        SpawnBreakable(StreetBreakableKind.CafeTable, startPos - lateral * 8.5f + forward * 24.0f, -12.0f);
         SpawnBreakable(StreetBreakableKind.ShopWindow, startPos + lateral * 9.2f + forward * 11.0f, -90.0f);
-        SpawnBreakable(StreetBreakableKind.Awning, startPos + lateral * 9.4f + forward * 16.0f, -90.0f);
         SpawnBreakable(StreetBreakableKind.Storefront, startPos + lateral * 9.6f + forward * 8.5f, -90.0f);
         SpawnBreakable(StreetBreakableKind.BuildingFacade, startPos + lateral * 9.8f + forward * 21.0f, -90.0f);
 
@@ -759,7 +791,7 @@ public partial class CombatDirector : Node
         };
         foreach (Vector3 intersection in intersections)
         {
-            if (placed >= 8 || intersection.LengthSquared() < 35.0f * 35.0f)
+            if (placed >= 6 || intersection.LengthSquared() < 35.0f * 35.0f)
                 continue;
             Vector3 side = (placed & 1) == 0 ? new Vector3(3.2f, 0.0f, 2.8f) : new Vector3(-3.2f, 0.0f, -2.8f);
             SpawnBreakable(kinds[placed % kinds.Length], intersection + side + Vector3.Up * 0.08f, placed * 37.0f);
@@ -940,6 +972,7 @@ public partial class CombatDirector : Node
     {
         if (shooter == null || !GodotObject.IsInstanceValid(shooter) || _game == null)
             return false;
+        EnsureCombatServices();
         WeaponRuntime runtime = GetRuntimeForPeer(shooter.OwnerPeerId, out _, out ResolvedWeaponStats stats);
         if (runtime == null || stats == null || !runtime.IsEquipped)
             return false;

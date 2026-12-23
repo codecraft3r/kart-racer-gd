@@ -81,7 +81,7 @@ func _run() -> void:
 	await _wait_physics_frames(3)
 	_check(int(director.call("GetLocalStanceKind")) == 1, "holding Aim enters Gun-Out")
 	Input.action_press("fire_weapon")
-	await _wait_physics_frames(15)
+	await _wait_physics_frames(22)
 	Input.action_release("fire_weapon")
 	Input.action_release("aim_weapon")
 	await _wait_physics_frames(16)

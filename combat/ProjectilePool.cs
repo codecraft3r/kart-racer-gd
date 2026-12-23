@@ -8,6 +8,7 @@ public partial class ProjectilePool : Node3D
 {
     public const int MaxProjectiles = 24;
     public const int MaxTrailLights = 2;
+    public const int InitialProjectiles = 2;
 
     public readonly struct ProjectileHandle
     {
@@ -60,6 +61,7 @@ public partial class ProjectilePool : Node3D
     private Mesh _projectileMesh;
     private Material _projectileMaterial;
     private int _nextActorIndex;
+    private int _actorCount;
 
     public override void _Ready()
     {
@@ -83,8 +85,7 @@ public partial class ProjectilePool : Node3D
     public void Initialize()
     {
         EnsureSharedResources();
-        EnsureActors();
-        EnsureLights();
+        EnsureActors(InitialProjectiles);
     }
 
     public ProjectileHandle Launch(in FireRequest request)
@@ -93,6 +94,11 @@ public partial class ProjectilePool : Node3D
             return new ProjectileHandle(request.ShotId, -1);
 
         ProjectileActor actor = AcquireActor();
+        if (actor == null && _actorCount < MaxProjectiles)
+        {
+            EnsureActors(_actorCount + 1);
+            actor = AcquireActor();
+        }
         if (actor == null)
             return new ProjectileHandle(request.ShotId, -1);
 
@@ -115,6 +121,7 @@ public partial class ProjectilePool : Node3D
         };
 
         actor.Launch(config);
+        EnsureLights();
         AssignTrailLight(actor.PoolIndex);
         return new ProjectileHandle(request.ShotId, actor.PoolIndex);
     }
@@ -155,9 +162,10 @@ public partial class ProjectilePool : Node3D
         };
     }
 
-    private void EnsureActors()
+    private void EnsureActors(int count)
     {
-        for (int i = 0; i < MaxProjectiles; i++)
+        int limit = Mathf.Clamp(count, 0, MaxProjectiles);
+        for (int i = 0; i < limit; i++)
         {
             if (_actors[i] != null)
                 continue;
@@ -173,6 +181,7 @@ public partial class ProjectilePool : Node3D
             actor.BlastRequested += OnActorBlastRequested;
             actor.Deactivate();
             _actors[i] = actor;
+            _actorCount = Mathf.Max(_actorCount, i + 1);
         }
     }
 
@@ -209,6 +218,9 @@ public partial class ProjectilePool : Node3D
             _nextActorIndex = (index + 1) % MaxProjectiles;
             return actor;
         }
+
+        if (_actorCount < MaxProjectiles)
+            return null;
 
         // Pool exhausted: reuse oldest slot deterministically.
         int reused = _nextActorIndex % MaxProjectiles;

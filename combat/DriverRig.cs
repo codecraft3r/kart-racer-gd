@@ -118,10 +118,9 @@ public partial class DriverRig : Node3D
 
     public override void _Ready()
     {
-        EnsureBuilt();
-        // The rig is deterministic: it only ticks while a muzzle flash is fading.
-        if (_flashTimer <= 0.0f)
-            SetProcess(false);
+        // Build lazily on the first non-driving stance. A hidden rig must not add
+        // ~80 primitive nodes to ordinary driving or the city performance scenario.
+        SetProcess(false);
     }
 
     public override void _Process(double delta)
@@ -151,16 +150,32 @@ public partial class DriverRig : Node3D
     /// <summary>Chooses the presentation for the current combat stance.</summary>
     public void SetStance(CombatStance stance)
     {
+        if (stance == CombatStance.Driving && !_built)
+        {
+            _stance = stance;
+            Visible = false;
+            return;
+        }
         EnsureBuilt();
         _stance = stance;
+        ApplyWeaponModel();
         ApplyStance();
     }
 
     /// <summary>Shows a cached weapon model. Unknown non-empty ids fall back to a generic weapon; empty id is unarmed.</summary>
     public void SetWeapon(string weaponId)
     {
-        EnsureBuilt();
         _weaponId = weaponId ?? string.Empty;
+        if (!_built && _stance == CombatStance.Driving)
+            return;
+        EnsureBuilt();
+        ApplyWeaponModel();
+    }
+
+    private void ApplyWeaponModel()
+    {
+        if (!_built || _muzzleAnchor == null)
+            return;
 
         if (_activeWeapon != null)
             _activeWeapon.Root.Visible = false;
@@ -187,7 +202,11 @@ public partial class DriverRig : Node3D
     }
 
     /// <summary>True when the given weapon id has a cached model on this rig.</summary>
-    public bool HasWeaponModel(string weaponId) => weaponId != null && _weapons.ContainsKey(weaponId);
+    public bool HasWeaponModel(string weaponId)
+    {
+        EnsureBuilt();
+        return weaponId != null && _weapons.ContainsKey(weaponId);
+    }
 
     /// <summary>
     /// Aims the torso and weapon at a world direction. The torso yaw is clamped to the
@@ -195,7 +214,8 @@ public partial class DriverRig : Node3D
     /// </summary>
     public void SetAim(Vector3 worldDirection)
     {
-        EnsureBuilt();
+        if (!_built)
+            return;
         if (!worldDirection.IsFinite() || worldDirection.LengthSquared() < 1e-6f)
             return;
 
@@ -210,7 +230,8 @@ public partial class DriverRig : Node3D
     /// <summary>Aims in rig-local space. Yaw is around +Y, pitch is positive downward.</summary>
     public void SetAimLocal(float yawRadians, float pitchRadians)
     {
-        EnsureBuilt();
+        if (!_built)
+            return;
         float yawLimit = _seated ? SeatedYawLimit : StandingYawLimit;
         float relative = Mathf.Wrap(yawRadians - _restYaw, -Mathf.Pi, Mathf.Pi);
         _torsoYaw = _restYaw + Mathf.Clamp(relative, -yawLimit, yawLimit);
@@ -227,16 +248,18 @@ public partial class DriverRig : Node3D
     /// </summary>
     public void SetRestYawDegrees(float degrees)
     {
-        EnsureBuilt();
         _restYaw = Mathf.DegToRad(degrees);
+        if (!_built)
+            return;
         SetAimLocal(_torsoYaw, _aimPitch);
     }
 
     /// <summary>Torso roll used for cornering or being shoved. Clamped to a readable range.</summary>
     public void SetTorsoLean(float radians)
     {
-        EnsureBuilt();
         _lean = Mathf.Clamp(radians, -0.55f, 0.55f);
+        if (!_built)
+            return;
         ApplyAim();
     }
 
