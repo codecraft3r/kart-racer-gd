@@ -12,9 +12,14 @@ extends SceneTree
 # Optional late join (-LateJoin in tools/test_network_combat_local.ps1): the host
 # and first client finish their sequence, then a third "late" peer connects and
 # asserts the ready-handshake snapshot (stance/ammo/driver), the sparse prop
-# snapshot, and (Vancouver) the external city-building snapshot. Pass
-# --network-combat-late-join=yes to host/client and --network-combat-role=late
+# snapshot, and (Vancouver) the external city-building and landmark snapshots.
+# Pass --network-combat-late-join=yes to host/client and --network-combat-role=late
 # to the third peer.
+#
+# Armed Vancouver (-ArmedVancouver in tools/test_network_combat_local.ps1) runs
+# the same armed player-vs-player sequence on res://downtown_vancouver.tscn. The
+# client waits for TaxiMode's authoritative Active phase to enable kart controls
+# before driving aim/fire intents.
 #
 # The host resolves a client aim/stance/fire intent through the bridge, a Rattle
 # Can damages the host kart, a host-authored prop break reaches the client, and
@@ -35,6 +40,9 @@ var _late_join := false
 var _port := 17100
 var _scene: Node
 var _peer: ENetMultiplayerPeer
+# The shipped Vancouver scene loads far more geometry than the legacy test
+# map, so its polls and intent windows get a bounded, longer budget.
+var _heavy_scene := false
 
 
 func _initialize() -> void:
@@ -83,8 +91,6 @@ func _run_network() -> void:
 	if _role != "host" and _role != "client" and _role != "late":
 		_fail("invalid role: %s" % _role)
 		return
-	# Bounded run: a failed await must never leave a headless instance alive.
-	create_timer(160.0 if _late_join else 80.0).timeout.connect(_on_network_watchdog)
 
 	_peer = ENetMultiplayerPeer.new()
 	var error: Error
@@ -100,6 +106,11 @@ func _run_network() -> void:
 	var scene_path := _argument_value("--network-combat-scene=")
 	if scene_path == "":
 		scene_path = MAIN_SCENE
+	_heavy_scene = scene_path.ends_with("downtown_vancouver.tscn")
+	print("NETWORK_COMBAT_SCENE %s heavy=%s" % [scene_path, "yes" if _heavy_scene else "no"])
+	# Bounded run: a failed await must never leave a headless instance alive.
+	var watchdog_seconds := 160.0 if _late_join else (140.0 if _heavy_scene else 80.0)
+	create_timer(watchdog_seconds).timeout.connect(_on_network_watchdog)
 	# A connected client asks MultiplayerManager to load its match scene. Point
 	# that handshake at the scene this runner instantiates, otherwise it replaces
 	# a custom test scene with the legacy default and frees our GameManager.
@@ -179,11 +190,25 @@ func _run_city_only(gm: Node, director: Node, local_id: int, remote_id: int) -> 
 	if city_field == null:
 		_fail("city-only mode needs a scene with CityBlockDestruction")
 		return
+	var landmark_field := _find_landmark_field()
+	if landmark_field == null:
+		_fail("city-only mode needs a scene with LandmarkDestruction")
+		return
 	if _role == "host":
 		await create_timer(1.5).timeout
 		var dealt := int(city_field.call("DamageForTest", 0, 300, 0, 779))
 		var host_stage := int(city_field.call("GetStageForIndex", 0))
 		_check(dealt > 0 and host_stage >= 1, "server city stage changed through shared damage path (%d -> stage %d)" % [dealt, host_stage])
+		# Landmark 0 goes through the same shared receiver pipeline, but on the
+		# separate namespace-2 stream. 300 ballistic is 150 applied (concrete and
+		# steel both cap at 0.5), so the expected stage follows from the HP table.
+		var landmark_max := int(landmark_field.call("GetMaxHealthForIndex", 0))
+		var landmark_dealt := int(landmark_field.call("DamageForTest", 0, 300, 0, 880))
+		var host_landmark_stage := int(landmark_field.call("GetStageForIndex", 0))
+		var expected_landmark_stage := _expected_structure_stage(landmark_max, landmark_dealt)
+		_check(landmark_dealt == 150 and host_landmark_stage == expected_landmark_stage and host_landmark_stage >= 1,
+			"server landmark stage changed through shared damage path (%d hp, dealt %d -> stage %d, expected %d)" % [
+				landmark_max, landmark_dealt, host_landmark_stage, expected_landmark_stage])
 		if _late_join:
 			# Give the late peer a weapon/ammo state for both existing peers and a
 			# broken-prop snapshot entry.
@@ -199,7 +224,7 @@ func _run_city_only(gm: Node, director: Node, local_id: int, remote_id: int) -> 
 		if not _late_join:
 			await create_timer(25.0).timeout
 		if _failures.is_empty():
-			print("NETWORK_COMBAT_CITY_HOST_PASS city_stage=%d" % host_stage)
+			print("NETWORK_COMBAT_CITY_HOST_PASS city_stage=%d landmark_stage=%d" % [host_stage, host_landmark_stage])
 	else:
 		var client_stage := 0
 		var deadline := Time.get_ticks_msec() + 12000
@@ -211,8 +236,22 @@ func _run_city_only(gm: Node, director: Node, local_id: int, remote_id: int) -> 
 				break
 			await process_frame
 		_check(client_stage == 1, "client applied city building stage 1 from sparse delta (%d)" % client_stage)
+		var client_landmark_max := int(landmark_field.call("GetMaxHealthForIndex", 0))
+		var client_expected_landmark_stage := _expected_structure_stage(client_landmark_max, 150)
+		var client_landmark_stage := -1
+		var landmark_deadline := Time.get_ticks_msec() + 12000
+		while Time.get_ticks_msec() < landmark_deadline:
+			if not is_instance_valid(_scene) or not is_instance_valid(landmark_field):
+				break
+			client_landmark_stage = int(landmark_field.call("GetStageForIndex", 0))
+			if client_landmark_stage > 0:
+				break
+			await process_frame
+		_check(client_landmark_stage == client_expected_landmark_stage,
+			"client applied landmark 0 stage %d from sparse delta (expected %d)" % [
+				client_landmark_stage, client_expected_landmark_stage])
 		if _failures.is_empty():
-			print("NETWORK_COMBAT_CITY_CLIENT_PASS city_stage=%d" % client_stage)
+			print("NETWORK_COMBAT_CITY_CLIENT_PASS city_stage=%d landmark_stage=%d" % [client_stage, client_landmark_stage])
 
 
 func _run_host(gm: Node, director: Node, bridge: Node, local_id: int, remote_id: int) -> void:
@@ -244,7 +283,8 @@ func _run_host(gm: Node, director: Node, bridge: Node, local_id: int, remote_id:
 	var saw_gun_out := false
 	var ammo_dropped := false
 	var health_dropped := false
-	var deadline := Time.get_ticks_msec() + 9000
+	var intent_timeout_ms := 18000 if _heavy_scene else 9000
+	var deadline := Time.get_ticks_msec() + intent_timeout_ms
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		if int(director.call("GetPeerStanceKind", remote_id)) == 1:
@@ -323,6 +363,13 @@ func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_i
 	if initial_ammo <= 0:
 		_fail("client never received the equipped weapon")
 		return
+	# A network client only submits aim/fire intents while its local kart has
+	# controls enabled. TaxiMode unlocks those when the authoritative match phase
+	# becomes Active, so wait for that handshake instead of assuming a fixed delay.
+	if not await _wait_for_local_controls(gm, local_id, 15000 if _heavy_scene else 8000):
+		_fail("client local kart never enabled controls (taxi phase=%d stance=%d)" % [
+			_taxi_phase(), int(director.call("GetPeerStanceKind", local_id))])
+		return
 	var initial_broken := int(director.call("GetBrokenBreakableCount"))
 	# Reserve the next world prop index so the host's later prop break has a
 	# matching replica target on this peer.
@@ -371,7 +418,8 @@ func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_i
 	# authoritative shot event must reach this client and build the pooled ghost.
 	var ghost_pool_built := false
 	var ghost_seen := false
-	var ghost_deadline := Time.get_ticks_msec() + int(GHOST_POLL_TIMEOUT * 1000.0)
+	var ghost_timeout := 8.0 if _heavy_scene else GHOST_POLL_TIMEOUT
+	var ghost_deadline := Time.get_ticks_msec() + int(ghost_timeout * 1000.0)
 	while Time.get_ticks_msec() < ghost_deadline:
 		if not is_instance_valid(_scene) or not is_instance_valid(director):
 			break
@@ -570,10 +618,30 @@ func _run_late_client(gm: Node, director: Node, local_id: int) -> void:
 				break
 			await process_frame
 		_check(city_stage == 1, "late peer applied city building 0 stage 1 from the external snapshot (%d)" % city_stage)
+
+	# Landmark snapshot uses the same external stream under namespace 2.
+	var landmark_field := _find_landmark_field()
+	var landmark_stage := -1
+	if landmark_field != null:
+		var landmark_max := int(landmark_field.call("GetMaxHealthForIndex", 0))
+		var expected_landmark_stage := _expected_structure_stage(landmark_max, 150)
+		var landmark_deadline := Time.get_ticks_msec() + 12000
+		while Time.get_ticks_msec() < landmark_deadline:
+			if not is_instance_valid(_scene) or not is_instance_valid(landmark_field):
+				break
+			landmark_stage = int(landmark_field.call("GetStageForIndex", 0))
+			if landmark_stage > 0:
+				break
+			await process_frame
+		_check(landmark_stage == expected_landmark_stage,
+			"late peer applied landmark 0 stage %d from the external snapshot (expected %d)" % [
+				landmark_stage, expected_landmark_stage])
+	elif _argument_value("--network-combat-city-only=") == "yes":
+		_fail("late-join city mode needs a scene with LandmarkDestruction")
 	if _failures.is_empty():
-		print("NETWORK_COMBAT_LATE_CLIENT_PASS stance_host=%d ammo_host=%d stance_client=%d ammo_client=%d broken=%d city_stage=%d" % [
+		print("NETWORK_COMBAT_LATE_CLIENT_PASS stance_host=%d ammo_host=%d stance_client=%d ammo_client=%d broken=%d city_stage=%d landmark_stage=%d" % [
 			stance_host, ammo_host, stance_client, ammo_client,
-			int(director.call("GetBrokenBreakableCount")), city_stage])
+			int(director.call("GetBrokenBreakableCount")), city_stage, landmark_stage])
 
 
 # --- shared helpers --------------------------------------------------------
@@ -614,6 +682,54 @@ func _find_city_field() -> Node:
 	if track == null:
 		return null
 	return track.find_child("CityBlockDestruction", false, false) as Node
+
+
+func _find_landmark_field() -> Node:
+	if not is_instance_valid(_scene):
+		return null
+	var track := _scene.find_child("TrackBuilder", true, false) as Node
+	if track == null:
+		return null
+	return track.find_child("LandmarkDestruction", false, false) as Node
+
+
+# Mirrors LandmarkDestruction/CityBlockDestruction stage thresholds at 75/50/25%.
+func _expected_structure_stage(max_health: int, applied_damage: int) -> int:
+	if max_health <= 0:
+		return -1
+	var health := maxi(0, max_health - applied_damage)
+	if health <= 0:
+		return 3
+	var fraction := float(health) / float(max_health)
+	if fraction > 0.75:
+		return 0
+	if fraction > 0.50:
+		return 1
+	if fraction > 0.25:
+		return 2
+	return 3
+
+
+func _taxi_phase() -> int:
+	if not is_instance_valid(_scene):
+		return -1
+	var mode := _scene.find_child("TaxiMode", true, false) as Node
+	return int(mode.call("GetPhaseValue")) if mode != null else -1
+
+
+func _wait_for_local_controls(gm: Node, local_id: int, timeout_ms: int) -> bool:
+	var deadline := Time.get_ticks_msec() + timeout_ms
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(gm):
+			return false
+		# MatchPhase.Active == 2. The client mirrors it from the authoritative
+		# full-state RPC, which is also what releases kart controls.
+		var phase := _taxi_phase()
+		var kart := gm.call("GetKart", local_id) as Node3D
+		if phase == 2 and kart != null and bool(kart.call("GetControlsEnabled")):
+			return true
+		await process_frame
+	return false
 
 
 func _find_combat_vfx(director: Node) -> Node:
