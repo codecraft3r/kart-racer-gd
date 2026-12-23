@@ -748,6 +748,8 @@ public partial class CombatDirector : Node
         SpawnBreakable(StreetBreakableKind.CafeTable, startPos - lateral * 8.5f + forward * 24.0f, -12.0f);
         SpawnBreakable(StreetBreakableKind.ShopWindow, startPos + lateral * 9.2f + forward * 11.0f, -90.0f);
         SpawnBreakable(StreetBreakableKind.Awning, startPos + lateral * 9.4f + forward * 16.0f, -90.0f);
+        SpawnBreakable(StreetBreakableKind.Storefront, startPos + lateral * 9.6f + forward * 8.5f, -90.0f);
+        SpawnBreakable(StreetBreakableKind.BuildingFacade, startPos + lateral * 9.8f + forward * 21.0f, -90.0f);
 
         int placed = 0;
         StreetBreakableKind[] kinds =

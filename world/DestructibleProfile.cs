@@ -218,6 +218,10 @@ public sealed class DestructibleProfile
         "storefront", CombatSurface.Concrete, 3, 300, new[] { 0.75f, 0.5f, 0.25f }, fragmentCount: 10,
         secondarySurface: CombatSurface.Glass, sizeRadius: 4.00f, rootPolicy: DamageRootPolicy.StructurePart));
 
+    public static DestructibleProfile BuildingFacade { get; } = Register(new DestructibleProfile(
+        "building_facade", CombatSurface.Concrete, 3, 520, new[] { 0.75f, 0.5f, 0.25f }, fragmentCount: 12,
+        secondarySurface: CombatSurface.Steel, sizeRadius: 5.00f, rootPolicy: DamageRootPolicy.StructurePart));
+
     public static DestructibleProfile NewsBox { get; } = Register(new DestructibleProfile(
         "news_box", CombatSurface.SheetMetal, 1, 16, respawnSeconds: 30f, fragmentCount: 4, sizeRadius: 0.30f));
 

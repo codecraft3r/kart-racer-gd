@@ -12,7 +12,9 @@ public enum StreetBreakableKind
     Awning,
     StreetLamp,
     Planter,
-    WeaponCrate
+    WeaponCrate,
+    Storefront,
+    BuildingFacade
 }
 
 /// <summary>
@@ -45,6 +47,7 @@ public static class StreetBreakableKit
         _damagedMaterial?.Dispose();
         _intactMaterial = null;
         _damagedMaterial = null;
+        StorefrontDestructionKit.ReleaseCaches();
     }
 
     private static readonly Color Wood = new(0.52f, 0.33f, 0.16f);
@@ -91,6 +94,15 @@ public static class StreetBreakableKit
             CollisionMask = 0
         };
         prop.AddChild(body);
+
+        if (StorefrontDestructionKit.Handles(kind))
+        {
+            StorefrontDestructionKit.BuildColliders(body, prop, kind, resolved);
+            StorefrontDestructionKit.BuildVisuals(prop, kind, resolved);
+            world?.Register(prop);
+            return prop;
+        }
+
         AddCollider(body, kind, resolved, prop);
 
         var intact = new MeshInstance3D
@@ -138,6 +150,8 @@ public static class StreetBreakableKit
         StreetBreakableKind.Awning => DestructibleProfile.Awning,
         StreetBreakableKind.StreetLamp => DestructibleProfile.StreetLamp,
         StreetBreakableKind.Planter => DestructibleProfile.Planter,
+        StreetBreakableKind.Storefront => DestructibleProfile.Storefront,
+        StreetBreakableKind.BuildingFacade => DestructibleProfile.BuildingFacade,
         _ => DestructibleProfile.PickupCase
     };
 
@@ -334,7 +348,7 @@ public static class StreetBreakableKit
         return st.Commit();
     }
 
-    private static void AddBox(SurfaceTool st, Vector3 center, Vector3 size, Color color)
+    internal static void AddBox(SurfaceTool st, Vector3 center, Vector3 size, Color color)
     {
         Vector3 half = size * 0.5f;
         Vector3 min = center - half;
@@ -356,7 +370,7 @@ public static class StreetBreakableKit
         AddQuad(st, p000, p100, p110, p010, Vector3.Forward, color);
     }
 
-    private static void AddCylinder(SurfaceTool st, Vector3 baseCenter, float radiusBottom,
+    internal static void AddCylinder(SurfaceTool st, Vector3 baseCenter, float radiusBottom,
         float radiusTop, float height, int sides, Color color, bool capTop = true, bool capBottom = false)
     {
         for (int i = 0; i < sides; i++)

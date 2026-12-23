@@ -30,6 +30,11 @@ func _run() -> void:
 		_failures.append(str(failure))
 		push_error("DESTRUCTION_FAIL: %s" % failure)
 
+	var storefront_probe := preload("res://tests/harness/StorefrontDestructionProbe.cs").new()
+	for failure in storefront_probe.call("CheckStorefrontDestruction"):
+		_failures.append(str(failure))
+		push_error("STOREFRONT_DESTRUCTION_FAIL: %s" % failure)
+
 	await physics_frame
 	current_scene = null
 	host.queue_free()
