@@ -28,6 +28,7 @@ public partial class CombatInputProbe : RefCounted
         if (failures.Count == 0)
             GD.Print("PASS: Combat input has right-stick aim, triggers, face buttons, RMB and LMB bindings");
         CheckAimInput(failures);
+        CheckTouchControls(failures);
         return failures.ToArray();
     }
 
@@ -109,4 +110,70 @@ public partial class CombatInputProbe : RefCounted
         }
         failures.Add($"{action} missing mouse button {button}");
     }
+
+    private static void CheckTouchControls(List<string> failures)
+    {
+        var touch = new CombatTouchControls();
+        Vector2 size = new Vector2(1280.0f, 720.0f);
+        touch.EnsureLayout(size);
+
+        Vector2 firePoint = touch.FireRect.Position + (touch.FireRect.Size * 0.5f);
+        Vector2 exitPoint = touch.ExitRect.Position + (touch.ExitRect.Size * 0.5f);
+        Vector2 reloadPoint = touch.ReloadRect.Position + (touch.ReloadRect.Size * 0.5f);
+        Vector2 gadgetPoint = touch.GadgetRect.Position + (touch.GadgetRect.Size * 0.5f);
+        Vector2 aimPoint = new Vector2(size.X * 0.75f, size.Y * 0.35f);
+
+        if (touch.HitTest(firePoint, size) != CombatTouchControls.ControlKind.Fire)
+            failures.Add("fire touch did not hit FIRE button");
+        if (touch.HitTest(aimPoint, size) != CombatTouchControls.ControlKind.AimZone)
+            failures.Add("right-side touch did not hit aim zone");
+        if (touch.HitTest(new Vector2(size.X * 0.20f, size.Y * 0.20f), size) != CombatTouchControls.ControlKind.None)
+            failures.Add("left/top touch should not hit combat controls or aim zone");
+        if (!touch.IsAimZone(aimPoint, size) || touch.IsAimZone(new Vector2(size.X * 0.20f, size.Y * 0.5f), size))
+            failures.Add("aim zone boundary mismatch (expected right 55%)");
+
+        // Multi-touch: FIRE hold + aim drag pointer.
+        touch.Reset();
+        touch.NoteTouchObserved();
+        CombatTouchControls.ControlKind fireKind = touch.Press(1, firePoint, size);
+        CombatTouchControls.ControlKind aimKind = touch.Press(2, aimPoint, size);
+        if (fireKind != CombatTouchControls.ControlKind.Fire || aimKind != CombatTouchControls.ControlKind.AimZone)
+            failures.Add($"multi-touch press classification wrong: fire={fireKind} aim={aimKind}");
+        if (!touch.FireHeld || !touch.AimPointerActive)
+            failures.Add("multi-touch did not keep FIRE held while aim pointer active");
+        if (touch.AimPointerIndex != 2 || touch.FirePointerIndex != 1)
+            failures.Add("multi-touch pointer indices were not tracked independently");
+
+        // Releasing aim must not release fire.
+        CombatTouchControls.ControlKind released = touch.Release(2);
+        if (released != CombatTouchControls.ControlKind.AimZone)
+            failures.Add($"releasing aim pointer returned {released}");
+        if (!touch.FireHeld || touch.AimPointerActive)
+            failures.Add("releasing aim pointer incorrectly affected FIRE hold");
+
+        released = touch.Release(1);
+        if (released != CombatTouchControls.ControlKind.Fire || touch.FireHeld)
+            failures.Add("releasing FIRE pointer did not clear FIRE hold");
+
+        // Tap controls classify and clean up.
+        touch.Reset();
+        touch.NoteTouchObserved();
+        if (touch.Press(10, reloadPoint, size) != CombatTouchControls.ControlKind.Reload)
+            failures.Add("reload touch did not hit RELOAD button");
+        if (touch.Press(11, gadgetPoint, size) != CombatTouchControls.ControlKind.Gadget)
+            failures.Add("gadget touch did not hit GADGET button");
+        if (touch.Press(12, exitPoint, size) != CombatTouchControls.ControlKind.ExitCab)
+            failures.Add("exit touch did not hit CAB button");
+        if (!touch.ExitHeld)
+            failures.Add("CAB button was not held");
+        touch.ClearPointers();
+        if (touch.FireHeld || touch.ExitHeld || touch.AimPointerActive || touch.IsPressed(CombatTouchControls.ControlKind.Reload) || touch.IsPressed(CombatTouchControls.ControlKind.Gadget))
+            failures.Add("ClearPointers did not clear touch control state");
+        if (!touch.Visible)
+            failures.Add("ClearPointers should not hide already-discovered touch controls");
+
+        if (failures.Count == 0)
+            GD.Print("PASS: Touch controls hit-test buttons before aim zone and support multi-touch fire+aim with cleanup");
+    }
 }
+

@@ -45,6 +45,11 @@ func _run() -> void:
 		_failures.append(str(failure))
 		push_error("COMBAT_INPUT_FAIL: %s" % failure)
 
+	var hud_probe := preload("res://tests/harness/CombatHudProbe.cs").new()
+	for failure in hud_probe.call("CheckHitConfirmation"):
+		_failures.append(str(failure))
+		push_error("COMBAT_HUD_FAIL: %s" % failure)
+
 	var city_probe := preload("res://tests/harness/CityStructureProbe.cs").new()
 	for failure in city_probe.call("CheckCityStructure"):
 		_failures.append(str(failure))

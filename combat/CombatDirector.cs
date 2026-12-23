@@ -86,8 +86,11 @@ public partial class CombatDirector : Node
     private readonly CombatAimInput _aimInput = new();
     private CombatVfx _combatVfx;
     private CombatFeedback _combatFeedback;
-    private int _touchAimIndex = -1;
+    private readonly CombatTouchControls _touchControls = new();
     private Vector2 _touchAimLast;
+    private bool _touchFirePressed;
+    private bool _touchReloadPressed;
+    private bool _touchGadgetPressed;
     private bool _capturedPointer;
     private bool _uiBlocking;
     private bool _lastFireHeld;
@@ -216,12 +219,15 @@ public partial class CombatDirector : Node
         AddChild(_combatVfx);
         _combatFeedback = new CombatFeedback(_combatVfx);
         _combatFeedback.Attach(_shotResolver, Projectiles);
+        _combatFeedback.IsLocalSourcePeer = peerId => _localKart != null && GodotObject.IsInstanceValid(_localKart) && peerId == _localKart.OwnerPeerId;
+        _combatFeedback.LocalHitConfirmed = lethal => _hud?.ConfirmHit(lethal);
 
         Aim = new AimSolver { Name = "AimSolver" };
         AddChild(Aim);
 
         _hud = new CombatHud { Name = "CombatHud" };
         AddChild(_hud);
+        _hud.SetTouchControls(_touchControls);
         Hud = _hud;
 
         _localRig = new DriverRig { Name = "LocalDriverRig" };
@@ -254,9 +260,33 @@ public partial class CombatDirector : Node
             _stance?.SetAimHeld(false);
             _stance?.SetFireHeld(false);
             _stance?.SetExitHeld(false);
+            ClearTouchControlState();
             _hud?.HideCombat();
             ReleasePointerCapture();
         }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
+        {
+            ClearTouchControlState();
+            if (_stance != null && GodotObject.IsInstanceValid(_stance))
+            {
+                _stance.SetAimHeld(false);
+                _stance.SetFireHeld(false);
+                _stance.SetExitHeld(false);
+            }
+            ReleasePointerCapture();
+        }
+    }
+
+    private void ClearTouchControlState()
+    {
+        _touchControls.ClearPointers();
+        _touchFirePressed = false;
+        _touchReloadPressed = false;
+        _touchGadgetPressed = false;
     }
 
     public void ReleasePointerCapture()
@@ -291,7 +321,10 @@ public partial class CombatDirector : Node
         _currentTargetPart = -1;
         _solution = default;
         _aimInput.ClearOverride();
-        _touchAimIndex = -1;
+        _touchControls.ClearPointers();
+        _touchFirePressed = false;
+        _touchReloadPressed = false;
+        _touchGadgetPressed = false;
         _wasGadgetDown = false;
         _lastFireHeld = false;
         _netLastAim = false;
@@ -300,6 +333,7 @@ public partial class CombatDirector : Node
         _netLastGadget = false;
         _netLastMove = Vector2.Zero;
         _netAimSendTimer = 0.0f;
+        _hud?.ClearHitConfirmation();
     }
 
     /// <summary>Adds one authored street prop through the live chunk/world registry.</summary>
@@ -348,29 +382,56 @@ public partial class CombatDirector : Node
 
         if (@event is InputEventScreenTouch touch)
         {
-            if (!touch.Pressed && touch.Index == _touchAimIndex)
+            if (!touch.Pressed)
             {
-                _touchAimIndex = -1;
+                CombatTouchControls.ControlKind released = _touchControls.Release(touch.Index);
+                if (released == CombatTouchControls.ControlKind.AimZone)
+                {
+                    // no-op: aim pointer ownership cleared by helper
+                }
                 return;
             }
 
-            if (touch.Pressed && CombatInputActive() && IsTouchInAimZone(touch.Position))
+            if (_uiBlocking || !LocalInputAllowed())
+                return;
+
+            Viewport viewport = GetViewport();
+            Vector2 size = viewport != null ? viewport.GetVisibleRect().Size : Vector2.Zero;
+            _touchControls.NoteTouchObserved();
+            _hud?.SetTouchControls(_touchControls);
+            CombatTouchControls.ControlKind kind = _touchControls.Press(touch.Index, touch.Position, size);
+            switch (kind)
             {
-                _touchAimIndex = touch.Index;
-                _touchAimLast = touch.Position;
-                _aimInput.NotifyTouch();
+                case CombatTouchControls.ControlKind.AimZone:
+                    _touchAimLast = touch.Position;
+                    _aimInput.NotifyTouch();
+                    break;
+                case CombatTouchControls.ControlKind.Fire:
+                    _touchFirePressed = true;
+                    break;
+                case CombatTouchControls.ControlKind.Reload:
+                    _touchReloadPressed = true;
+                    break;
+                case CombatTouchControls.ControlKind.Gadget:
+                    _touchGadgetPressed = true;
+                    break;
             }
+            if (kind != CombatTouchControls.ControlKind.None)
+                GetViewport()?.SetInputAsHandled();
             return;
         }
 
-        if (@event is InputEventScreenDrag drag && drag.Index == _touchAimIndex && CombatInputActive())
+        if (@event is InputEventScreenDrag drag && _touchControls.IsAimPointer(drag.Index))
         {
+            if (_uiBlocking || !LocalInputAllowed())
+                return;
             Vector2 relative = drag.Relative;
             if (relative.LengthSquared() < 0.0001f)
                 relative = drag.Position - _touchAimLast;
             _touchAimLast = drag.Position;
             if (_aimInput.ApplyTouchDrag(relative, ref _aimYaw, ref _aimPitch, AimPitchMin, AimPitchMax))
                 _aimInitialized = true;
+            GetViewport()?.SetInputAsHandled();
         }
     }
 
@@ -398,27 +459,41 @@ public partial class CombatDirector : Node
             return;
         }
         SpawnStreetBreakablesIfNeeded();
+        bool controls = LocalInputAllowed();
+        bool touchAimHeld = controls && _touchControls.AimPointerActive;
+        bool touchFireHeld = controls && _touchControls.FireHeld;
+        bool touchExitHeld = controls && _touchControls.ExitHeld;
+        bool touchFirePressed = controls && _touchFirePressed;
+        bool touchReloadPressed = controls && _touchReloadPressed;
+        bool touchGadgetPressed = controls && _touchGadgetPressed;
+
         if (!_servicesReady)
         {
-            bool wantsCombat = LocalInputAllowed() &&
+            bool wantsCombat = controls &&
                 (Input.IsActionPressed("aim_weapon") || Input.IsActionPressed("fire_weapon")
                  || Input.IsActionJustPressed("fire_weapon") || Input.IsActionPressed("leave_vehicle")
-                 || Input.IsActionPressed("use_gadget") || Input.IsActionJustPressed("reload_weapon"));
+                 || Input.IsActionPressed("use_gadget") || Input.IsActionJustPressed("reload_weapon")
+                 || touchAimHeld || touchFireHeld || touchExitHeld
+                 || touchFirePressed || touchReloadPressed || touchGadgetPressed);
             if (!wantsCombat)
                 return;
             EnsureCombatServices();
         }
+
+        // Consume one-shot touch presses only once combat services are ready to process them.
+        _touchFirePressed = false;
+        _touchReloadPressed = false;
+        _touchGadgetPressed = false;
         TickRuntimes(dt);
         if (_stance == null)
             return;
 
-        bool controls = LocalInputAllowed();
-        bool aimHeld = controls && Input.IsActionPressed("aim_weapon");
-        bool fireHeld = controls && Input.IsActionPressed("fire_weapon");
-        bool firePressed = controls && Input.IsActionJustPressed("fire_weapon");
-        bool exitHeld = controls && Input.IsActionPressed("leave_vehicle");
-        bool gadgetHeld = controls && Input.IsActionPressed("use_gadget");
-        bool reloadPressed = controls && Input.IsActionJustPressed("reload_weapon");
+        bool aimHeld = controls && (Input.IsActionPressed("aim_weapon") || touchAimHeld);
+        bool fireHeld = controls && (Input.IsActionPressed("fire_weapon") || touchFireHeld);
+        bool firePressed = controls && (Input.IsActionJustPressed("fire_weapon") || touchFirePressed);
+        bool exitHeld = controls && (Input.IsActionPressed("leave_vehicle") || touchExitHeld);
+        bool gadgetHeld = controls && (Input.IsActionPressed("use_gadget") || touchGadgetPressed);
+        bool reloadPressed = controls && (Input.IsActionJustPressed("reload_weapon") || touchReloadPressed);
         Vector2 move = controls
             ? new Vector2(Input.GetAxis("move_left", "move_right"), Input.GetAxis("move_backward", "move_forward"))
             : Vector2.Zero;
@@ -1897,7 +1972,12 @@ public partial class CombatDirector : Node
 
         if (stats.FireMode == WeaponFireMode.Hitscan)
         {
+            bool confirm = recordLocalFeedback && _combatFeedback != null;
+            if (confirm)
+                _combatFeedback.ConfirmHitscanImpacts = true;
             ShotResolver.ShotResolveResult result = _shotResolver.ResolveHitscan(shooter.GetWorld3D(), in request, Damage);
+            if (confirm)
+                _combatFeedback.ConfirmHitscanImpacts = false;
             if (result.RootsHit > 0)
                 shooter.RecordBrawlEvent();
             AudioManager.Instance?.PlayWorld(AudioManager.Cue.AssaultFire,
@@ -2094,12 +2174,21 @@ public partial class CombatDirector : Node
         {
             (GetViewport()?.GetCamera3D() as TrackCamera)?.AddTrauma(0.45f);
         }
+        bool localBlast = _localKart != null && GodotObject.IsInstanceValid(_localKart);
         if (_network != null && Multiplayer.IsServer())
         {
             int sourcePeer = _network.SourcePeerForShot(evt.ShotId);
+            localBlast = sourcePeer > 0 && sourcePeer == _localKart.OwnerPeerId;
             if (sourcePeer > 0 && _game?.GetKart(sourcePeer) is { IsAI: false })
                 _network.BroadcastBlast(sourcePeer, evt.ShotId, evt.WeaponId, evt.Origin, evt.RootsApplied, evt.TotalDamageApplied);
         }
+        else if (_network != null)
+        {
+            // Clients get blast replay visuals; no authoritative source mapping here.
+            localBlast = false;
+        }
+        if (localBlast && evt.RootsApplied > 0)
+            _hud?.ConfirmHit(false);
     }
 
     private void UpdatePointerCapture(bool controls, bool aimHeld)

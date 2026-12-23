@@ -11,6 +11,15 @@ public sealed class CombatFeedback : IDisposable
     private ShotResolver _shots;
     private ProjectilePool _projectiles;
 
+    /// <summary>Optional filter so only the local shooter's projectile/blast impacts trigger HUD confirmation.</summary>
+    public Func<int, bool> IsLocalSourcePeer { get; set; }
+
+    /// <summary>Set true only while a local player's hitscan shot is being resolved synchronously.</summary>
+    public bool ConfirmHitscanImpacts { get; set; }
+
+    /// <summary>Raised when an applied hit should be confirmed in the local HUD (arg: lethal).</summary>
+    public Action<bool> LocalHitConfirmed;
+
     public CombatFeedback(CombatVfx vfx)
     {
         _vfx = vfx;
@@ -89,6 +98,9 @@ public sealed class CombatFeedback : IDisposable
 
     private void OnShotImpact(ShotResolver.ShotImpactEvent evt)
     {
+        if (evt.Applied && ConfirmHitscanImpacts)
+            LocalHitConfirmed?.Invoke(evt.Destroyed);
+
         if (_vfx == null)
             return;
         bool pellets = evt.PelletCount > 1;
@@ -100,6 +112,8 @@ public sealed class CombatFeedback : IDisposable
 
     private void OnProjectileImpact(ProjectilePool.ProjectileImpactEvent evt)
     {
+        if (evt.DamageResult.Applied && (IsLocalSourcePeer == null || IsLocalSourcePeer(evt.SourcePeerId)))
+            LocalHitConfirmed?.Invoke(evt.DamageResult.Destroyed);
         ReplayProjectileImpact(evt.ImpactPoint, evt.Direction, evt.DamageResult.Surface);
     }
 

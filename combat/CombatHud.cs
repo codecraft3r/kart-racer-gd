@@ -38,8 +38,27 @@ public partial class CombatHud : CanvasLayer
         if (_draw == null)
             return;
 
-        _draw.Visible = false;
-        _draw.ResetState();
+        _draw.SetCombatVisible(false);
+        _draw.ResetCombatState();
+        _draw.ClearHitConfirmation();
+        _draw.Visible = _draw.HasTouchControls;
+    }
+
+    public void SetTouchControls(CombatTouchControls controls)
+    {
+        _draw?.SetTouchControls(controls);
+        if (_draw != null && _draw.HasTouchControls)
+            _draw.Visible = true;
+    }
+
+    public void ConfirmHit(bool lethal)
+    {
+        _draw?.ConfirmHit(lethal);
+    }
+
+    public void ClearHitConfirmation()
+    {
+        _draw?.ClearHitConfirmation();
     }
 }
 
@@ -57,6 +76,16 @@ public partial class CombatHudDraw : Control
     private static readonly Color PanelEdge = new Color(0.96f, 0.90f, 0.72f, 0.52f);
     private static readonly Color TextMain = new Color(0.97f, 0.95f, 0.88f, 0.96f);
     private static readonly Color TextDim = new Color(0.97f, 0.95f, 0.88f, 0.62f);
+    private static readonly Color TouchBg = new Color(0.06f, 0.05f, 0.10f, 0.34f);
+    private static readonly Color TouchBgPressed = new Color(1.0f, 0.74f, 0.24f, 0.22f);
+    private static readonly Color TouchEdge = new Color(0.97f, 0.95f, 0.88f, 0.55f);
+    private static readonly Color TouchEdgePressed = new Color(1.0f, 0.84f, 0.36f, 0.96f);
+    private static readonly Color TouchText = new Color(0.97f, 0.95f, 0.88f, 0.90f);
+    private static readonly Color TouchTextPressed = new Color(1.0f, 0.92f, 0.68f, 0.98f);
+    private static readonly Color FireBg = new Color(0.28f, 0.06f, 0.05f, 0.30f);
+    private static readonly Color FireBgPressed = new Color(1.0f, 0.42f, 0.36f, 0.26f);
+    private static readonly Color FireEdge = new Color(1.0f, 0.42f, 0.36f, 0.72f);
+    private static readonly Color FireEdgePressed = new Color(1.0f, 0.60f, 0.52f, 0.98f);
 
     private Font _font;
     private AimSolution _solution;
@@ -69,6 +98,12 @@ public partial class CombatHudDraw : Control
     private bool _reloading;
     private float _spreadDegrees;
     private float _breathTime;
+    private bool _combatVisible;
+    private CombatTouchControls _touchControls;
+    private float _hitConfirmTimer;
+    private bool _hitConfirmLethal;
+
+    public const float HitConfirmDuration = 0.18f;
 
     // Cached strings/state to avoid per-frame allocations.
     private int _cachedMag = int.MinValue;
@@ -87,6 +122,10 @@ public partial class CombatHudDraw : Control
     private readonly Vector2[] _lineBuf = new Vector2[2];
     private readonly Vector2[] _arcBuf = new Vector2[24];
 
+    public bool HasTouchControls => _touchControls != null && _touchControls.Visible;
+    public float HitConfirmTimer => _hitConfirmTimer;
+    public bool HitConfirmLethal => _hitConfirmLethal;
+
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
@@ -99,10 +138,11 @@ public partial class CombatHudDraw : Control
         if (!Visible)
             return;
 
+        float dt = (float)delta;
         bool reducedMotion = AccessibilitySettings.ReducedMotion;
         if (!reducedMotion)
         {
-            _breathTime += (float)delta;
+            _breathTime += dt;
             if (_breathTime > 1000.0f)
                 _breathTime = Mathf.PosMod(_breathTime, Mathf.Tau * 10.0f);
         }
@@ -111,7 +151,36 @@ public partial class CombatHudDraw : Control
             _breathTime = 0.0f;
         }
 
+        if (_hitConfirmTimer > 0.0f)
+            _hitConfirmTimer = Mathf.Max(0.0f, _hitConfirmTimer - dt);
+
         QueueRedraw();
+    }
+
+    public void SetTouchControls(CombatTouchControls controls)
+    {
+        _touchControls = controls;
+        if (HasTouchControls)
+            Visible = true;
+    }
+
+    public void SetCombatVisible(bool visible)
+    {
+        _combatVisible = visible;
+        if (visible || HasTouchControls)
+            Visible = true;
+    }
+
+    public void ConfirmHit(bool lethal)
+    {
+        _hitConfirmLethal = lethal || (_hitConfirmTimer > 0.0f && _hitConfirmLethal);
+        _hitConfirmTimer = HitConfirmDuration;
+    }
+
+    public void ClearHitConfirmation()
+    {
+        _hitConfirmTimer = 0.0f;
+        _hitConfirmLethal = false;
     }
 
     public void UpdateState(
@@ -125,6 +194,7 @@ public partial class CombatHudDraw : Control
         bool reloading,
         float spreadDegrees)
     {
+        _combatVisible = true;
         _solution = solution;
         _stats = stats;
         _magazine = magazine;
@@ -137,13 +207,13 @@ public partial class CombatHudDraw : Control
         EnsureCachedStrings();
     }
 
-    public void ResetState()
+    public void ResetCombatState()
     {
+        _combatVisible = false;
         _solution = default;
         _stats = null;
         _reloading = false;
         _spreadDegrees = 0.0f;
-        _breathTime = 0.0f;
         _cachedMag = int.MinValue;
         _cachedReserve = int.MinValue;
         _cachedReloading = false;
@@ -155,6 +225,13 @@ public partial class CombatHudDraw : Control
         _cachedGadgetCooldownPct = int.MinValue;
         _stanceText = string.Empty;
         _cachedStance = (CombatStance)(-1);
+    }
+
+    public void ResetState()
+    {
+        ResetCombatState();
+        _breathTime = 0.0f;
+        ClearHitConfirmation();
     }
 
     private void EnsureCachedStrings()
@@ -232,8 +309,13 @@ public partial class CombatHudDraw : Control
         if (!AccessibilitySettings.ReducedMotion)
             breath = Mathf.Sin(_breathTime * 2.4f) * 1.5f;
 
-        DrawReticle(size * 0.5f, breath);
-        DrawReadout(size);
+        if (_combatVisible)
+        {
+            DrawReticle(size * 0.5f, breath);
+            DrawReadout(size);
+        }
+
+        DrawTouchControls(size);
     }
 
     private void DrawReticle(Vector2 center, float breath)
@@ -259,6 +341,42 @@ public partial class CombatHudDraw : Control
             default:
                 DrawFreeAimReticle(center, radius, IvoryDim);
                 break;
+        }
+
+        DrawHitConfirmation(center, radius);
+    }
+
+    private void DrawHitConfirmation(Vector2 center, float radius)
+    {
+        if (_hitConfirmTimer <= 0.0f)
+            return;
+
+        float t = Mathf.Clamp(_hitConfirmTimer / HitConfirmDuration, 0.0f, 1.0f);
+        Color color = _hitConfirmLethal ? Coral : Ivory;
+        color.A = 0.55f + (0.43f * t);
+
+        // Inward confirmation brackets/ticks.
+        float gap = Mathf.Max(5.0f, (radius * 0.30f) - ((1.0f - t) * 2.0f));
+        float arm = 7.0f;
+        // Top
+        DrawLine(new Vector2(center.X - arm, center.Y - gap - arm), new Vector2(center.X, center.Y - gap), color, 2.2f, true);
+        DrawLine(new Vector2(center.X + arm, center.Y - gap - arm), new Vector2(center.X, center.Y - gap), color, 2.2f, true);
+        // Bottom
+        DrawLine(new Vector2(center.X - arm, center.Y + gap + arm), new Vector2(center.X, center.Y + gap), color, 2.2f, true);
+        DrawLine(new Vector2(center.X + arm, center.Y + gap + arm), new Vector2(center.X, center.Y + gap), color, 2.2f, true);
+        // Left
+        DrawLine(new Vector2(center.X - gap - arm, center.Y - arm), new Vector2(center.X - gap, center.Y), color, 2.2f, true);
+        DrawLine(new Vector2(center.X - gap - arm, center.Y + arm), new Vector2(center.X - gap, center.Y), color, 2.2f, true);
+        // Right
+        DrawLine(new Vector2(center.X + gap + arm, center.Y - arm), new Vector2(center.X + gap, center.Y), color, 2.2f, true);
+        DrawLine(new Vector2(center.X + gap + arm, center.Y + arm), new Vector2(center.X + gap, center.Y), color, 2.2f, true);
+
+        if (_hitConfirmLethal)
+        {
+            float x = Mathf.Max(10.0f, radius + 8.0f);
+            Color xColor = new Color(Coral.R, Coral.G, Coral.B, 0.65f + (0.33f * t));
+            DrawLine(center + new Vector2(-x, -x), center + new Vector2(x, x), xColor, 2.6f, true);
+            DrawLine(center + new Vector2(-x, x), center + new Vector2(x, -x), xColor, 2.6f, true);
         }
     }
 
@@ -346,6 +464,62 @@ public partial class CombatHudDraw : Control
     private void DrawDot(Vector2 center, float radius, Color color)
     {
         DrawCircle(center, radius, color);
+    }
+
+    private void DrawTouchControls(Vector2 size)
+    {
+        if (_touchControls == null || !_touchControls.Visible)
+            return;
+
+        _touchControls.EnsureLayout(size);
+        Font font = _font ?? ThemeDB.FallbackFont;
+        if (font == null)
+            return;
+
+        DrawTouchButton(_touchControls.FireRect, "FIRE", _touchControls.FireHeld, true, font);
+        DrawTouchButton(_touchControls.ExitRect, "CAB", _touchControls.ExitHeld, false, font);
+        DrawTouchButton(_touchControls.ReloadRect, "RELOAD", _touchControls.IsPressed(CombatTouchControls.ControlKind.Reload), false, font);
+        DrawTouchButton(_touchControls.GadgetRect, "GADGET", _touchControls.IsPressed(CombatTouchControls.ControlKind.Gadget), false, font);
+
+        // Subtle "DRAG TO AIM" hint in the right aim area.
+        float hintX = size.X * 0.72f;
+        float hintY = size.Y * 0.42f;
+        Color hintColor = new Color(Ivory.R, Ivory.G, Ivory.B, _touchControls.AimPointerActive ? 0.10f : 0.24f);
+        DrawString(font, new Vector2(hintX - 42.0f, hintY), "DRAG TO AIM", HorizontalAlignment.Left, 140.0f, 12, hintColor);
+        // Small directional ticks to read as an aim area, not a button.
+        DrawLine(new Vector2(hintX - 2.0f, hintY + 12.0f), new Vector2(hintX + 18.0f, hintY + 12.0f), new Color(hintColor, hintColor.A * 0.8f), 1.2f, true);
+        DrawLine(new Vector2(hintX + 18.0f, hintY + 12.0f), new Vector2(hintX + 13.0f, hintY + 8.0f), new Color(hintColor, hintColor.A * 0.8f), 1.2f, true);
+        DrawLine(new Vector2(hintX + 18.0f, hintY + 12.0f), new Vector2(hintX + 13.0f, hintY + 16.0f), new Color(hintColor, hintColor.A * 0.8f), 1.2f, true);
+    }
+
+    private void DrawTouchButton(Rect2 rect, string label, bool pressed, bool fire, Font font)
+    {
+        Color bg = fire ? (pressed ? FireBgPressed : FireBg) : (pressed ? TouchBgPressed : TouchBg);
+        Color edge = fire ? (pressed ? FireEdgePressed : FireEdge) : (pressed ? TouchEdgePressed : TouchEdge);
+        Color text = pressed ? TouchTextPressed : TouchText;
+        DrawRect(rect, bg);
+        DrawRect(rect, edge, false, pressed ? 2.6f : 2.0f);
+
+        // Corner notches for a game-styled control surface.
+        float notch = Mathf.Min(10.0f, rect.Size.X * 0.12f);
+        Vector2 tl = rect.Position;
+        Vector2 br = rect.Position + rect.Size;
+        Color notchColor = new Color(edge, edge.A * 0.7f);
+        DrawLine(tl + new Vector2(6.0f, 6.0f), tl + new Vector2(6.0f + notch, 6.0f), notchColor, 1.4f, true);
+        DrawLine(tl + new Vector2(6.0f, 6.0f), tl + new Vector2(6.0f, 6.0f + notch), notchColor, 1.4f, true);
+        DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f + notch, 6.0f), notchColor, 1.4f, true);
+        DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f, 6.0f + notch), notchColor, 1.4f, true);
+
+        int fontSize = fire ? 18 : 14;
+        float textY = rect.Position.Y + (rect.Size.Y * 0.56f);
+        DrawString(font, new Vector2(rect.Position.X, textY), label, HorizontalAlignment.Center, rect.Size.X, fontSize, text);
+
+        if (pressed)
+        {
+            // Pressed-state inner bar gives immediate feedback without animation allocations.
+            Rect2 inner = new Rect2(rect.Position.X + 8.0f, rect.End.Y - 10.0f, rect.Size.X - 16.0f, 3.0f);
+            DrawRect(inner, new Color(edge, 0.75f));
+        }
     }
     private void DrawReadout(Vector2 size)
     {
