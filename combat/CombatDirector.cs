@@ -1342,7 +1342,7 @@ public partial class CombatDirector : Node
             return;
         string weaponId = CombatWeaponCodec.IdOf(packet.WeaponCode);
         // Pulse gadgets do not broadcast a separate Blast event; show their radial VFX here.
-        if (packet.ValueA > 0 && string.Equals(weaponId, WeaponCatalog.EmpHorn, StringComparison.Ordinal))
+        if (packet.ValueA > 0 && IsPulseGadget(weaponId))
         {
             EnsureCombatServices();
             _combatFeedback?.ReplayBlast(kart.GlobalPosition + Vector3.Up * 0.5f);
@@ -1351,6 +1351,11 @@ public partial class CombatDirector : Node
             TrySpawnReplicatedOilSlick(packet, kart, forceReplicaForTest);
         AudioManager.Instance?.PlayWorld(AudioManager.Cue.Warning, kart.GlobalPosition, 0.0f, 1.2f, 80.0f);
     }
+
+    /// <summary>Pulse gadgets share the gadget packet and replay their radial blast VFX on clients.</summary>
+    public static bool IsPulseGadget(string weaponId)
+        => string.Equals(weaponId, WeaponCatalog.EmpHorn, StringComparison.Ordinal)
+           || string.Equals(weaponId, WeaponCatalog.EmpShunt, StringComparison.Ordinal);
 
     internal void TrySpawnReplicatedOilSlickForTest(CombatEventPacket packet, bool forceReplicaForTest = true)
         => TrySpawnReplicatedOilSlick(packet, shooter: null, forceReplicaForTest: forceReplicaForTest);

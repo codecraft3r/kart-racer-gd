@@ -79,6 +79,11 @@ public partial class HazardReplicationProbe : RefCounted
         Check(plainOut.AimX == 0.0f && plainOut.X == 0.0f && plainOut.Y == 0.0f && plainOut.Z == 0.0f,
             "plain gadget carries no origin");
         Check(CombatWeaponCodec.IdOf(plainOut.WeaponCode) == "emp_horn", "plain gadget keeps weapon");
+
+        Check(CombatDirector.IsPulseGadget("emp_horn") && CombatDirector.IsPulseGadget("emp_shunt"),
+            "both pulse gadgets replay radial VFX on clients");
+        Check(!CombatDirector.IsPulseGadget("oil_slick") && !CombatDirector.IsPulseGadget(""),
+            "deployable/unknown gadgets are not pulse VFX events");
     }
 
     /// <summary>Direct ApplyReplicatedGadget-style path: forces client-replica creation for test.</summary>
