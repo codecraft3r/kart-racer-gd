@@ -86,6 +86,12 @@ func _run_network() -> void:
 	var scene_path := _argument_value("--network-combat-scene=")
 	if scene_path == "":
 		scene_path = MAIN_SCENE
+	# A connected client asks MultiplayerManager to load its match scene. Point
+	# that handshake at the scene this runner instantiates, otherwise it replaces
+	# a custom test scene with the legacy default and frees our GameManager.
+	var match_manager := root.get_node_or_null("MultiplayerManager")
+	if match_manager != null:
+		match_manager.set("MatchScenePath", scene_path)
 	var packed := load(scene_path) as PackedScene
 	if packed == null:
 		_fail("could not load %s" % scene_path)
@@ -153,13 +159,17 @@ func _run_city_only(gm: Node, director: Node, local_id: int, remote_id: int) -> 
 		var dealt := int(city_field.call("DamageForTest", 0, 300, 0, 779))
 		var host_stage := int(city_field.call("GetStageForIndex", 0))
 		_check(dealt > 0 and host_stage >= 1, "server city stage changed through shared damage path (%d -> stage %d)" % [dealt, host_stage])
-		await create_timer(4.0).timeout
+		# Keep the host alive while the heavier Vancouver client finishes loading and
+		# applies the delta (the legacy scene loads much faster).
+		await create_timer(25.0).timeout
 		if _failures.is_empty():
 			print("NETWORK_COMBAT_CITY_HOST_PASS city_stage=%d" % host_stage)
 	else:
 		var client_stage := 0
 		var deadline := Time.get_ticks_msec() + 12000
 		while Time.get_ticks_msec() < deadline:
+			if not is_instance_valid(_scene):
+				break
 			client_stage = int(city_field.call("GetStageForIndex", 0))
 			if client_stage > 0:
 				break
@@ -345,6 +355,8 @@ func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_i
 func _wait_for_player_count(gm: Node, expected: int, timeout: float) -> bool:
 	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
 	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(gm):
+			return false
 		if int(gm.call("GetRegisteredPlayerCount")) >= expected:
 			return true
 		await process_frame

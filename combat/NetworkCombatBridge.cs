@@ -580,9 +580,25 @@ public partial class NetworkCombatBridge : Node
     {
         if (!Multiplayer.IsServer() || _game == null || peerId <= 1 || !_game.IsReadyPeer(peerId) || entries == null)
             return;
+        var stamped = new List<CombatBreakEntry>(CombatBreakCodec.MaxEntries);
         for (int start = 0; start < entries.Count; start += CombatBreakCodec.MaxEntries)
         {
-            byte[] payload = CombatBreakCodec.EncodeBatch(entries, start);
+            stamped.Clear();
+            int end = Math.Min(entries.Count, start + CombatBreakCodec.MaxEntries);
+            for (int i = start; i < end; i++)
+            {
+                CombatBreakEntry entry = entries[i];
+                stamped.Add(new CombatBreakEntry
+                {
+                    ReceiverId = entry.ReceiverId,
+                    Index = entry.Index,
+                    Stage = entry.Stage,
+                    Broken = entry.Broken,
+                    HealthBucket = entry.HealthBucket,
+                    Revision = ++_breakRevision
+                });
+            }
+            byte[] payload = CombatBreakCodec.EncodeBatch(stamped);
             if (payload.Length > MaxBreakBytes) continue;
             RpcId(peerId, nameof(BreakSnapshotRpc), payload);
         }

@@ -8,6 +8,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+if ($CityOnly -and [string]::IsNullOrWhiteSpace($Scene)) { $Scene = "res://downtown_vancouver.tscn" }
+if ($CityOnly -and $TimeoutSeconds -lt 150) { $TimeoutSeconds = 150 }
 $logRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("pain-taxi-network-combat-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $logRoot | Out-Null
 $hostOut = Join-Path $logRoot "host.out.log"

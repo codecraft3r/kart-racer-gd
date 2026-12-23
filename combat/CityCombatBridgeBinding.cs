@@ -10,7 +10,7 @@ using System.Collections.Generic;
 public sealed class CityCombatBridgeBinding : IDisposable
 {
     public const int ReceiverNamespace = 1;
-    private const int MaxSnapshotEntries = 1024;
+    private const int MaxSnapshotEntries = 4096;
 
     private NetworkCombatBridge _bridge;
     private CityBlockDestruction _city;
@@ -91,7 +91,7 @@ public sealed class CityCombatBridgeBinding : IDisposable
                 Stage = stage,
                 Broken = stage >= 3,
                 HealthBucket = _city.GetHealthBucketForIndex(i),
-                Revision = 0
+                Revision = 0 // stamped by NetworkCombatBridge with the live break revision
             });
             if (entries.Count >= MaxSnapshotEntries)
                 break;
