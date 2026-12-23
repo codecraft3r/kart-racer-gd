@@ -22,6 +22,12 @@ public partial class DestructibleWorld : Node3D
     private int _nextRootId = 1;
     private DebrisPool _debris;
 
+    /// <summary>Raised when a prop joins the world registry (bridge snapshot hook).</summary>
+    public event Action<DestructibleProp> PropRegistered;
+
+    /// <summary>Raised when a registered prop's stage/broken state changes from damage or respawn.</summary>
+    public event Action<DestructibleProp> PropStateChanged;
+
     /// <summary>
     /// Optional transform/point lookup for chunk-backed breakables that are not
     /// individually registered as nodes yet.
@@ -92,7 +98,9 @@ public partial class DestructibleWorld : Node3D
         prop.AssignDamageRootId(rootId);
         prop.BindWorld(this);
         _props.Add(prop);
+        prop.StateApplied += OnPropStateApplied;
         BindPropColliders(prop);
+        PropRegistered?.Invoke(prop);
         return rootId;
     }
 
@@ -100,6 +108,9 @@ public partial class DestructibleWorld : Node3D
     {
         if (prop == null || !_props.Remove(prop))
             return false;
+
+        if (GodotObject.IsInstanceValid(prop))
+            prop.StateApplied -= OnPropStateApplied;
 
         if (_propShapes.TryGetValue(prop, out List<ShapeKey> keys))
         {
@@ -110,6 +121,32 @@ public partial class DestructibleWorld : Node3D
 
         prop.BindWorld(null);
         return true;
+    }
+
+    private void OnPropStateApplied(DestructibleProp prop, int stage, bool broken)
+    {
+        _ = stage;
+        _ = broken;
+        PropStateChanged?.Invoke(prop);
+    }
+
+    /// <summary>Stable registry index used by sparse break deltas.</summary>
+    public DestructibleProp GetRegisteredProp(int index)
+        => index >= 0 && index < _props.Count && GodotObject.IsInstanceValid(_props[index]) ? _props[index] : null;
+
+    public int IndexOfProp(DestructibleProp prop) => prop == null ? -1 : _props.IndexOf(prop);
+
+    /// <summary>
+    /// Applies an authoritative break state to one registered prop without running
+    /// damage. Returns true only when the replica actually changed.
+    /// </summary>
+    public bool ApplyReplicaState(int index, int stage, bool broken, int healthBucket)
+    {
+        DestructibleProp prop = GetRegisteredProp(index);
+        if (prop == null)
+            return false;
+        int health = broken ? 0 : CombatStateClamp.HealthFromBucket(healthBucket, prop.MaxHealth);
+        return prop.ApplyReplicaState(stage, broken, health);
     }
 
     /// <summary>

@@ -228,6 +228,34 @@ public partial class DriverActor : CharacterBody3D, IDamageReceiver
     /// <summary>Assigns the damage root id used by DamageService and per-shot dedupe.</summary>
     public void AssignDamageRootId(int rootId) => _damageRootId = rootId;
 
+    /// <summary>Applies a server-authored health value without running damage rules.</summary>
+    public void SetReplicatedHealth(int health)
+    {
+        int clamped = Mathf.Clamp(health, 0, MaxHealthValue);
+        if (clamped == _health)
+            return;
+        _health = clamped;
+        HealthChanged?.Invoke(_health);
+    }
+
+    /// <summary>Mirrors a server knockdown flag on a presentation-only actor.</summary>
+    public void ApplyReplicatedKnockdown(bool knockedDown)
+    {
+        IsKnockedDown = knockedDown;
+        if (!knockedDown)
+            _knockdownTimer = 0.0f;
+    }
+
+    /// <summary>Moves a presentation-only actor to a replicated pose; no physics runs.</summary>
+    public void ApplyReplicatedTransform(Vector3 position, float yaw)
+    {
+        if (!IsActive)
+            return;
+        GlobalPosition = position;
+        Rotation = new Vector3(0.0f, yaw, 0.0f);
+        Velocity = Vector3.Zero;
+    }
+
     /// <summary>Starts the collision-checked hop back to the cab.</summary>
     public void BeginReturnDash(Vector3 target, float duration)
     {
@@ -251,6 +279,10 @@ public partial class DriverActor : CharacterBody3D, IDamageReceiver
 
     public DamageResult ApplyDamage(in HitInfo hit)
     {
+        // Driver health is server-owned in a live session; clients only mirror it.
+        if (Multiplayer.HasMultiplayerPeer() && Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer
+            && !Multiplayer.IsServer())
+            return DamageResult.Ignored(DamageRootId, hit.PartId, CombatSurface.Flesh);
         if (!IsActive || _health <= 0)
             return DamageResult.Ignored(DamageRootId, hit.PartId, CombatSurface.Flesh);
 

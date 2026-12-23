@@ -37,6 +37,7 @@ public partial class GameManager : Node
     private Kart _pendingLocalKart;
     private double _snapshotAccumulator;
     private readonly Dictionary<int, int> _nextSnapshotSequences = new();
+    private int _readyRetryFrames;
     private bool _multiplayerSignalsConnected;
     private readonly List<Kart> _aiKarts = new();
     private readonly RivalLivery[] _rivalLiveries =
@@ -68,6 +69,7 @@ public partial class GameManager : Node
         if (HasActiveNetworkPeer())
         {
             PrepareNetworkSession();
+            Combat?.EnsureNetworkBridge();
 
             if (Multiplayer.IsServer())
                 CallDeferred(nameof(StartNetworkSession));
@@ -167,6 +169,7 @@ public partial class GameManager : Node
         _snapshotAccumulator = 0.0;
         _nextSnapshotSequences.Clear();
         _readyPeers.Clear();
+        _readyRetryFrames = 0;
         ApplyBakedKartState(BakedKartState.OfflinePreview);
     }
 
@@ -447,6 +450,7 @@ public partial class GameManager : Node
     {
         _readyPeers.Remove((int)id);
         _nextSnapshotSequences.Remove((int)id);
+        Combat?.NetworkBridge?.ForgetPeer((int)id);
         TaxiMode.Instance?.RemovePlayer((int)id);
         if (Multiplayer.IsServer())
             RemovePlayerForPeer((int)id);
@@ -454,8 +458,18 @@ public partial class GameManager : Node
 
     public void NotifyServerReadyForMatch()
     {
-        if (HasActiveNetworkPeer() && !Multiplayer.IsServer())
-            RpcId(1, nameof(ClientReadyForMatchRpc));
+        if (!HasActiveNetworkPeer() || Multiplayer.IsServer())
+            return;
+        // _Ready can run before ENet finishes the handshake; sending then errors and
+        // the match never spawns this peer. Retry on deferred frames for a bounded time.
+        if (Multiplayer.MultiplayerPeer.GetConnectionStatus() != MultiplayerPeer.ConnectionStatus.Connected)
+        {
+            if (_readyRetryFrames++ < 600)
+                CallDeferred(nameof(NotifyServerReadyForMatch));
+            return;
+        }
+        _readyRetryFrames = 0;
+        RpcId(1, nameof(ClientReadyForMatchRpc));
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -472,6 +486,10 @@ public partial class GameManager : Node
         SpawnPlayerForPeer(senderId);
         SendDriverState(senderId, _playerStates[senderId], senderId);
         TaxiMode.Instance?.RegisterPlayer(senderId);
+        // Late join: the bridge sends stance/weapon/driver and sparse break state
+        // after the peer's karts exist on both sides.
+        Combat?.EnsureNetworkBridge();
+        Combat?.NetworkBridge?.SendCombatSnapshotTo(senderId);
     }
 
     private void SpawnPlayerForPeer(int id)
@@ -639,6 +657,17 @@ public partial class GameManager : Node
 
     private void StartMultiplayerSmokeProbe()
     {
+        // A client can still be on the loading scene when its first GameManager
+        // becomes ready; the inbound seed then replaces that scene and frees this
+        // probe. Only the GameManager of the match scene starts the runner.
+        string matchPath = MultiplayerManager.Instance?.MatchScenePath;
+        Node currentScene = GetTree()?.CurrentScene;
+        if (!Multiplayer.IsServer() && !string.IsNullOrEmpty(matchPath)
+            && currentScene != null && currentScene.SceneFilePath != matchPath)
+        {
+            return;
+        }
+
         PackedScene probeScene = GD.Load<PackedScene>("res://tests/multiplayer_two_instance_smoke.tscn");
         Node probe = probeScene?.Instantiate<Node>();
         if (probe != null)

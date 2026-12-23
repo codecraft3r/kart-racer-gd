@@ -47,6 +47,12 @@ public partial class DestructibleProp : Node3D, IDamageReceiver
     private readonly List<ColliderEntry> _colliders = new();
     private readonly List<Node3D> _stageVisuals = new();
 
+    /// <summary>
+    /// Raised after this prop's stage/broken state changes from damage or respawn.
+    /// DestructibleWorld forwards it to the network bridge; replica applies do not echo.
+    /// </summary>
+    public event System.Action<DestructibleProp, int, bool> StateApplied;
+
     private DestructibleProfile _profile;
     private DestructibleWorld _world;
     private MeshInstance3D _fallbackVisual;
@@ -190,6 +196,9 @@ public partial class DestructibleProp : Node3D, IDamageReceiver
         if (becameBroken)
             StartRespawnTimer();
 
+        if (stageChanged || becameBroken)
+            StateApplied?.Invoke(this, _stage, _broken);
+
         return new DamageResult(true, false, _broken, applied, _health,
             _damageRootId, hit.PartId, _profile.Surface);
     }
@@ -200,6 +209,8 @@ public partial class DestructibleProp : Node3D, IDamageReceiver
         if (_profile == null)
             return;
 
+        int previousStage = _stage;
+        bool wasBroken = _broken;
         _health = _profile.MaxHealth;
         _stage = 0;
         _broken = false;
@@ -208,6 +219,33 @@ public partial class DestructibleProp : Node3D, IDamageReceiver
         SetProcess(false);
         ApplyColliderStage();
         ApplyStageVisual();
+        if (previousStage != _stage || wasBroken != _broken)
+            StateApplied?.Invoke(this, _stage, _broken);
+    }
+
+    /// <summary>
+    /// Applies an authoritative stage/health without running damage, debris or reward
+    /// rules. Returns true only when the visible/gameplay state actually changed, so
+    /// duplicate network deltas stay idempotent.
+    /// </summary>
+    public bool ApplyReplicaState(int stage, bool broken, int health)
+    {
+        if (_profile == null)
+            return false;
+        int clampedStage = Mathf.Clamp(stage, 0, StageCount - 1);
+        int clampedHealth = Mathf.Clamp(health, 0, MaxHealth);
+        bool changed = clampedStage != _stage || broken != _broken || clampedHealth != _health;
+        if (!changed)
+            return false;
+        _stage = clampedStage;
+        _broken = broken;
+        _health = clampedHealth;
+        _lastShotId = -1;
+        _respawnTimer = 0f;
+        SetProcess(false);
+        UpdateColliders();
+        ApplyStageVisual();
+        return true;
     }
 
     /// <summary>Alias used by world resets; the world clears its queue and debris first.</summary>

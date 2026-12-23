@@ -111,6 +111,13 @@ public partial class StanceController : Node
     public bool BlocksDriveInput { get; private set; }
     public bool WantsGunOut { get; private set; }
 
+    /// <summary>
+    /// True on a peer that only presents server-authored stance. The controller then
+    /// skips every transition and never simulates handbrake/driver movement; callers
+    /// apply authoritative events through <see cref="ApplyReplicatedStance"/>.
+    /// </summary>
+    public bool ReplicatedPresentation { get; set; }
+
     public Vector3 MuzzleWorldPosition => _driverRig != null && GodotObject.IsInstanceValid(_driverRig)
         ? _driverRig.MuzzleWorldPosition
         : AimOrigin();
@@ -158,6 +165,9 @@ public partial class StanceController : Node
         UpdateRigPlacement();
         if (_driverRig != null && GodotObject.IsInstanceValid(_driverRig))
             _driverRig.SetAim(_aimDirection);
+
+        if (ReplicatedPresentation)
+            return;
 
         switch (_stance)
         {
@@ -340,6 +350,30 @@ public partial class StanceController : Node
         if (_stance != CombatStance.StreetStance)
             return;
         BeginKnockdown(impulse);
+    }
+
+    /// <summary>
+    /// Applies a server-authored stance on a presentation-only peer. It updates the
+    /// rig, authority scales and listeners exactly like a local transition, but runs
+    /// no input, timers or handbrake.
+    /// </summary>
+    public void ApplyReplicatedStance(CombatStance stance)
+    {
+        bool changed = _stance != stance;
+        _stance = stance;
+        _quickFire = false;
+        _quickFireTimer = 0.0f;
+        _aimGraceTimer = 0.0f;
+        _fireRepeatTimer = 0.0f;
+        _exitHoldTime = 0.0f;
+        RefreshAuthorityScales();
+        if (_driverRig != null && GodotObject.IsInstanceValid(_driverRig))
+            _driverRig.SetStance(stance);
+        if (stance is not (CombatStance.StreetStance or CombatStance.ReturnDash or CombatStance.KnockedDown)
+            && _driverActor != null && GodotObject.IsInstanceValid(_driverActor) && _driverActor.IsActive)
+            _driverActor.Deactivate();
+        if (changed)
+            StanceChanged?.Invoke(stance);
     }
 
     // --- state handlers ---
