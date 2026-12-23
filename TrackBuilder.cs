@@ -29,8 +29,11 @@ public partial class TrackBuilder : Node3D
     [Export] public float TrackLightRange = 16.0f;
     [Export] public int Seed = -1;
 
-    private PackedScene[] _buildingScenes = Array.Empty<PackedScene>();
-    private PackedScene[] _decorationScenes = Array.Empty<PackedScene>();
+    // Procedural kit pieces (world/CityBlockKit, world/CityRooftopKit) replace
+    // the imported industrial pack; every block is one vertex-coloured mesh.
+    private ArrayMesh[] _buildingMeshes = Array.Empty<ArrayMesh>();
+    private ArrayMesh[] _decorationMeshes = Array.Empty<ArrayMesh>();
+    private readonly List<RoofAnchor> _roofAnchors = new();
     private RandomNumberGenerator _rng = new();
     private ShaderMaterial _roadMaterial;
     private StandardMaterial3D _laneMarkerMaterial;
@@ -144,6 +147,20 @@ public partial class TrackBuilder : Node3D
         }
     }
 
+    private readonly struct RoofAnchor
+    {
+        public readonly Vector2 Center;
+        public readonly float RoofY;
+        public readonly float HalfExtent;
+
+        public RoofAnchor(Vector2 center, float roofY, float halfExtent)
+        {
+            Center = center;
+            RoofY = roofY;
+            HalfExtent = halfExtent;
+        }
+    }
+
     public int BuildingCapacityWarningCount { get; private set; }
 
     public IReadOnlyList<Vector3> IntersectionPositions => _intersectionPositions;
@@ -232,7 +249,7 @@ public partial class TrackBuilder : Node3D
             new Vector2(CityWidth(), CityDepth()), TrackLightCount);
         GenerateTrackLights(lighting);
 
-        LoadBuildingScenes();
+        BuildCityKit();
         GenerateRepairShops();
         PlaceBuildings();
         PlaceDecorations();
@@ -246,44 +263,24 @@ public partial class TrackBuilder : Node3D
         GenerateNeonLandmarks();
     }
 
-    private void LoadBuildingScenes()
+    private void BuildCityKit()
     {
-        var dir = DirAccess.Open("res://assets/kenney_industrial");
-        if (dir == null) return;
-
-        var buildingFiles = new List<string>();
-        var decorationFiles = new List<string>();
-
-        dir.ListDirBegin();
-        string fileName = dir.GetNext();
-        while (fileName != "")
-        {
-            if (!dir.CurrentIsDir() && fileName.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
-            {
-                if (fileName.StartsWith("building-", StringComparison.OrdinalIgnoreCase))
-                    buildingFiles.Add(fileName);
-                else
-                    decorationFiles.Add(fileName);
-            }
-            fileName = dir.GetNext();
-        }
-        dir.ListDirEnd();
-
-        buildingFiles.Sort(StringComparer.OrdinalIgnoreCase);
-        decorationFiles.Sort(StringComparer.OrdinalIgnoreCase);
-
-        _buildingScenes = LoadScenes(buildingFiles).ToArray();
-        _decorationScenes = decorationFiles.Count > 0 ? LoadScenes(decorationFiles).ToArray() : _buildingScenes;
+        // Original PAIN TAXI block and rooftop kit; one material for every piece
+        // so the MultiMesh batches stay at a single draw each.
+        _facadeFinish ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/facade_finish.gdshader") };
+        _buildingMeshes = new ArrayMesh[CityBlockKit.VariantCount];
+        for (int i = 0; i < _buildingMeshes.Length; ++i)
+            _buildingMeshes[i] = CityBlockKit.Build(i);
+        _decorationMeshes = new ArrayMesh[CityRooftopKit.VariantCount];
+        for (int i = 0; i < _decorationMeshes.Length; ++i)
+            _decorationMeshes[i] = CityRooftopKit.Build(i);
     }
 
-    private static IEnumerable<PackedScene> LoadScenes(IEnumerable<string> fileNames)
+    private Node3D CreateKitInstance(ArrayMesh mesh)
     {
-        foreach (string fileName in fileNames)
-        {
-            var scene = GD.Load<PackedScene>($"res://assets/kenney_industrial/{fileName}");
-            if (scene != null)
-                yield return scene;
-        }
+        var root = new Node3D { Name = "KitPiece" };
+        root.AddChild(new MeshInstance3D { Name = "Mesh", Mesh = mesh, MaterialOverride = _facadeFinish });
+        return root;
     }
 
     private void CreateMaterials()
@@ -292,6 +289,8 @@ public partial class TrackBuilder : Node3D
         // material only flips its pooled four-way finish.
         Shader boulevard = GD.Load<Shader>("res://assets/shader/boulevard.gdshader");
         _roadMaterial = new ShaderMaterial { Shader = boulevard };
+        var grain = GD.Load<Texture2D>("res://assets/shader/road_grain.res");
+        _roadMaterial.SetShaderParameter("road_grain", grain);
 
         _laneMarkerMaterial = new StandardMaterial3D
         {
@@ -340,6 +339,7 @@ public partial class TrackBuilder : Node3D
         };
 
         _intersectionMaterial = new ShaderMaterial { Shader = boulevard };
+        _intersectionMaterial.SetShaderParameter("road_grain", grain);
         _intersectionMaterial.SetShaderParameter("intersection_surface", 1.0f);
 
         _crosswalkMaterial = new StandardMaterial3D
@@ -1081,10 +1081,10 @@ public partial class TrackBuilder : Node3D
 
     private void FlushSceneMeshBatches()
     {
-        int batchIndex = 0;
         foreach (SceneMeshBatch batch in _sceneMeshBatches.Values)
         {
-            AddSceneMeshBatch($"CityMeshBatch{batchIndex++:000}", batch);
+            string name = string.IsNullOrEmpty(batch.Mesh?.ResourceName) ? "CityMesh" : batch.Mesh.ResourceName;
+            AddSceneMeshBatch(name, batch);
         }
 
         _sceneMeshBatches.Clear();
@@ -1283,8 +1283,9 @@ public partial class TrackBuilder : Node3D
 
     private void PlaceBuildings()
     {
-        if (_buildingScenes.Length == 0) return;
+        if (_buildingMeshes.Length == 0) return;
 
+        _roofAnchors.Clear();
         int columns = CityColumnCount();
         int rows = CityRowCount();
         int slotsPerBlock = Math.Max(1, BuildingsPerBlockMax);
@@ -1299,8 +1300,8 @@ public partial class TrackBuilder : Node3D
             else vacant.Add(lot);
         }
 
-        // Only retry on a shortfall. Try smaller, axis-aligned footprints in
-        // clear corners without advancing the seeded stream for decorations.
+        // Only retry on a shortfall: clear corners of blocks bisected by a
+        // repair-shop lane with the minimum footprint.
         foreach (var lot in vacant)
         {
             if (buildingIndex >= targetBuildingCount) break;
@@ -1318,19 +1319,15 @@ public partial class TrackBuilder : Node3D
 
     private IEnumerable<BuildingLot> BuildBuildingLots(int columns, int rows, int slotsPerBlock)
     {
-        // Four corners retain the familiar industrial-block composition. The
-        // fifth slot is central, allowing non-shop blocks to absorb capacity
-        // that a repair bay removes without changing city dimensions or art.
+        // Four corner lots and a central lot. Corner lots are centred in their
+        // quadrant of the block interior; the fifth lot sits on the block
+        // centre. TryPlaceBuildingInLot sizes each footprint to its quadrant.
         Vector2[] normalizedSlots =
         {
-            // Keep the lots inside the usable core of even the narrowest
-            // procedural block.  The imported buildings can have asymmetric
-            // local bounds, so the old 0.27 placement pushed valid candidates
-            // across an edge after rotation.
-            new Vector2(-0.10f, -0.10f),
-            new Vector2(0.10f, -0.10f),
-            new Vector2(-0.10f, 0.10f),
-            new Vector2(0.10f, 0.10f),
+            new Vector2(-1.0f, -1.0f),
+            new Vector2(1.0f, -1.0f),
+            new Vector2(-1.0f, 1.0f),
+            new Vector2(1.0f, 1.0f),
             Vector2.Zero
         };
 
@@ -1352,43 +1349,81 @@ public partial class TrackBuilder : Node3D
                 (int column, int row) = blocks[(start + offset) % blocks.Count];
                 Vector2 interior = BlockInteriorSize(column, row);
                 Vector3 position = BlockCenter(column, row) + new Vector3(
-                    normalized.X * interior.X,
+                    normalized.X * interior.X * 0.25f,
                     0.0f,
-                    normalized.Y * interior.Y);
+                    normalized.Y * interior.Y * 0.25f);
                 yield return new BuildingLot(column, row, slot, position);
             }
         }
     }
 
+    // Front (-Z) of a corner lot opens onto the street its quadrant faces;
+    // the central lot faces the same street as slot 0.
+    private static float SlotFacing(int slot) => slot switch
+    {
+        1 => -Mathf.Pi * 0.5f,
+        2 => Mathf.Pi * 0.5f,
+        3 => Mathf.Pi,
+        _ => 0f
+    };
+
     private bool TryPlaceBuildingInLot(BuildingLot lot, int buildingIndex, int corner = -1)
     {
+        if (_buildingMeshes.Length == 0) return false;
         bool retry = corner >= 0;
-        int model = retry ? (lot.Row * 7 + lot.Column + lot.Slot + corner) % _buildingScenes.Length
-            : _rng.RandiRange(0, _buildingScenes.Length - 1);
-        var building = _buildingScenes[model].Instantiate<Node3D>();
-        var span = BlockInteriorSize(lot.Column, lot.Row);
-        if (retry)
+
+        // Coastal blocks keep their bespoke hotel row; the kit only fills the
+        // inland columns.
+        bool hotel = !retry && lot.Column == CityColumnCount() - 1
+            && !IsRepairShopSlot(lot.Column, lot.Row) && lot.Slot < 4;
+        if (hotel)
         {
-            var offset = (span - Vector2.One * (BuildingFootprintMin + 2)) * .5f;
-            building.Position = BlockCenter(lot.Column, lot.Row)
-                + new Vector3((corner % 2 == 0 ? -1 : 1) * offset.X, 0, (corner < 2 ? -1 : 1) * offset.Y);
-            building.Rotation = Vector3.Up * (corner * Mathf.Pi / 2);
-            ScaleAndGroundNode(building, BuildingFootprintMin);
+            Aabb hotelBounds = PlaceHotel(lot);
+            AddChild(new Node3D
+            {
+                Name = $"BuildingBlock{lot.Column:00}_{lot.Row:00}_{lot.Slot:00}_{buildingIndex:000}",
+                Position = hotelBounds.GetCenter() - Vector3.Up * hotelBounds.Size.Y * .5f
+            });
+            _occupiedCurbs.Add(Footprint.FromBounds(hotelBounds));
+            AddBuildingCollision(hotelBounds, buildingIndex);
+            return true;
         }
-        else
+
+        int model = retry ? (lot.Row * 7 + lot.Column + lot.Slot + corner) % _buildingMeshes.Length
+            : _rng.RandiRange(0, _buildingMeshes.Length - 1);
+        Node3D building = CreateKitInstance(_buildingMeshes[model]);
+        Vector2 span = BlockInteriorSize(lot.Column, lot.Row);
+
+        // Every lot - corner or centre - is capped to one quadrant of the block
+        // minus a kerb margin, so neighbouring footprints can never meet and
+        // the street palms keep their corner space.
+        const float edgeMargin = 1.2f;
+        float maxFootprint = Mathf.Min(span.X, span.Y) * 0.5f - 2f * edgeMargin;
+        float target = retry ? BuildingFootprintMin : RandomRangeOrdered(BuildingFootprintMin, BuildingFootprintMax);
+        target = Mathf.Min(target, maxFootprint);
+        if (target < 4.0f)
         {
-            float limit = Mathf.Min(BuildingJitter * .02f, Mathf.Min(span.X, span.Y) * .01f);
-            building.Position = lot.Position + new Vector3(
-                _rng.RandfRange(-limit, limit), 0, _rng.RandfRange(-limit, limit));
-            building.Rotation = Vector3.Up * (OrthogonalRotation() + _rng.RandfRange(-.06f, .06f));
-            ScaleAndGroundNode(building, RandomRangeOrdered(BuildingFootprintMin, BuildingFootprintMax));
+            building.Free();
+            return false;
         }
+
+        building.Rotation = Vector3.Up * (SlotFacing(lot.Slot) + (retry ? 0f : _rng.RandfRange(-.03f, .03f)));
+        ScaleAndGroundNode(building, target);
 
         if (!TryGetLocalVisualBounds(building, out Aabb bounds))
         {
             building.Free();
             return false;
         }
+
+        Vector3 anchor = lot.Position;
+        if (retry)
+            anchor = BlockCenter(lot.Column, lot.Row) + new Vector3(
+                (corner % 2 == 0 ? -1 : 1) * span.X * 0.25f, 0.0f, (corner < 2 ? -1 : 1) * span.Y * 0.25f);
+        Vector3 center = bounds.GetCenter();
+        Vector3 shift = new(anchor.X - center.X, -bounds.Position.Y, anchor.Z - center.Z);
+        building.Position += shift;
+        bounds.Position += shift;
 
         Footprint footprint = Footprint.FromBounds(bounds);
         bool outsideBlock = !BlockFootprint(lot.Column, lot.Row).Contains(footprint);
@@ -1399,76 +1434,31 @@ public partial class TrackBuilder : Node3D
             return false;
         }
 
-        bool hotel = !retry && lot.Column == CityColumnCount() - 1 && !IsRepairShopSlot(lot.Column, lot.Row) && lot.Slot < 4;
-        if (hotel)
+        if (!TryCollectSceneMeshTransforms(building, out List<SceneMeshTransform> visualMeshes))
         {
-            bounds = PlaceHotel(lot);
-            footprint = Footprint.FromBounds(bounds);
-            StripBatchedSceneMeshes(building);
-            building.Position = bounds.GetCenter() - Vector3.Up * bounds.Size.Y * .5f;
-            AddChild(building);
-            building.Name = $"BuildingBlock{lot.Column:00}_{lot.Row:00}_{lot.Slot:00}_{buildingIndex:000}";
-        }
-        else if (TryCollectSceneMeshTransforms(building, out List<SceneMeshTransform> visualMeshes))
-        {
-            AddSceneMeshTransforms(visualMeshes, DistrictPaint(lot, bounds.GetCenter()));
-            StripBatchedSceneMeshes(building);
-            AddChild(building);
-            building.Name = $"BuildingBlock{lot.Column:00}_{lot.Row:00}_{lot.Slot:00}_{buildingIndex:000}";
-        }
-        else
-        {
-            AddChild(building);
-            building.Name = $"BuildingBlock{lot.Column:00}_{lot.Row:00}_{lot.Slot:00}_{buildingIndex:000}";
+            building.Free();
+            return false;
         }
 
+        AddSceneMeshTransforms(visualMeshes);
+        StripBatchedSceneMeshes(building);
+        AddChild(building);
+        building.Name = $"BuildingBlock{lot.Column:00}_{lot.Row:00}_{lot.Slot:00}_{buildingIndex:000}";
         _occupiedCurbs.Add(footprint);
-        if (!hotel && !retry) AddStreetCanopy(lot, bounds);
         AddBuildingCollision(bounds, buildingIndex);
+        RecordRoofAnchor(model, building.Scale.X, bounds);
         return true;
     }
 
-    private void AddStreetCanopy(BuildingLot lot, Aabb bounds)
+    private void RecordRoofAnchor(int model, float scale, Aabb bounds)
     {
-        // Each corner faces a different street. Reuse the trim and lamp
-        // batches so the marquees need no extra nodes, lights or draws.
-        if (lot.Slot >= 4 || bounds.Size.Y < 3.4f) return;
-        Vector3 outwards = lot.Slot switch
-        {
-            0 => Vector3.Forward,
-            1 => Vector3.Right,
-            2 => Vector3.Left,
-            _ => Vector3.Back
-        };
-        Vector3 across = Vector3.Up.Cross(outwards);
-        float width = Mathf.Min(6.2f, across.Abs().Dot(bounds.Size) * 0.78f);
-        float depth = outwards.Abs().Dot(bounds.Size);
-        if (width < 3.1f || depth < 3.0f) return;
-        float height = Mathf.Min(3.7f, bounds.Size.Y * 0.85f);
-        Vector3 face = bounds.GetCenter() + outwards * (depth * 0.5f);
-        face.Y = height;
-        Vector3 span = across.Abs() * width;
-        Vector3 canopy = span + outwards.Abs() * 2.0f + Vector3.Up * 0.20f;
-        Vector3 center = face - outwards * 0.32f;
-        Vector3 trimSize = span + outwards.Abs() * 0.13f + Vector3.Up * 0.16f;
-        Vector3 trimCenter = face + outwards * 0.71f;
-        var roofBounds = new Aabb(center - canopy * 0.5f, canopy);
-        var trimBounds = new Aabb(trimCenter - trimSize * 0.5f, trimSize);
-        var area = Footprint.FromBounds(roofBounds.Merge(trimBounds));
-        if (!BlockFootprint(lot.Column, lot.Row).Contains(area) || _repairShopFootprints.Any(shop => shop.Intersects(area)))
-            return;
-
-        _occupiedCurbs.Add(area);
-        var fascia = (lot.Column + lot.Row + lot.Slot) % 2 == 0 ? _lightHeadBatch : _lightHeadAltBatch;
-        _lightPoleBatch.Add(CreateScaledUnitBoxTransform(canopy, center));
-        fascia.Add(CreateScaledUnitBoxTransform(trimSize, trimCenter));
-        // Anchor both ends even on the recessed fronts of the warehouse kit.
-        for (int side = -1; side <= 1; side += 2)
-        {
-            Vector3 post = face + across * (side * (width * 0.5f - 0.22f)) - outwards * 0.12f;
-            post.Y = height * 0.5f;
-            _lightPoleBatch.Add(CreateScaledUnitBoxTransform(new Vector3(0.18f, height, 0.18f), post));
-        }
+        CityBlockKit.Roof roof = CityBlockKit.RoofFor(model);
+        if (!roof.HoldsProps) return;
+        Vector3 center = bounds.GetCenter();
+        _roofAnchors.Add(new RoofAnchor(
+            new Vector2(center.X, center.Z),
+            bounds.Position.Y + roof.Top * scale,
+            Mathf.Min(roof.HalfX, roof.HalfZ) * scale));
     }
 
     private ShaderMaterial _facadeFinish;
@@ -1482,8 +1472,16 @@ public partial class TrackBuilder : Node3D
         _gullMotion?.SetShaderParameter("motion", motion);
     }
 
-    internal void SetFacadeAtmosphere(int atmosphere) =>
+    internal void SetFacadeAtmosphere(int atmosphere)
+    {
         _facadeFinish?.SetShaderParameter("atmosphere", atmosphere);
+        float daylight = atmosphere == 0 ? 1f : atmosphere == 3 ? .26f : 0f;
+        float rain = atmosphere == 2 ? 1f : 0f;
+        _roadMaterial?.SetShaderParameter("daylight", daylight);
+        _intersectionMaterial?.SetShaderParameter("daylight", daylight);
+        _roadMaterial?.SetShaderParameter("rainfall", rain);
+        _intersectionMaterial?.SetShaderParameter("rainfall", rain);
+    }
 
     private readonly List<Transform3D>[] _hotelLots = { new(), new(), new(), new(), new() };
     private readonly List<Transform3D>[] _terraceLots = { new(), new() };
@@ -1541,7 +1539,7 @@ public partial class TrackBuilder : Node3D
             RotationDegrees = new Vector3(0, 18, -9),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
-        _facadeFinish = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/facade_finish.gdshader") };
+        _facadeFinish ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/facade_finish.gdshader") };
         for (int i = 0; i < _hotelLots.Length; ++i)
         {
             if (_hotelLots[i].Count == 0) continue;
@@ -1767,41 +1765,51 @@ public partial class TrackBuilder : Node3D
 
     private void PlaceDecorations()
     {
-        if (_decorationScenes.Length == 0) return;
-        int columns = CityColumnCount();
-        int rows = CityRowCount();
-
-        for (int i = 0; i < DecorationCount; i++)
+        // Rooftop props (water towers, billboards, plant, masts, penthouses)
+        // replace the imported ground-level chimneys and tanks.
+        if (_decorationMeshes.Length == 0 || _roofAnchors.Count == 0) return;
+        var used = new bool[_roofAnchors.Count];
+        int placed = 0;
+        int attempts = 0;
+        int attemptBudget = Mathf.Max(DecorationCount * 16, 64);
+        while (placed < DecorationCount && attempts < attemptBudget)
         {
-            int column = _rng.RandiRange(0, columns - 1);
-            int row = _rng.RandiRange(0, rows - 1);
-            if (IsRepairShopSlot(column, row)) { i--; continue; }
-            Vector3 blockCenter = BlockCenter(column, row);
-            Vector2 blockSize = BlockInteriorSize(column, row);
-
-            var scene = _decorationScenes[_rng.RandiRange(0, _decorationScenes.Length - 1)];
-            var deco = scene.Instantiate<Node3D>();
-            deco.Position = blockCenter + new Vector3(
-                _rng.RandfRange(-blockSize.X * 0.34f, blockSize.X * 0.34f),
-                0.0f,
-                _rng.RandfRange(-blockSize.Y * 0.34f, blockSize.Y * 0.34f)
-            );
-            deco.Rotation = new Vector3(0.0f, OrthogonalRotation() + _rng.RandfRange(-0.12f, 0.12f), 0.0f);
-            ScaleAndGroundNode(deco, RandomRangeOrdered(DecorationFootprintMin, DecorationFootprintMax));
-            if (TryGetLocalVisualBounds(deco, out Aabb propBounds))
-                _occupiedCurbs.Add(Footprint.FromBounds(TransformAabb(deco.Transform, propBounds)));
+            attempts++;
+            int roofIndex = _rng.RandiRange(0, _roofAnchors.Count - 1);
+            if (used[roofIndex]) continue;
+            RoofAnchor anchor = _roofAnchors[roofIndex];
+            int model = _rng.RandiRange(0, _decorationMeshes.Length - 1);
+            Node3D deco = CreateKitInstance(_decorationMeshes[model]);
+            deco.Rotation = Vector3.Up * _rng.RandfRange(0f, Mathf.Tau);
+            float target = RandomRangeOrdered(DecorationFootprintMin, DecorationFootprintMax);
+            target = Mathf.Min(target, anchor.HalfExtent * 1.30f);
+            if (target < 1.8f)
+            {
+                deco.Free();
+                continue;
+            }
+            ScaleAndGroundNode(deco, target);
+            if (!TryGetLocalVisualBounds(deco, out Aabb propBounds))
+            {
+                deco.Free();
+                continue;
+            }
+            if (Mathf.Max(propBounds.Size.X, propBounds.Size.Z) * 0.5f > anchor.HalfExtent + 0.30f)
+            {
+                deco.Free();
+                continue;
+            }
+            Vector3 center = propBounds.GetCenter();
+            deco.Position += new Vector3(anchor.Center.X - center.X, anchor.RoofY + 0.01f - propBounds.Position.Y, anchor.Center.Y - center.Z);
             if (TryCollectSceneMeshTransforms(deco, out List<SceneMeshTransform> visualMeshes))
             {
                 AddSceneMeshTransforms(visualMeshes);
                 StripBatchedSceneMeshes(deco);
-                AddChild(deco);
-                deco.Name = $"Decoration{i:000}";
             }
-            else
-            {
-                AddChild(deco);
-                deco.Name = $"Decoration{i:000}";
-            }
+            AddChild(deco);
+            deco.Name = $"Decoration{placed:000}";
+            used[roofIndex] = true;
+            placed++;
         }
     }
 
@@ -1814,26 +1822,6 @@ public partial class TrackBuilder : Node3D
             else
                 StripBatchedSceneMeshes(child);
         }
-    }
-
-    private Color DistrictPaint(BuildingLot lot, Vector3 center)
-    {
-        // Consistent streets and visual variation without consuming the
-        // generation RNG or splitting material batches by district.
-        var district = DistrictRules.Classify(center.X, center.Z, MaxHalfX, MaxHalfZ);
-        int variant = (lot.Slot + lot.Row * 2 + lot.Column) % 3;
-        return (district, variant) switch
-        {
-            (DistrictRules.DistrictId.Harbor, 0) => new Color(.70f, .90f, 1f),
-            (DistrictRules.DistrictId.Harbor, 1) => new Color(.60f, .87f, .84f),
-            (DistrictRules.DistrictId.Docks, 0) => new Color(1f, .74f, .63f),
-            (DistrictRules.DistrictId.Docks, 1) => new Color(.64f, .77f, .92f),
-            (DistrictRules.DistrictId.Docks, _) => new Color(.83f, .81f, .74f),
-            (DistrictRules.DistrictId.Ringway, 0) => new Color(.86f, .70f, .96f),
-            (_, 1) => new Color(.86f, .91f, 1f),
-            (_, 2) => new Color(1f, .90f, .82f),
-            _ => Colors.White
-        };
     }
 
     private void AddSceneMeshTransforms(List<SceneMeshTransform> visualMeshes, Color? tint = null)

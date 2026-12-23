@@ -1,0 +1,774 @@
+using Godot;
+using System.Collections.Generic;
+using Side = KitBrush.Side;
+
+/// <summary>
+/// PAIN TAXI's own block kit: twelve procedural Art Deco / Streamline Moderne
+/// buildings for the interior city blocks, replacing the imported Kenney
+/// industrial pack. Every variant is one unshaded, vertex-coloured ArrayMesh
+/// surface shared through MultiMesh batches and graded by facade_finish; the
+/// shop front faces local -Z. Dimensions are metres at native scale.
+/// </summary>
+internal static class CityBlockKit
+{
+    internal const int VariantCount = 12;
+
+    internal readonly struct Roof
+    {
+        public readonly float Top;
+        public readonly float HalfX;
+        public readonly float HalfZ;
+
+        internal Roof(float top, float halfX, float halfZ)
+        {
+            Top = top;
+            HalfX = halfX;
+            HalfZ = halfZ;
+        }
+
+        internal bool HoldsProps => HalfX > 1.2f && HalfZ > 1.2f;
+    }
+
+    private enum Crown { Slab, Stepped, Deck, Ziggurat, Spire, TwinPylon }
+    private enum Sign { Marquee, RoofSign, Blade }
+
+    private const float BaseHeight = 0.52f;
+    private const float DoorWidth = 1.78f;
+    private const float DoorHeight = 2.95f;
+
+    // ---------------------------------------------------------------- specs
+
+    private sealed class Spec
+    {
+        public int Id;
+        public float Hw, Hd, Ground, FloorH;
+        public int Floors, WinCols, SideCols;
+        public float Top => Ground + Floors * FloorH;
+        public Palette Pal;
+        public string Word = "";
+        public Crown Crown;
+        public Sign Sign;
+        public bool Eyebrows, Ribbon, Fins, CenterFin, Awning;
+    }
+
+    private static Spec SpecFor(int variant) => variant switch
+    {
+        0 => new Spec { Id = 0, Hw = 4.9f, Hd = 4.2f, Ground = 4.5f, Floors = 1, FloorH = 3.5f, WinCols = 3, SideCols = 2, Pal = Palettes.Pink(), Word = "TIKI", Crown = Crown.Slab, Sign = Sign.Marquee, Fins = true, Awning = true },
+        1 => new Spec { Id = 1, Hw = 4.5f, Hd = 4.4f, Ground = 4.3f, Floors = 2, FloorH = 3.35f, WinCols = 3, SideCols = 2, Pal = Palettes.Mint(), Word = "SURF", Crown = Crown.Stepped, Sign = Sign.Blade, Fins = true, Awning = true },
+        2 => new Spec { Id = 2, Hw = 5.1f, Hd = 4.1f, Ground = 4.6f, Floors = 1, FloorH = 3.6f, WinCols = 4, SideCols = 2, Pal = Palettes.Peach(), Word = "DECO", Crown = Crown.Deck, Sign = Sign.Marquee, Fins = true, CenterFin = true },
+        3 => new Spec { Id = 3, Hw = 4.6f, Hd = 4.4f, Ground = 4.3f, Floors = 2, FloorH = 3.4f, WinCols = 3, SideCols = 2, Pal = Palettes.Lilac(), Word = "PALMS", Crown = Crown.Deck, Sign = Sign.RoofSign, Fins = true, CenterFin = true },
+        4 => new Spec { Id = 4, Hw = 4.8f, Hd = 4.4f, Ground = 4.3f, Floors = 4, FloorH = 3.1f, WinCols = 3, SideCols = 2, Pal = Palettes.Mint(), Word = "CABANA", Crown = Crown.Stepped, Sign = Sign.Marquee, Eyebrows = true, Fins = true },
+        5 => new Spec { Id = 5, Hw = 5.0f, Hd = 4.3f, Ground = 4.2f, Floors = 4, FloorH = 3.1f, WinCols = 4, SideCols = 3, Pal = Palettes.Pink(), Word = "CORAL", Crown = Crown.Slab, Sign = Sign.RoofSign, Eyebrows = true, Fins = true },
+        6 => new Spec { Id = 6, Hw = 4.6f, Hd = 4.4f, Ground = 4.3f, Floors = 5, FloorH = 3.05f, WinCols = 3, SideCols = 2, Pal = Palettes.Peach(), Word = "OCEAN", Crown = Crown.Slab, Sign = Sign.Marquee, Eyebrows = true, CenterFin = true },
+        7 => new Spec { Id = 7, Hw = 4.7f, Hd = 4.3f, Ground = 4.3f, Floors = 6, FloorH = 3.0f, WinCols = 3, SideCols = 2, Pal = Palettes.Lilac(), Word = "AVALON", Crown = Crown.Stepped, Sign = Sign.RoofSign, Eyebrows = true, Fins = true, CenterFin = true },
+        8 => new Spec { Id = 8, Hw = 5.1f, Hd = 4.9f, Ground = 4.5f, Floors = 6, FloorH = 3.1f, WinCols = 4, SideCols = 3, Pal = Palettes.Mint(), Word = "NEPTUNE", Crown = Crown.Ziggurat, Sign = Sign.Blade, Eyebrows = true, Fins = true },
+        9 => new Spec { Id = 9, Hw = 4.8f, Hd = 4.6f, Ground = 4.4f, Floors = 6, FloorH = 3.1f, WinCols = 3, SideCols = 3, Pal = Palettes.Pink(), Word = "BEACON", Crown = Crown.Spire, Sign = Sign.RoofSign, Eyebrows = true, CenterFin = true },
+        10 => new Spec { Id = 10, Hw = 4.9f, Hd = 4.6f, Ground = 4.4f, Floors = 5, FloorH = 3.1f, WinCols = 3, SideCols = 2, Pal = Palettes.Peach(), Word = "COLONY", Crown = Crown.TwinPylon, Sign = Sign.Marquee, Eyebrows = true, Fins = true },
+        11 => new Spec { Id = 11, Hw = 4.9f, Hd = 4.7f, Ground = 4.6f, Floors = 7, FloorH = 3.05f, WinCols = 4, SideCols = 2, Pal = Palettes.Lilac(), Word = "MARLIN", Crown = Crown.Deck, Sign = Sign.RoofSign, Eyebrows = true, Ribbon = true, Fins = true },
+        _ => new Spec { Id = 0, Hw = 4.8f, Hd = 4.4f, Ground = 4.3f, Floors = 3, FloorH = 3.1f, WinCols = 3, SideCols = 2, Pal = Palettes.Pink(), Word = "DECO", Crown = Crown.Slab, Sign = Sign.Marquee, Eyebrows = true, Fins = true },
+    };
+
+    internal static Roof RoofFor(int variant)
+    {
+        Spec s = SpecFor(variant);
+        bool open = s.Crown is Crown.Slab or Crown.Stepped or Crown.Deck;
+        if (!open) return new Roof(s.Top, 0f, 0f);
+        float frontReserve = s.Sign == Sign.RoofSign ? 1.30f : (s.Crown == Crown.Deck ? 0.72f : 1.02f);
+        return new Roof(s.Top, s.Hw - 0.66f, s.Hd - frontReserve);
+    }
+
+    // ---------------------------------------------------------------- build
+
+    internal static ArrayMesh Build(int variant)
+    {
+        Spec s = SpecFor(variant);
+        var b = new KitBrush(s.Hw, s.Hd, s.Top + 3.2f);
+
+        AddShell(b, s);
+        AddBaseBand(b, s);
+        AddStorefront(b, s);
+        AddSideFrontage(b, s, Side.Left);
+        AddSideFrontage(b, s, Side.Right);
+        AddBackService(b, s);
+        AddUpperFloors(b, s);
+        AddFins(b, s);
+        AddRoofCrown(b, s);
+        if (s.Sign == Sign.RoofSign) AddRoofSign(b, s);
+        if (s.Sign == Sign.Blade) AddBladeSign(b, s);
+        return b.Commit($"CityBlock{variant:00}");
+    }
+
+    private static void AddShell(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        float h = s.Top;
+        b.Wall(Side.Front, -s.Hw, s.Hw, 0f, h, p.WallDark, p.WallLight);
+        b.Wall(Side.Back, s.Hw, -s.Hw, 0f, h, p.WallDark, p.WallShade);
+        b.Wall(Side.Left, -s.Hd, s.Hd, 0f, h, p.WallShade, p.Wall);
+        b.Wall(Side.Right, s.Hd, -s.Hd, 0f, h, p.WallShade, p.Wall);
+        // Roof deck inside the parapet.
+        b.Quad(new Vector3(-s.Hw, h, -s.Hd), new Vector3(s.Hw, h, -s.Hd),
+            new Vector3(s.Hw, h, s.Hd), new Vector3(-s.Hw, h, s.Hd), p.RoofDark, p.RoofDark, p.Roof, p.Roof);
+    }
+
+    private static void AddBaseBand(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        b.Box(new Vector3(-s.Hw - 0.07f, 0f, -s.Hd - 0.07f), new Vector3(s.Hw + 0.07f, BaseHeight, s.Hd + 0.07f),
+            p.Base, p.Base, p.Base);
+        // String course between shopfront and upper floors, all four faces.
+        float y0 = s.Ground - 0.30f, y1 = s.Ground - 0.10f;
+        b.Box(new Vector3(-s.Hw - 0.05f, y0, -s.Hd - 0.05f), new Vector3(s.Hw + 0.05f, y1, s.Hd + 0.05f),
+            p.AccentDark, p.Accent, p.Accent);
+    }
+
+    private static void AddStorefront(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        float span = s.Hw - 1.08f;
+        float doorTop = BaseHeight + DoorHeight;
+        float transomY = doorTop + 0.10f;
+
+        // Entrance: frame, two leaves, glazed transom.
+        b.Panel(Side.Front, 0f, BaseHeight - 0.03f, DoorWidth + 0.30f, DoorHeight + 0.08f, 0.02f, p.TrimDark, p.TrimLight);
+        b.Panel(Side.Front, 0f, BaseHeight, DoorWidth, DoorHeight, 0.05f, p.DoorDark, p.Door);
+        b.Panel(Side.Front, 0f, BaseHeight, 0.09f, DoorHeight, 0.065f, p.Ink, p.Ink);
+        b.Panel(Side.Front, 0.42f, 1.55f, 0.09f, 0.46f, 0.075f, p.TrimLight, p.TrimLight);
+        b.Panel(Side.Front, -0.42f, 1.55f, 0.09f, 0.46f, 0.075f, p.TrimLight, p.TrimLight);
+        b.Panel(Side.Front, 0f, transomY, DoorWidth + 0.12f, 0.40f, 0.05f, p.GlassDark, p.Glass);
+
+        // Display windows either side of the door.
+        float winY = 0.95f, winH = 2.32f;
+        float inner = DoorWidth * 0.5f + 0.42f;
+        for (int sign = -1; sign <= 1; sign += 2)
+        {
+            float w = span - inner;
+            if (w < 0.85f) continue;
+            float u = sign * (inner + w * 0.5f);
+            b.Panel(Side.Front, u, winY - 0.14f, w + 0.26f, winH + 0.28f, 0.02f, p.TrimDark, p.TrimLight);
+            b.Panel(Side.Front, u, winY, w, winH, 0.045f, p.ShopGlassDark, p.ShopGlass);
+            int panes = Mathf.Max(1, Mathf.RoundToInt(w / 1.45f));
+            for (int i = 1; i < panes; i++)
+                b.Panel(Side.Front, u - w * 0.5f + w * i / panes, winY, 0.09f, winH, 0.06f, p.Trim, p.TrimLight);
+            b.Panel(Side.Front, u, BaseHeight, w + 0.2f, 0.34f, 0.035f, p.Base, p.Base);
+            // Interior light strip under the head of the display window.
+            b.Panel(Side.Front, u, winY + winH - 0.16f, w - 0.20f, 0.10f, 0.055f, p.Glass, p.Glass);
+        }
+
+        if (s.Sign == Sign.Marquee)
+        {
+            const float WordPx = 0.102f;
+            float wordW = ((s.Word.Length * 6 - 1) * WordPx) + 1.3f * WordPx;
+            float signHalf = wordW * 0.5f + 0.34f;
+            float mw = Mathf.Clamp(signHalf + 0.25f, 2.2f, s.Hw - 1.0f);
+            float slabY = Mathf.Min(s.Ground - 0.66f, 3.52f);
+            float depth = 1.05f, thick = 0.26f;
+            float zFront = -s.Hd - depth;
+            // Slab: accent top, dark sides, warm lit soffit.
+            b.Box(new Vector3(-mw, slabY, zFront), new Vector3(mw, slabY + thick, -s.Hd + 0.04f),
+                p.AccentDark, p.Accent, p.AccentDark, p.Glass);
+            // Fascia band with a centred ink sign panel and neon tube border.
+            float fy0 = slabY + thick, fh = 0.98f;
+            b.Box(new Vector3(-mw, fy0, zFront), new Vector3(mw, fy0 + fh, zFront + 0.18f),
+                p.Ink, p.Accent, p.Ink);
+            float frameOff = depth + 0.012f;
+            b.Panel(Side.Front, 0f, fy0 + 0.10f, signHalf * 2f, fh - 0.20f, frameOff - 0.006f, p.Ink, p.InkLight);
+            AddNeonFrame(b, Side.Front, -signHalf, signHalf, fy0 + 0.10f, fy0 + fh - 0.10f, frameOff, p.NeonA, 0.06f);
+            AddHorizontalWord(b, s.Word, 0f, fy0 + fh * 0.5f, zFront - 0.014f, WordPx, p.SignLit, p.Ink);
+            foreach (int sign in new[] { -1, 1 })
+            {
+                float px = sign * (mw - 0.30f);
+                b.Box(new Vector3(px - 0.075f, 0f, zFront + 0.10f), new Vector3(px + 0.075f, slabY, zFront + 0.25f),
+                    p.TrimDark, p.Trim, p.TrimDark);
+            }
+        }
+        else if (s.Awning)
+        {
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                float a = sign > 0 ? inner - 0.02f : -(span + 0.12f);
+                float c = sign > 0 ? span + 0.12f : -(inner - 0.02f);
+                AddAwning(b, s, Side.Front, a, c, 3.38f, 2.92f, 0.92f);
+            }
+        }
+    }
+
+    private static void AddAwning(KitBrush b, Spec s, Side side, float u0, float u1, float yTop, float yLow, float depth)
+    {
+        Palette p = s.Pal;
+        float len = u1 - u0;
+        if (len < 0.4f) return;
+        int n = Mathf.Max(1, Mathf.RoundToInt(len / 0.55f));
+        float step = len / n;
+        for (int i = 0; i < n; i++)
+        {
+            float a = u0 + step * i, c = a + step;
+            Color col = i % 2 == 0 ? p.Awning : p.AwningStripe;
+            b.Quad(b.Point(side, a, yTop), b.Point(side, c, yTop),
+                b.Point(side, c, yLow, depth), b.Point(side, a, yLow, depth), col, col, col, col);
+        }
+        // Valance and wall rail.
+        b.Wall(side, u0, u1, yLow - 0.26f, yLow, p.AwningDark, p.AwningDark, depth + 0.01f);
+        b.Wall(side, u0, u1, yTop - 0.04f, yTop + 0.10f, p.Trim, p.TrimLight, 0.02f);
+    }
+
+    private static void AddSideFrontage(KitBrush b, Spec s, Side side)
+    {
+        Palette p = s.Pal;
+        float half = s.Hd - 1.15f;
+        float winY = 0.95f, winH = 2.15f;
+
+        // One door toward the back, two stepped display windows toward the street corner.
+        float doorU = half * 0.58f;
+        b.Panel(side, doorU, BaseHeight - 0.02f, 1.24f, 2.60f, 0.02f, p.TrimDark, p.TrimLight);
+        b.Panel(side, doorU, BaseHeight, 1.04f, 2.48f, 0.045f, p.DoorDark, p.Door);
+        b.Panel(side, doorU, BaseHeight, 0.07f, 2.48f, 0.06f, p.Ink, p.Ink);
+
+        float left = -half, right = doorU - 0.85f;
+        float w = right - left;
+        if (w < 1.0f) return;
+        int panes = Mathf.Max(1, Mathf.RoundToInt(w / 2.2f));
+        float pw = w / panes;
+        for (int i = 0; i < panes; i++)
+        {
+            float u = left + pw * (i + 0.5f);
+            b.Panel(side, u, winY - 0.12f, pw - 0.20f, winH + 0.24f, 0.02f, p.TrimDark, p.TrimLight);
+            b.Panel(side, u, winY, pw - 0.36f, winH, 0.045f, p.ShopGlassDark, p.ShopGlass);
+            b.Panel(side, u, winY, 0.085f, winH, 0.06f, p.Trim, p.TrimLight);
+            b.Panel(side, u, BaseHeight, pw - 0.24f, 0.32f, 0.035f, p.Base, p.Base);
+        }
+    }
+
+    private static void AddBackService(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        float half = s.Hw - 1.15f;
+        // Service door with a small hood.
+        float du = -half * 0.55f;
+        b.Panel(Side.Back, du, BaseHeight - 0.02f, 1.30f, 2.45f, 0.02f, p.TrimDark, p.TrimLight);
+        b.Panel(Side.Back, du, BaseHeight, 1.10f, 2.35f, 0.045f, p.DoorDark, p.Door);
+        b.Panel(Side.Back, du, 3.12f, 1.70f, 0.10f, 0.22f, p.Fin, p.FinLight);
+        // Loading bay shutter beside it.
+        b.Panel(Side.Back, half * 0.35f, BaseHeight, 2.30f, 2.45f, 0.02f, p.TrimDark, p.TrimLight);
+        b.Panel(Side.Back, half * 0.35f, BaseHeight + 0.08f, 2.10f, 2.29f, 0.045f, p.Base, p.InkLight);
+        for (int i = 1; i < 4; i++)
+            b.Panel(Side.Back, half * 0.35f, BaseHeight + 0.08f + i * 0.57f, 2.10f, 0.05f, 0.055f, p.Ink, p.Ink);
+    }
+
+    private static void AddUpperFloors(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        // A thin accent string course marks every floor line on all four faces.
+        for (int f = 1; f <= s.Floors; f++)
+        {
+            float y = s.Ground + f * s.FloorH;
+            b.Box(new Vector3(-s.Hw - 0.05f, y - 0.15f, -s.Hd - 0.05f), new Vector3(s.Hw + 0.05f, y + 0.02f, s.Hd + 0.05f),
+                p.AccentDark, p.Accent, p.Accent);
+        }
+        Side[] faces = { Side.Front, Side.Back, Side.Left, Side.Right };
+        for (int sideIndex = 0; sideIndex < faces.Length; sideIndex++)
+        {
+            Side side = faces[sideIndex];
+            bool front = side == Side.Front;
+            bool back = side == Side.Back;
+            float half = (side is Side.Front or Side.Back) ? s.Hw : s.Hd;
+            int cols = front ? s.WinCols : (back ? Mathf.Max(2, s.WinCols - 1) : s.SideCols);
+            float usable = Mathf.Max(1f, half - 1.18f);
+            float ww = cols >= 4 ? 1.02f : 1.22f;
+            float wh = 1.60f;
+
+            for (int f = 0; f < s.Floors; f++)
+            {
+                float floorBase = s.Ground + f * s.FloorH;
+                if (s.Ribbon)
+                {
+                    AddRibbonBand(b, s, side, -usable, usable, floorBase + 0.92f, 1.70f, f, sideIndex);
+                    continue;
+                }
+                float sill = floorBase + 0.98f;
+                for (int c = 0; c < cols; c++)
+                {
+                    float u = cols == 1 ? 0f : -usable + 2f * usable * c / (cols - 1);
+                    // Fins own the outer columns on narrow facades.
+                    if (s.CenterFin && front && cols % 2 == 1 && c == cols / 2) continue;
+                    bool lit = IsLit(s.Id, f, c, sideIndex);
+                    AddWindow(b, s, side, u, sill, ww, wh, lit);
+                    if (s.Eyebrows && !back)
+                        AddEyebrow(b, s, side, u, sill + wh + 0.14f, ww + 0.62f, front ? 0.58f : 0.32f, lit && (c + f) % 2 == 0);
+                }
+            }
+        }
+    }
+
+    private static bool IsLit(int id, int floor, int cell, int face)
+    {
+        int h = id * 37 + floor * 19 + cell * 7 + face * 13 + floor * cell * 3;
+        h = (h ^ (h >> 3)) * 5;
+        return ((h >> 2) & 7) < 4;
+    }
+
+    private static void AddWindow(KitBrush b, Spec s, Side side, float u, float sill, float w, float h, bool lit)
+    {
+        Palette p = s.Pal;
+        b.Panel(side, u, sill - 0.10f, w + 0.20f, h + 0.20f, 0.025f, p.TrimDark, p.TrimLight);
+        if (lit) b.Panel(side, u, sill, w, h, 0.05f, p.GlassDark, p.Glass);
+        else b.Panel(side, u, sill, w, h, 0.05f, p.GlassOffDark, p.GlassOff);
+        b.Panel(side, u, sill, 0.075f, h, 0.062f, p.Trim, p.TrimLight);
+        b.Panel(side, u, sill + h * 0.52f, w, 0.055f, 0.06f, p.Trim, p.Trim);
+        b.Pier(side, u, sill - 0.14f, sill - 0.04f, w + 0.36f, 0.15f, p.TrimDark, p.TrimLight, p.TrimDark);
+    }
+
+    private static void AddEyebrow(KitBrush b, Spec s, Side side, float u, float y, float width, float depth, bool neon)
+    {
+        Palette p = s.Pal;
+        b.Pier(side, u, y, y + 0.14f, width, depth, p.AccentDark, p.AccentLight, p.Accent);
+        // Dark underside reads as the shadow under the ledge.
+        b.Panel(side, u, y - 0.04f, width - 0.06f, 0.04f, depth - 0.03f, p.AccentDark, p.AccentDark);
+        if (neon)
+            b.Panel(side, u, y - 0.095f, width - 0.16f, 0.055f, depth - 0.055f, p.NeonB, p.NeonB);
+    }
+
+    private static void AddRibbonBand(KitBrush b, Spec s, Side side, float u0, float u1, float y, float h, int floor, int face)
+    {
+        Palette p = s.Pal;
+        float w = u1 - u0;
+        b.Panel(side, (u0 + u1) * 0.5f, y - 0.12f, w + 0.24f, h + 0.24f, 0.02f, p.TrimDark, p.Trim);
+        int bays = Mathf.Max(2, Mathf.RoundToInt(w / 1.7f));
+        for (int i = 0; i < bays; i++)
+        {
+            float a = u0 + w * i / bays;
+            float c = u0 + w * (i + 1) / bays;
+            bool lit = IsLit(s.Id, floor, i, face + 5);
+            Color lo = lit ? p.GlassDark : p.GlassOffDark;
+            Color hi = lit ? p.Glass : p.GlassOff;
+            b.Quad(b.Point(side, a + 0.05f, y, 0.05f), b.Point(side, c - 0.05f, y, 0.05f),
+                b.Point(side, c - 0.05f, y + h, 0.05f), b.Point(side, a + 0.05f, y + h, 0.05f), lo, lo, hi, hi);
+        }
+        for (int i = 1; i < bays; i++)
+            b.Panel(side, u0 + w * i / bays, y, 0.12f, h, 0.062f, p.Trim, p.TrimLight);
+        if (side != Side.Back)
+            AddEyebrow(b, s, side, (u0 + u1) * 0.5f, y + h + 0.14f, w + 0.6f, side == Side.Front ? 0.62f : 0.34f, floor % 2 == 0);
+    }
+
+    private static void AddFins(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        if (s.Fins)
+        {
+            float topY = s.Top + 0.52f;
+            foreach (int sign in new[] { -1, 1 })
+            {
+                float fu = sign * (s.Hw - 0.42f);
+                b.Pier(Side.Front, fu, BaseHeight, topY, 0.62f, 0.28f, p.Fin, p.FinLight, p.Fin);
+                b.Pier(Side.Front, fu, topY - 0.12f, topY + 0.07f, 0.70f, 0.33f, p.NeonA, p.NeonA, p.NeonB);
+                b.Panel(Side.Front, fu, 1.05f, 0.075f, topY - 1.25f, 0.295f, p.NeonB, p.NeonB);
+
+                Side side = sign < 0 ? Side.Left : Side.Right;
+                float su = sign * (s.Hd - 0.42f);
+                b.Pier(side, su, BaseHeight, topY, 0.62f, 0.22f, p.Fin, p.FinLight, p.Fin);
+                b.Pier(side, su, topY - 0.12f, topY + 0.07f, 0.70f, 0.27f, p.NeonA, p.NeonA, p.NeonB);
+            }
+        }
+        if (s.CenterFin)
+        {
+            float y0 = s.Ground + 0.35f;
+            b.Pier(Side.Front, 0f, y0, s.Top + 0.86f, 0.68f, 0.34f, p.Fin, p.FinLight, p.Fin);
+            b.Pier(Side.Front, 0f, s.Top + 0.74f, s.Top + 0.96f, 0.76f, 0.39f, p.NeonA, p.NeonA, p.NeonB);
+            b.Panel(Side.Front, 0f, y0 + 0.6f, 0.08f, s.Top - y0 - 0.9f, 0.355f, p.NeonA, p.NeonA);
+        }
+    }
+
+    private static void AddRoofCrown(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        float top = s.Top, hw = s.Hw, hd = s.Hd;
+        const float ph = 0.42f, pw = 0.36f;
+
+        // Parapet cap around the roof deck.
+        b.Box(new Vector3(-hw, top, -hd), new Vector3(hw, top + ph, -hd + pw), p.Trim, p.TrimLight, p.TrimDark);
+        b.Box(new Vector3(-hw, top, hd - pw), new Vector3(hw, top + ph, hd), p.Trim, p.TrimLight, p.TrimDark);
+        b.Box(new Vector3(-hw, top, -hd + pw), new Vector3(-hw + pw, top + ph, hd - pw), p.Trim, p.TrimLight, p.TrimDark);
+        b.Box(new Vector3(hw - pw, top, -hd + pw), new Vector3(hw, top + ph, hd - pw), p.Trim, p.TrimLight, p.TrimDark);
+
+        // Neon rope outlining the parapet cap: a full ring on the open crowns
+        // and the street edge only on the raised ones, which carry their own.
+        const float tube = 0.09f;
+        float ty = top + ph;
+        b.Box(new Vector3(-hw - 0.02f, ty, -hd - 0.035f), new Vector3(hw + 0.02f, ty + tube, -hd + 0.06f), p.NeonA, p.NeonB, p.NeonB);
+        if (s.Crown is Crown.Deck or Crown.TwinPylon)
+        {
+            b.Box(new Vector3(-hw - 0.02f, ty, hd - 0.06f), new Vector3(hw + 0.02f, ty + tube, hd + 0.035f), p.NeonA, p.NeonB, p.NeonB);
+            b.Box(new Vector3(-hw - 0.035f, ty, -hd), new Vector3(-hw + 0.06f, ty + tube, hd), p.NeonA, p.NeonB, p.NeonB);
+            b.Box(new Vector3(hw - 0.06f, ty, -hd), new Vector3(hw + 0.035f, ty + tube, hd), p.NeonA, p.NeonB, p.NeonB);
+        }
+
+        switch (s.Crown)
+        {
+            case Crown.Slab:
+                // Raised accent parapet panel with a neon crest.
+                b.Box(new Vector3(-hw + 0.55f, top + ph, -hd), new Vector3(hw - 0.55f, top + ph + 0.62f, -hd + 0.52f),
+                    p.Accent, p.AccentLight, p.Accent);
+                b.Box(new Vector3(-hw + 0.72f, top + ph + 0.62f, -hd - 0.02f), new Vector3(hw - 0.72f, top + ph + 0.76f, -hd + 0.14f),
+                    p.NeonA, p.NeonA, p.NeonB);
+                break;
+
+            case Crown.Stepped:
+                // Three-step deco parapet rising to a lit centre crest.
+                b.Box(new Vector3(-2.35f, top + ph, -hd), new Vector3(2.35f, top + ph + 0.62f, -hd + 0.60f),
+                    p.Accent, p.AccentLight, p.Accent);
+                b.Box(new Vector3(-hw + 0.85f, top + ph, -hd), new Vector3(-2.50f, top + ph + 0.34f, -hd + 0.52f),
+                    p.AccentDark, p.Accent, p.AccentDark);
+                b.Box(new Vector3(2.50f, top + ph, -hd), new Vector3(hw - 0.85f, top + ph + 0.34f, -hd + 0.52f),
+                    p.AccentDark, p.Accent, p.AccentDark);
+                b.Box(new Vector3(-2.25f, top + ph + 0.62f, -hd - 0.02f), new Vector3(2.25f, top + ph + 0.74f, -hd + 0.10f),
+                    p.NeonA, p.NeonA, p.NeonB);
+                b.Box(new Vector3(-1.20f, top + ph + 0.62f, -hd + 0.06f), new Vector3(1.20f, top + ph + 1.20f, -hd + 0.46f),
+                    p.Accent, p.AccentLight, p.Accent);
+                b.Box(new Vector3(-1.05f, top + ph + 1.20f, -hd + 0.02f), new Vector3(1.05f, top + ph + 1.32f, -hd + 0.16f),
+                    p.NeonA, p.NeonA, p.NeonB);
+                break;
+
+            case Crown.Deck:
+                // Corner pylons on the streamline deck crown.
+                foreach (int sign in new[] { -1, 1 })
+                {
+                    float x = sign * (hw - 0.92f);
+                    b.Box(new Vector3(x - 0.46f, top, -hd), new Vector3(x + 0.46f, top + ph + 0.95f, -hd + 0.66f),
+                        p.Accent, p.AccentLight, p.Accent);
+                    b.Box(new Vector3(x - 0.52f, top + ph + 0.95f, -hd - 0.02f), new Vector3(x + 0.52f, top + ph + 1.07f, -hd + 0.16f),
+                        p.NeonA, p.NeonA, p.NeonB);
+                }
+                break;
+
+            case Crown.Ziggurat:
+                {
+                    // Three stepped setbacks plus a lit mast: the district landmark.
+                    float t1 = top + 2.40f, t2 = top + 4.10f, t3 = top + 5.20f;
+                    float hx1 = hw - 0.90f, hz1 = hd - 0.80f;
+                    b.Box(new Vector3(-hx1, top, -hz1), new Vector3(hx1, t1, hz1), p.Wall, p.WallLight, p.WallShade);
+                    b.Box(new Vector3(-hx1 - 0.04f, t1, -hz1 - 0.04f), new Vector3(hx1 + 0.04f, t1 + 0.16f, hz1 + 0.04f),
+                        p.NeonA, p.NeonB, p.NeonB);
+                    float hx2 = hx1 - 1.00f, hz2 = hz1 - 0.90f;
+                    b.Box(new Vector3(-hx2, t1, -hz2), new Vector3(hx2, t2, hz2), p.Accent, p.AccentLight, p.Accent);
+                    b.Box(new Vector3(-hx2 - 0.04f, t2, -hz2 - 0.04f), new Vector3(hx2 + 0.04f, t2 + 0.16f, hz2 + 0.04f),
+                        p.NeonA, p.NeonB, p.NeonB);
+                    float hx3 = Mathf.Max(1.0f, hx2 - 0.85f), hz3 = Mathf.Max(1.0f, hz2 - 0.75f);
+                    b.Box(new Vector3(-hx3, t2, -hz3), new Vector3(hx3, t3, hz3), p.Fin, p.FinLight, p.Fin);
+                    b.Box(new Vector3(-hx3 - 0.03f, t3, -hz3 - 0.03f), new Vector3(hx3 + 0.03f, t3 + 0.12f, hz3 + 0.03f),
+                        p.NeonA, p.NeonB, p.NeonB);
+                    b.Box(new Vector3(-0.12f, t3 + 0.12f, -0.12f), new Vector3(0.12f, t3 + 2.05f, 0.12f), p.FinDark, p.Fin, p.FinDark);
+                    b.Box(new Vector3(-0.34f, t3 + 2.05f, -0.32f), new Vector3(0.34f, t3 + 2.62f, 0.32f), p.NeonA, p.NeonA, p.NeonA);
+                    // Lit window slits on the first setback, front and sides.
+                    float z1 = -hz1 - 0.045f;
+                    for (int i = -2; i <= 2; i++)
+                    {
+                        float x = i * 1.45f;
+                        b.Quad(new Vector3(x - 0.40f, top + 0.62f, z1), new Vector3(x + 0.40f, top + 0.62f, z1),
+                            new Vector3(x + 0.40f, top + 1.78f, z1), new Vector3(x - 0.40f, top + 1.78f, z1),
+                            p.GlassDark, p.GlassDark, p.Glass, p.Glass);
+                    }
+                    foreach (int sign in new[] { -1, 1 })
+                    {
+                        float x1 = sign * (hx1 + 0.045f);
+                        for (int i = -1; i <= 1; i++)
+                        {
+                            float z = i * 2.0f;
+                            b.Quad(new Vector3(x1, top + 0.62f, z - 0.42f), new Vector3(x1, top + 0.62f, z + 0.42f),
+                                new Vector3(x1, top + 1.78f, z + 0.42f), new Vector3(x1, top + 1.78f, z - 0.42f),
+                                p.GlassDark, p.GlassDark, p.Glass, p.Glass);
+                        }
+                    }
+                    break;
+                }
+
+            case Crown.Spire:
+                {
+                    // Crown block with neon ribs, stepped cap and a tall lit mast.
+                    const float ch = 2.80f;
+                    b.Box(new Vector3(-1.55f, top, -1.30f), new Vector3(1.55f, top + ch, 1.30f), p.Accent, p.AccentLight, p.Accent);
+                    b.Box(new Vector3(-1.68f, top + ch, -1.43f), new Vector3(1.68f, top + ch + 0.18f, 1.43f), p.NeonA, p.NeonB, p.NeonB);
+                    b.Box(new Vector3(-0.95f, top + ch, -0.85f), new Vector3(0.95f, top + ch + 0.90f, 0.85f), p.Fin, p.FinLight, p.Fin);
+                    b.Box(new Vector3(-1.05f, top + ch + 0.90f, -0.95f), new Vector3(1.05f, top + ch + 1.06f, 0.95f), p.NeonA, p.NeonB, p.NeonB);
+                    b.Box(new Vector3(-0.13f, top + ch + 1.06f, -0.13f), new Vector3(0.13f, top + ch + 3.30f, 0.13f), p.FinDark, p.Fin, p.FinDark);
+                    b.Box(new Vector3(-0.36f, top + ch + 3.30f, -0.32f), new Vector3(0.36f, top + ch + 3.90f, 0.32f), p.NeonA, p.NeonA, p.NeonA);
+                    foreach (int sign in new[] { -1, 1 })
+                    {
+                        float x = sign * 1.28f;
+                        b.Box(new Vector3(x - 0.07f, top + 0.30f, -1.38f), new Vector3(x + 0.07f, top + ch - 0.06f, -1.30f), p.NeonB, p.NeonB, p.NeonB);
+                        float x2 = sign * 1.28f;
+                        b.Box(new Vector3(x2 - 0.06f, top + 0.40f, 1.30f), new Vector3(x2 + 0.06f, top + ch - 0.10f, 1.37f), p.NeonB, p.NeonB, p.NeonB);
+                    }
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        float x = i * 0.84f;
+                        b.Quad(new Vector3(x - 0.22f, top + 0.46f, -1.34f), new Vector3(x + 0.22f, top + 0.46f, -1.34f),
+                            new Vector3(x + 0.22f, top + 1.95f, -1.34f), new Vector3(x - 0.22f, top + 1.95f, -1.34f),
+                            p.GlassDark, p.GlassDark, p.Glass, p.Glass);
+                    }
+                    break;
+                }
+
+            case Crown.TwinPylon:
+                {
+                    // Twin neon-ribbed pylons bridge a stepped centre.
+                    foreach (int sign in new[] { -1, 1 })
+                    {
+                        float x = sign * (hw - 1.28f);
+                        b.Box(new Vector3(x - 0.58f, top, -hd), new Vector3(x + 0.58f, top + ph + 3.30f, -hd + 0.82f),
+                            p.Fin, p.FinLight, p.Fin);
+                        b.Box(new Vector3(x - 0.66f, top + ph + 3.30f, -hd - 0.03f), new Vector3(x + 0.66f, top + ph + 3.58f, -hd + 0.16f),
+                            p.NeonA, p.NeonA, p.NeonB);
+                        b.Box(new Vector3(x - 0.08f, top + 0.20f, -hd - 0.05f), new Vector3(x + 0.08f, top + ph + 3.20f, -hd + 0.02f),
+                            p.NeonB, p.NeonB, p.NeonB);
+                    }
+                    b.Box(new Vector3(-hw + 2.05f, top, -hd), new Vector3(hw - 2.05f, top + ph + 0.55f, -hd + 0.55f),
+                        p.Accent, p.AccentLight, p.Accent);
+                    b.Box(new Vector3(-hw + 2.35f, top + ph + 0.55f, -hd), new Vector3(hw - 2.35f, top + ph + 1.15f, -hd + 0.45f),
+                        p.Accent, p.AccentLight, p.Accent);
+                    b.Box(new Vector3(-hw + 2.5f, top + ph + 1.15f, -hd - 0.02f), new Vector3(hw - 2.5f, top + ph + 1.26f, -hd + 0.12f),
+                        p.NeonA, p.NeonA, p.NeonB);
+                    break;
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- signs
+
+    private static void AddNeonFrame(KitBrush b, Side side, float u0, float u1, float y0, float y1, float offset, Color c, float t)
+    {
+        float uc = (u0 + u1) * 0.5f;
+        b.Panel(side, uc, y0, u1 - u0, t, offset, c, c);
+        b.Panel(side, uc, y1 - t, u1 - u0, t, offset, c, c);
+        b.Panel(side, u0 + t * 0.5f, y0, t, y1 - y0, offset, c, c);
+        b.Panel(side, u1 - t * 0.5f, y0, t, y1 - y0, offset, c, c);
+    }
+
+    private static void AddRoofSign(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        const float px = 0.175f;
+        int n = s.Word.Length;
+        float width = ((n * 6 - 1) * px) + 1.3f * px;
+        float height = 9.2f * px;
+        float baseY = s.Top + 0.42f + 0.42f;
+        float z = -s.Hd + 0.80f;
+        // Steel posts either side of the board, with a cross rail behind it.
+        foreach (int sign in new[] { -1, 1 })
+        {
+            float x = sign * width * 0.36f;
+            b.Box(new Vector3(x - 0.08f, s.Top, z + 0.16f), new Vector3(x + 0.08f, baseY + height * 0.5f, z + 0.32f),
+                p.FinDark, p.Fin, p.FinDark);
+        }
+        b.Box(new Vector3(-width * 0.36f, baseY + height * 0.5f - 0.07f, z + 0.18f), new Vector3(width * 0.36f, baseY + height * 0.5f + 0.07f, z + 0.30f),
+            p.FinDark, p.Fin, p.FinDark);
+        AddHorizontalWord(b, s.Word, 0f, baseY + height * 0.5f, z, px, p.SignLit, p.Ink);
+        float half = width * 0.5f + 0.12f;
+        b.Box(new Vector3(-half, baseY + height + 0.08f, z), new Vector3(half, baseY + height + 0.19f, z + 0.10f),
+            p.NeonA, p.NeonA, p.NeonB);
+        b.Box(new Vector3(-half, baseY - 0.19f, z), new Vector3(half, baseY - 0.08f, z + 0.10f),
+            p.NeonB, p.NeonB, p.NeonB);
+    }
+
+    private static void AddBladeSign(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        string word = s.Word;
+        int n = word.Length;
+        const float px = 0.155f;
+        const int cell = 8;                       // 7 glyph rows + 1 gap row
+        float boardH = n * cell * px + px * 1.4f;
+        float boardW = px * 6.2f;
+        float bx = s.Hw - 1.02f;
+        float bz = -s.Hd - 0.22f;
+        const float thick = 0.18f;
+        float bottom = s.Ground + 0.42f;
+        float top = bottom + boardH;
+
+        b.Box(new Vector3(bx - thick * 0.5f, bottom, bz - boardW * 0.5f), new Vector3(bx + thick * 0.5f, top, bz + boardW * 0.5f),
+            p.Accent, p.AccentDark, p.AccentDark);
+
+        foreach (int face in new[] { -1, 1 })
+        {
+            float xInk = bx + face * (thick * 0.5f + 0.012f);
+            b.Quad(new Vector3(xInk, bottom + 0.07f, bz - boardW * 0.5f + 0.07f),
+                new Vector3(xInk, bottom + 0.07f, bz + boardW * 0.5f - 0.07f),
+                new Vector3(xInk, top - 0.07f, bz + boardW * 0.5f - 0.07f),
+                new Vector3(xInk, top - 0.07f, bz - boardW * 0.5f + 0.07f), p.Ink);
+            float xLit = bx + face * (thick * 0.5f + 0.03f);
+            float letterTop = top - px * 1.15f;
+            float zStart = bz - px * 2.5f;
+            for (int i = 0; i < n; i++)
+            {
+                byte[] glyph = Glyph(word[i]);
+                if (glyph == null) continue;
+                for (int r = 0; r < 7; r++)
+                for (int c = 0; c < 5; c++)
+                {
+                    if ((glyph[r] & (16 >> c)) == 0) continue;
+                    float y = letterTop - (i * cell + r + 1) * px;
+                    float zz = zStart + c * px;
+                    float w = px * 0.86f;
+                    b.Quad(new Vector3(xLit, y, zz), new Vector3(xLit, y, zz + w),
+                        new Vector3(xLit, y + w, zz + w), new Vector3(xLit, y + w, zz), p.SignLit);
+                }
+            }
+        }
+        // Neon tube cap on top of the blade and a lamp strip below it.
+        const float capH = 0.10f;
+        b.Box(new Vector3(bx - thick * 0.5f - 0.03f, top, bz - boardW * 0.5f - 0.03f), new Vector3(bx + thick * 0.5f + 0.03f, top + capH, bz + boardW * 0.5f + 0.03f),
+            p.NeonA, p.NeonB, p.NeonB);
+        b.Box(new Vector3(bx - thick * 0.5f - 0.03f, bottom - capH, bz - boardW * 0.5f - 0.03f), new Vector3(bx + thick * 0.5f + 0.03f, bottom, bz + boardW * 0.5f + 0.03f),
+            p.NeonB, p.NeonB, p.NeonB);
+        // Steel brackets tying the blade back to the facade.
+        foreach (float by in new[] { bottom + 0.45f, top - 0.45f })
+            b.Box(new Vector3(bx - 0.05f, by - 0.06f, -s.Hd - 0.04f), new Vector3(bx + 0.05f, by + 0.06f, -s.Hd + 0.06f), p.FinDark, p.Fin, p.FinDark);
+    }
+
+    private static void AddHorizontalWord(KitBrush b, string word, float centerU, float centerY, float z, float pixel, Color lit, Color ink)
+    {
+        int n = word.Length;
+        if (n == 0) return;
+        float width = ((n * 6 - 1) * pixel) + 1.3f * pixel;
+        float height = 9.2f * pixel;
+        b.Box(new Vector3(centerU - width * 0.5f, centerY - height * 0.5f, z + 0.02f),
+            new Vector3(centerU + width * 0.5f, centerY + height * 0.5f, z + 0.16f), ink, ink, ink);
+        float startX = centerU - (n * 6 - 1) * pixel * 0.5f;
+        float topY = centerY + 3.5f * pixel;
+        float w = pixel * 0.86f;
+        for (int i = 0; i < n; i++)
+        {
+            byte[] glyph = Glyph(word[i]);
+            if (glyph == null) continue;
+            for (int r = 0; r < 7; r++)
+            for (int c = 0; c < 5; c++)
+            {
+                if ((glyph[r] & (16 >> c)) == 0) continue;
+                float x = startX + i * 6 * pixel + c * pixel;
+                float y = topY - (r + 1) * pixel;
+                b.Quad(new Vector3(x, y, z), new Vector3(x + w, y, z), new Vector3(x + w, y + w, z), new Vector3(x, y + w, z), lit);
+            }
+        }
+    }
+
+    // 5x7 pixel glyphs, five bits per row with the top bit on the left.
+    private static readonly Dictionary<char, byte[]> Glyphs = new()
+    {
+        ['A'] = new byte[] { 14, 17, 17, 31, 17, 17, 17 },
+        ['B'] = new byte[] { 30, 17, 17, 30, 17, 17, 30 },
+        ['C'] = new byte[] { 14, 17, 16, 16, 16, 17, 14 },
+        ['D'] = new byte[] { 30, 17, 17, 17, 17, 17, 30 },
+        ['E'] = new byte[] { 31, 16, 16, 30, 16, 16, 31 },
+        ['F'] = new byte[] { 31, 16, 16, 30, 16, 16, 16 },
+        ['G'] = new byte[] { 14, 17, 16, 23, 17, 17, 14 },
+        ['H'] = new byte[] { 17, 17, 17, 31, 17, 17, 17 },
+        ['I'] = new byte[] { 14, 4, 4, 4, 4, 4, 14 },
+        ['J'] = new byte[] { 7, 2, 2, 2, 2, 18, 12 },
+        ['K'] = new byte[] { 17, 18, 20, 24, 20, 18, 17 },
+        ['L'] = new byte[] { 16, 16, 16, 16, 16, 16, 31 },
+        ['M'] = new byte[] { 17, 27, 21, 21, 17, 17, 17 },
+        ['N'] = new byte[] { 17, 25, 21, 19, 17, 17, 17 },
+        ['O'] = new byte[] { 14, 17, 17, 17, 17, 17, 14 },
+        ['P'] = new byte[] { 30, 17, 17, 30, 16, 16, 16 },
+        ['Q'] = new byte[] { 14, 17, 17, 17, 21, 18, 13 },
+        ['R'] = new byte[] { 30, 17, 17, 30, 20, 18, 17 },
+        ['S'] = new byte[] { 14, 17, 16, 14, 1, 17, 14 },
+        ['T'] = new byte[] { 31, 4, 4, 4, 4, 4, 4 },
+        ['U'] = new byte[] { 17, 17, 17, 17, 17, 17, 14 },
+        ['V'] = new byte[] { 17, 17, 17, 17, 17, 10, 4 },
+        ['W'] = new byte[] { 17, 17, 17, 21, 21, 27, 17 },
+        ['X'] = new byte[] { 17, 17, 10, 4, 10, 17, 17 },
+        ['Y'] = new byte[] { 17, 17, 10, 4, 4, 4, 4 },
+        ['Z'] = new byte[] { 31, 1, 2, 4, 8, 16, 31 },
+    };
+
+    private static byte[] Glyph(char ch) => Glyphs.TryGetValue(char.ToUpperInvariant(ch), out byte[] glyph) ? glyph : null;
+
+    // -------------------------------------------------------------- palettes
+
+    private sealed class Palette
+    {
+        public Color Wall, WallLight, WallDark, WallShade;
+        public Color Accent, AccentLight, AccentDark;
+        public Color Trim, TrimLight, TrimDark;
+        public Color Fin, FinLight, FinDark;
+        public Color Roof, RoofDark;
+        public Color NeonA, NeonB;
+        public Color Glass, GlassDark, GlassOff, GlassOffDark;
+        public Color ShopGlass, ShopGlassDark;
+        public Color Door, DoorDark;
+        public Color Awning, AwningDark, AwningStripe;
+        public Color Ink, InkLight, Base;
+        public Color SignLit;
+    }
+
+    private static class Palettes
+    {
+        public static Palette Pink() => new()
+        {
+            Wall = new Color(0.96f, 0.72f, 0.78f), WallLight = new Color(1.00f, 0.82f, 0.86f), WallDark = new Color(0.78f, 0.52f, 0.60f), WallShade = new Color(0.86f, 0.62f, 0.69f),
+            Accent = new Color(0.93f, 0.52f, 0.58f), AccentLight = new Color(0.98f, 0.66f, 0.68f), AccentDark = new Color(0.72f, 0.36f, 0.44f),
+            Trim = new Color(0.98f, 0.93f, 0.86f), TrimLight = new Color(1.00f, 0.97f, 0.92f), TrimDark = new Color(0.82f, 0.74f, 0.68f),
+            Fin = new Color(0.98f, 0.80f, 0.84f), FinLight = new Color(1.00f, 0.90f, 0.92f), FinDark = new Color(0.82f, 0.58f, 0.66f),
+            Roof = new Color(0.74f, 0.50f, 0.58f), RoofDark = new Color(0.58f, 0.38f, 0.46f),
+            NeonA = new Color(0.34f, 0.98f, 1.00f), NeonB = new Color(1.00f, 0.38f, 0.74f),
+            Glass = new Color(1.00f, 0.86f, 0.56f), GlassDark = new Color(0.62f, 0.34f, 0.24f),
+            GlassOff = new Color(0.24f, 0.30f, 0.52f), GlassOffDark = new Color(0.10f, 0.13f, 0.28f),
+            ShopGlass = new Color(0.98f, 0.78f, 0.50f), ShopGlassDark = new Color(0.46f, 0.24f, 0.18f),
+            Door = new Color(0.62f, 0.58f, 0.52f), DoorDark = new Color(0.28f, 0.20f, 0.18f),
+            Awning = new Color(0.96f, 0.62f, 0.72f), AwningDark = new Color(0.78f, 0.44f, 0.56f), AwningStripe = new Color(1.00f, 0.94f, 0.90f),
+            Ink = new Color(0.10f, 0.06f, 0.14f), InkLight = new Color(0.22f, 0.14f, 0.28f), Base = new Color(0.56f, 0.36f, 0.42f),
+            SignLit = new Color(1.00f, 0.90f, 0.62f),
+        };
+
+        public static Palette Mint() => new()
+        {
+            Wall = new Color(0.72f, 0.92f, 0.86f), WallLight = new Color(0.84f, 0.98f, 0.94f), WallDark = new Color(0.52f, 0.74f, 0.70f), WallShade = new Color(0.62f, 0.82f, 0.78f),
+            Accent = new Color(0.46f, 0.80f, 0.76f), AccentLight = new Color(0.62f, 0.90f, 0.86f), AccentDark = new Color(0.30f, 0.60f, 0.58f),
+            Trim = new Color(0.96f, 0.98f, 0.96f), TrimLight = new Color(1.00f, 1.00f, 1.00f), TrimDark = new Color(0.78f, 0.84f, 0.82f),
+            Fin = new Color(0.80f, 0.96f, 0.92f), FinLight = new Color(0.90f, 1.00f, 0.98f), FinDark = new Color(0.58f, 0.78f, 0.74f),
+            Roof = new Color(0.54f, 0.72f, 0.70f), RoofDark = new Color(0.40f, 0.56f, 0.56f),
+            NeonA = new Color(1.00f, 0.42f, 0.78f), NeonB = new Color(0.36f, 0.96f, 1.00f),
+            Glass = new Color(0.98f, 0.88f, 0.62f), GlassDark = new Color(0.54f, 0.34f, 0.26f),
+            GlassOff = new Color(0.22f, 0.32f, 0.50f), GlassOffDark = new Color(0.09f, 0.14f, 0.26f),
+            ShopGlass = new Color(0.96f, 0.80f, 0.56f), ShopGlassDark = new Color(0.40f, 0.24f, 0.20f),
+            Door = new Color(0.64f, 0.62f, 0.54f), DoorDark = new Color(0.28f, 0.22f, 0.18f),
+            Awning = new Color(0.56f, 0.84f, 0.80f), AwningDark = new Color(0.38f, 0.64f, 0.62f), AwningStripe = new Color(0.96f, 0.98f, 0.96f),
+            Ink = new Color(0.06f, 0.12f, 0.16f), InkLight = new Color(0.14f, 0.26f, 0.30f), Base = new Color(0.36f, 0.54f, 0.54f),
+            SignLit = new Color(1.00f, 0.90f, 0.62f),
+        };
+
+        public static Palette Peach() => new()
+        {
+            Wall = new Color(0.98f, 0.78f, 0.64f), WallLight = new Color(1.00f, 0.88f, 0.76f), WallDark = new Color(0.82f, 0.58f, 0.46f), WallShade = new Color(0.90f, 0.68f, 0.56f),
+            Accent = new Color(0.92f, 0.60f, 0.42f), AccentLight = new Color(0.98f, 0.74f, 0.58f), AccentDark = new Color(0.72f, 0.42f, 0.30f),
+            Trim = new Color(1.00f, 0.94f, 0.84f), TrimLight = new Color(1.00f, 0.98f, 0.92f), TrimDark = new Color(0.84f, 0.74f, 0.64f),
+            Fin = new Color(1.00f, 0.84f, 0.72f), FinLight = new Color(1.00f, 0.92f, 0.84f), FinDark = new Color(0.84f, 0.64f, 0.52f),
+            Roof = new Color(0.78f, 0.56f, 0.46f), RoofDark = new Color(0.60f, 0.42f, 0.34f),
+            NeonA = new Color(0.30f, 0.94f, 1.00f), NeonB = new Color(1.00f, 0.56f, 0.28f),
+            Glass = new Color(1.00f, 0.84f, 0.52f), GlassDark = new Color(0.64f, 0.32f, 0.20f),
+            GlassOff = new Color(0.26f, 0.26f, 0.48f), GlassOffDark = new Color(0.11f, 0.11f, 0.26f),
+            ShopGlass = new Color(0.98f, 0.76f, 0.46f), ShopGlassDark = new Color(0.48f, 0.24f, 0.16f),
+            Door = new Color(0.66f, 0.58f, 0.48f), DoorDark = new Color(0.30f, 0.22f, 0.16f),
+            Awning = new Color(0.96f, 0.68f, 0.52f), AwningDark = new Color(0.78f, 0.48f, 0.36f), AwningStripe = new Color(1.00f, 0.94f, 0.84f),
+            Ink = new Color(0.16f, 0.07f, 0.06f), InkLight = new Color(0.30f, 0.15f, 0.12f), Base = new Color(0.58f, 0.40f, 0.32f),
+            SignLit = new Color(1.00f, 0.92f, 0.66f),
+        };
+
+        public static Palette Lilac() => new()
+        {
+            Wall = new Color(0.80f, 0.74f, 0.96f), WallLight = new Color(0.90f, 0.86f, 1.00f), WallDark = new Color(0.58f, 0.52f, 0.78f), WallShade = new Color(0.70f, 0.64f, 0.88f),
+            Accent = new Color(0.62f, 0.52f, 0.92f), AccentLight = new Color(0.74f, 0.64f, 1.00f), AccentDark = new Color(0.42f, 0.34f, 0.70f),
+            Trim = new Color(0.97f, 0.94f, 0.99f), TrimLight = new Color(1.00f, 0.99f, 1.00f), TrimDark = new Color(0.80f, 0.76f, 0.88f),
+            Fin = new Color(0.86f, 0.80f, 1.00f), FinLight = new Color(0.94f, 0.90f, 1.00f), FinDark = new Color(0.62f, 0.56f, 0.84f),
+            Roof = new Color(0.62f, 0.56f, 0.82f), RoofDark = new Color(0.44f, 0.40f, 0.64f),
+            NeonA = new Color(0.34f, 0.98f, 1.00f), NeonB = new Color(1.00f, 0.44f, 0.74f),
+            Glass = new Color(1.00f, 0.86f, 0.58f), GlassDark = new Color(0.60f, 0.34f, 0.24f),
+            GlassOff = new Color(0.24f, 0.30f, 0.52f), GlassOffDark = new Color(0.10f, 0.13f, 0.28f),
+            ShopGlass = new Color(0.98f, 0.80f, 0.52f), ShopGlassDark = new Color(0.44f, 0.24f, 0.16f),
+            Door = new Color(0.64f, 0.60f, 0.56f), DoorDark = new Color(0.28f, 0.22f, 0.20f),
+            Awning = new Color(0.72f, 0.62f, 0.94f), AwningDark = new Color(0.50f, 0.42f, 0.74f), AwningStripe = new Color(0.98f, 0.95f, 1.00f),
+            Ink = new Color(0.10f, 0.08f, 0.22f), InkLight = new Color(0.22f, 0.18f, 0.38f), Base = new Color(0.40f, 0.34f, 0.56f),
+            SignLit = new Color(1.00f, 0.90f, 0.66f),
+        };
+    }
+}
