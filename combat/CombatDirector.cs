@@ -203,7 +203,11 @@ public partial class CombatDirector : Node
     public void ResetCombatRound()
     {
         Projectiles?.ClearAll();
-        Destructibles?.ResetAll();
+        if (Destructibles != null && GodotObject.IsInstanceValid(Destructibles))
+        {
+            Destructibles.Visible = true;
+            Destructibles.ResetAll();
+        }
         _currentTargetRoot = -1;
         _currentTargetPart = -1;
         _solution = default;
@@ -257,6 +261,12 @@ public partial class CombatDirector : Node
             return;
         float dt = (float)delta;
         EnsureLocalBinding();
+        if (Destructibles != null && GodotObject.IsInstanceValid(Destructibles))
+        {
+            bool endlessActive = EndlessRoadMode.Instance != null
+                && EndlessRoadMode.Instance.State != EndlessRoadMode.RunState.Idle;
+            Destructibles.Visible = !endlessActive;
+        }
         if (_localKart == null || !GodotObject.IsInstanceValid(_localKart))
         {
             _hud?.HideCombat();

@@ -1757,6 +1757,20 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         if (weapon == null || weapon.IsDepleted)
             return;
 
+        // The legacy RPC firing path predates magazines. On networked peers it
+        // still consumes one Ammo per shot, so top it up from Reserve before the
+        // rate/branch checks rather than letting a canonical 1+2 RPG or a crafted
+        // special run negative when Reserve is present.
+        if (weapon.Ammo <= 0)
+        {
+            int cap = Mathf.Max(1, weapon.MaxAmmo);
+            int moved = Mathf.Min(cap, weapon.Reserve);
+            if (moved <= 0)
+                return;
+            weapon.Ammo = moved;
+            weapon.Reserve -= moved;
+        }
+
         // One rate limit for both input and replay-style request spam.
         ulong now = Time.GetTicksMsec();
         ulong fireInterval = (GameManager.Instance?.HasSkill(OwnerPeerId, "overclocked_ordnance") ?? false)
