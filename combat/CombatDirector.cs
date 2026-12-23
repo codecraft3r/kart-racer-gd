@@ -71,6 +71,27 @@ public partial class CombatDirector : Node
     public float GetPeerAimPitch(int peerId)
         => _peerCombat.TryGetValue(peerId, out PeerCombat pc) ? pc.AimPitch : 0.0f;
     public bool HasPeerCombat(int peerId) => _peerCombat.ContainsKey(peerId);
+    public int ActiveOilReplicaCount => CountOilHazards(visualOnly: true);
+    public int ActiveOilHazardCount => CountOilHazards(visualOnly: false);
+
+    private int CountOilHazards(bool visualOnly)
+    {
+        Node root = GetTree()?.CurrentScene ?? this;
+        if (root == null || !GodotObject.IsInstanceValid(root))
+            return 0;
+        int count = 0;
+        CountOilHazardsRecursive(root, visualOnly, ref count);
+        return count;
+    }
+
+    private static void CountOilHazardsRecursive(Node node, bool visualOnly, ref int count)
+    {
+        if (node is OilSlickHazard hazard && GodotObject.IsInstanceValid(hazard) && hazard.VisualOnly == visualOnly)
+            count++;
+        Godot.Collections.Array<Node> children = node.GetChildren();
+        for (int i = 0; i < children.Count; i++)
+            CountOilHazardsRecursive(children[i], visualOnly, ref count);
+    }
 
     private const float AimMouseSensitivity = 0.0026f;
     private const float AimPitchSensitivity = 0.0022f;
@@ -1232,7 +1253,13 @@ public partial class CombatDirector : Node
         }
     }
 
-    private void ApplyReplicatedGadget(CombatEventPacket packet)
+    private void ApplyReplicatedGadget(CombatEventPacket packet) => ApplyReplicatedGadgetEvent(packet);
+
+    /// <summary>Test hook: applies a gadget event using the same path as replication.</summary>
+    internal void ApplyReplicatedGadgetForTest(CombatEventPacket packet, bool forceReplicaForTest = false)
+        => ApplyReplicatedGadgetEvent(packet, forceReplicaForTest);
+
+    private void ApplyReplicatedGadgetEvent(CombatEventPacket packet, bool forceReplicaForTest = false)
     {
         Kart kart = _game?.GetKart(packet.PeerId);
         if (kart == null || !GodotObject.IsInstanceValid(kart))
@@ -1244,8 +1271,43 @@ public partial class CombatDirector : Node
             EnsureCombatServices();
             _combatFeedback?.ReplayBlast(kart.GlobalPosition + Vector3.Up * 0.5f);
         }
+        if (packet.ValueA > 0 && string.Equals(weaponId, WeaponCatalog.OilSlick, StringComparison.Ordinal))
+            TrySpawnReplicatedOilSlick(packet, kart, forceReplicaForTest);
         AudioManager.Instance?.PlayWorld(AudioManager.Cue.Warning, kart.GlobalPosition, 0.0f, 1.2f, 80.0f);
     }
+
+    internal void TrySpawnReplicatedOilSlickForTest(CombatEventPacket packet, bool forceReplicaForTest = true)
+        => TrySpawnReplicatedOilSlick(packet, shooter: null, forceReplicaForTest: forceReplicaForTest);
+
+    private void TrySpawnReplicatedOilSlick(CombatEventPacket packet, Kart shooter, bool forceReplicaForTest = false)
+    {
+        // Server owns the real hazard; clients render a visual-only replica.
+        if (!forceReplicaForTest && Multiplayer.IsServer())
+            return;
+        if (!CombatEventPacket.IsValidGadgetPayload(packet.X, packet.Y, packet.Z, packet.AimX))
+            return;
+        if (packet.AimX <= 0.0f || packet.AimX > 64.0f)
+            return;
+        Vector3 origin = new(packet.X, packet.Y, packet.Z);
+        if (!IsFiniteOrigin(origin))
+            return;
+        Node parent = GetTree()?.CurrentScene ?? shooter?.GetParent() ?? this;
+        if (parent == null || !GodotObject.IsInstanceValid(parent))
+            return;
+        var hazard = new OilSlickHazard
+        {
+            OwnerPeerId = packet.PeerId,
+            Damage = 0,
+            Radius = Mathf.Clamp(packet.AimX, 0.5f, 64.0f),
+            VisualOnly = true
+        };
+        parent.AddChild(hazard);
+        hazard.GlobalPosition = origin;
+    }
+
+    private static bool IsFiniteOrigin(Vector3 v)
+        => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z)
+           && MathF.Abs(v.X) < 100000.0f && MathF.Abs(v.Y) < 10000.0f && MathF.Abs(v.Z) < 100000.0f;
 
     /// <summary>
     /// Applies a replicated break entry. Returns false when the target does not exist
@@ -2329,20 +2391,23 @@ public partial class CombatDirector : Node
 
         int rootsApplied = 0;
         int totalDamage = 0;
+        Vector3 deployOrigin = default;
+        float deployRadius = 0.0f;
         if (stats.FireMode == WeaponFireMode.Deployable)
         {
+            deployRadius = stats.BlastRadiusMeters > 0.0f ? stats.BlastRadiusMeters : stats.RangeMeters;
+            deployOrigin = shooter.GlobalPosition - shooter.GlobalTransform.Basis.Z * 2.8f;
+            deployOrigin.Y = Mathf.Max(0.05f, shooter.GlobalPosition.Y - 0.45f);
             var hazard = new OilSlickHazard
             {
                 OwnerPeerId = shooter.OwnerPeerId,
                 Damage = stats.DirectDamage,
-                Radius = stats.BlastRadiusMeters > 0.0f ? stats.BlastRadiusMeters : stats.RangeMeters,
+                Radius = deployRadius,
                 StunSeconds = 2.2f
             };
-            Vector3 pos = shooter.GlobalPosition - shooter.GlobalTransform.Basis.Z * 2.8f;
-            pos.Y = Mathf.Max(0.05f, shooter.GlobalPosition.Y - 0.45f);
             Node parent = GetTree()?.CurrentScene ?? shooter.GetParent();
             parent?.AddChild(hazard);
-            hazard.GlobalPosition = pos;
+            hazard.GlobalPosition = deployOrigin;
         }
         else if (stats.FireMode == WeaponFireMode.Pulse)
         {
@@ -2366,7 +2431,7 @@ public partial class CombatDirector : Node
         SyncRuntimeToAuthority(shooter.OwnerPeerId, runtime);
         if (_network != null && Multiplayer.IsServer() && !shooter.IsAI)
         {
-            _network.BroadcastGadget(shooter.OwnerPeerId, stats.Id, true);
+            _network.BroadcastGadget(shooter.OwnerPeerId, stats.Id, true, deployOrigin, deployRadius);
             if (stats.FireMode is not (WeaponFireMode.Pulse or WeaponFireMode.Deployable))
             {
                 _network.BroadcastBlast(shooter.OwnerPeerId, shotId, stats.Id,
