@@ -159,6 +159,33 @@ func _run() -> void:
 	_check(int(director.call("GetBrokenBreakableCount")) > broken_before, "Rattle Can destroys a registered street prop")
 	_check(int(director.call("GetActiveDebrisCount")) > 0, "breaking a street prop emits pooled debris")
 
+	# --- A weapon pickup crate is a real damageable target ------------------------
+	for rival in [rival_a, rival_b, rival_c]:
+		_park_far(rival)
+	var pickup_script: Script = load("res://world/WeaponPickup.cs")
+	var pickup := pickup_script.new() as Area3D
+	pickup.set("WeaponId", "pinball_gl")
+	_scene.add_child(pickup)
+	forward3 = player.global_transform.basis.z.normalized()
+	pickup.global_position = Vector3(player.global_position.x + forward3.x * 6.0, 0.1, player.global_position.z + forward3.z * 6.0)
+	await _wait_physics_frames(3)
+	Input.action_press("aim_weapon")
+	await _wait_physics_frames(4)
+	var eye: Vector3 = pickup.get_viewport().get_camera_3d().global_position
+	var target_center: Vector3 = pickup.global_position + Vector3.UP * 0.9
+	var to_pickup: Vector3 = target_center - eye
+	director.call("SetLocalAimAngles", atan2(to_pickup.x, to_pickup.z), clamp(asin(to_pickup.y / to_pickup.length()), -0.55, 0.65))
+	await _wait_physics_frames(2)
+	Input.action_press("fire_weapon")
+	await _wait_physics_frames(42)
+	Input.action_release("fire_weapon")
+	Input.action_release("aim_weapon")
+	await _wait_physics_frames(8)
+	_check(not bool(pickup.call("IsAvailableForPickup")), "weapon pickup closes after taking combat damage")
+	_check(int(pickup.call("GetPickupHealth")) == 0, "weapon pickup hitbox reaches zero health")
+	pickup.queue_free()
+	await _wait_physics_frames(3)
+
 	# --- Gun-Out RPG projectile through the pooled ProjectilePool -----------------
 	_check(bool(gm.call("SpawnMetroInterceptor", player.global_position)), "spawns Interceptor target for RPG check")
 	var interceptor := gm.call("GetKart", 199) as Node3D

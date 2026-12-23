@@ -1695,6 +1695,13 @@ public partial class Kart : RigidBody3D, IDamageReceiver
             return new DamageResult(false, false, true, 0, 0, DamageRootId, hit.PartId, CombatSurface.VehicleHull);
 
         int attackerId = hit.SourcePeerId > 0 ? hit.SourcePeerId : hit.SourceActorId;
+        if (hit.Type == DamageType.Explosive && attackerId != OwnerPeerId
+            && GameManager.Instance.TryConsumeAutoFlare(OwnerPeerId))
+        {
+            AudioManager.Instance?.PlayWorld(AudioManager.Cue.Warning, GlobalPosition, 1.0f, 1.25f, 80.0f);
+            TriggerSpeechBubble("AUTO-FLARE!");
+            return DamageResult.Rejected(DamageRootId, hit.PartId, CombatSurface.VehicleHull);
+        }
         GameManager.Instance.ApplyVehicleDamageFrom(OwnerPeerId, hit.Damage, attackerId);
 
         if (hit.Impulse > 0.0f && hit.Direction.LengthSquared() > 0.0001f)

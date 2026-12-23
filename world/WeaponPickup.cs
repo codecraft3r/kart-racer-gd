@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-public partial class WeaponPickup : Area3D
+public partial class WeaponPickup : Area3D, IDamageReceiver
 {
     [Export] public GameManager.WeaponClass WeaponType = GameManager.WeaponClass.Rocket;
     [Export] public string WeaponId = string.Empty;
@@ -10,11 +10,21 @@ public partial class WeaponPickup : Area3D
 
     private Node3D _visual;
     private CollisionShape3D _collisionShape;
+    private StaticBody3D _hitbox;
+    private CollisionShape3D _hitShape;
     private bool _isAvailable = true;
     private float _respawnTimer;
+    private int _health = 24;
+    private int _damageRootId = -1;
+
+    public int DamageRootId => _damageRootId;
+    public int PickupHealth => _health;
+    public int GetPickupHealth() => _health;
+    public bool IsAvailableForPickup() => _isAvailable;
 
     public override void _Ready()
     {
+        AddToGroup("weapon_pickups");
         Monitoring = true;
         Monitorable = false;
         CollisionLayer = 0;
@@ -24,6 +34,24 @@ public partial class WeaponPickup : Area3D
         var box = new BoxShape3D { Size = new Vector3(2.8f, 2.5f, 2.8f) };
         _collisionShape.Shape = box;
         AddChild(_collisionShape);
+
+        _damageRootId = -Mathf.Abs((int)(GetInstanceId() & 0x7fffffff));
+        if (_damageRootId == 0 || _damageRootId == -1)
+            _damageRootId = -900000;
+        _hitbox = new StaticBody3D
+        {
+            Name = "PickupHitbox",
+            CollisionLayer = 1,
+            CollisionMask = 0
+        };
+        _hitShape = new CollisionShape3D
+        {
+            Name = "PickupHitShape",
+            Shape = new BoxShape3D { Size = new Vector3(1.75f, 1.75f, 1.75f) },
+            Position = Vector3.Up * 0.9f
+        };
+        _hitbox.AddChild(_hitShape);
+        AddChild(_hitbox);
 
         _visual = new Node3D { Name = "Visual" };
         AddChild(_visual);
@@ -114,10 +142,41 @@ public partial class WeaponPickup : Area3D
     private void SetAvailability(bool available)
     {
         _isAvailable = available;
+        if (available)
+            _health = 24;
         if (_visual != null)
             _visual.Visible = available;
+        if (_hitShape != null)
+            _hitShape.SetDeferred(CollisionShape3D.PropertyName.Disabled, !available);
         SetDeferred(PropertyName.Monitoring, available);
         _respawnTimer = available ? 0.0f : RespawnTimeSeconds;
+    }
+
+    /// <summary>
+    /// Weapon crates are real combat props: a shot resolves through the shared
+    /// DamageService to this Area, decrements case integrity, and denies the pickup
+    /// until its normal authority-owned respawn window. Claiming the crate still
+    /// uses the existing BodyEntered path with no duplicated reward path.
+    /// </summary>
+    public DamageResult ApplyDamage(in HitInfo hit)
+    {
+        if (!IsAuthority || !_isAvailable || _health <= 0 || hit.Damage <= 0)
+            return DamageResult.Ignored(DamageRootId, hit.PartId, CombatSurface.Wood);
+        DestructibleProfile profile = DestructibleProfile.Get("pickup_case");
+        float multiplier = profile != null ? profile.EffectiveMultiplier(hit.Type) : 1.0f;
+        int scaled = Mathf.RoundToInt(hit.Damage * multiplier);
+        if (hit.SourceActorId == DamageRootId)
+            scaled = Mathf.RoundToInt(scaled * Mathf.Clamp(hit.SelfDamageScale, 0.0f, 2.0f));
+        if (scaled <= 0)
+            return DamageResult.Rejected(DamageRootId, hit.PartId, CombatSurface.Wood);
+        _health = Mathf.Max(0, _health - scaled);
+        bool destroyed = _health <= 0;
+        if (destroyed)
+        {
+            AudioManager.Instance?.PlayWorld(AudioManager.Cue.CollisionMedium, GlobalPosition, 0.2f, 1.15f, 70.0f);
+            PublishAvailability(false);
+        }
+        return new DamageResult(true, false, destroyed, scaled, _health, DamageRootId, hit.PartId, CombatSurface.Wood);
     }
 
     private void OnBodyEntered(Node body)

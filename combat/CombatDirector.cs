@@ -28,6 +28,13 @@ public partial class CombatDirector : Node
     public Vector3 GetActiveDriverPosition() => _localActor != null && GodotObject.IsInstanceValid(_localActor) ? _localActor.GlobalPosition : Vector3.Zero;
     public float GetLocalAimYaw() => _aimYaw;
     public void SetLocalAimYaw(float yaw) { _aimYaw = yaw; _aimPitch = 0.0f; _aimInitialized = true; _manualAimOverride = false; }
+    public void SetLocalAimAngles(float yaw, float pitch)
+    {
+        _aimYaw = yaw;
+        _aimPitch = Mathf.Clamp(pitch, AimPitchMin, AimPitchMax);
+        _aimInitialized = true;
+        _manualAimOverride = true;
+    }
     public int GetBreakableCount() => Destructibles != null ? Destructibles.RegisteredPropCount : 0;
     public int GetBrokenBreakableCount() => Destructibles != null ? Destructibles.BrokenPropCount : 0;
     public int GetActiveDebrisCount() => Destructibles != null ? Destructibles.ActiveDebrisCount : 0;
@@ -665,6 +672,30 @@ public partial class CombatDirector : Node
                     radius: radius);
             }
         }
+        if (_targetCount < _targets.Length && GetTree() != null)
+        {
+            Godot.Collections.Array<Node> pickups = GetTree().GetNodesInGroup("weapon_pickups");
+            for (int i = 0; i < pickups.Count && _targetCount < _targets.Length; i++)
+            {
+                if (pickups[i] is not WeaponPickup pickup || !GodotObject.IsInstanceValid(pickup)
+                    || !pickup.IsInsideTree() || !pickup.IsAvailableForPickup())
+                    continue;
+                Vector3 delta = pickup.GlobalPosition - _localKart.GlobalPosition;
+                if (delta.LengthSquared() > 45.0f * 45.0f || delta.LengthSquared() < 1.0f)
+                    continue;
+                Vector3 point = pickup.GlobalPosition + Vector3.Up * 0.9f;
+                _targets[_targetCount++] = new AimTarget(
+                    pickup,
+                    point,
+                    Vector3.Zero,
+                    pickup.DamageRootId,
+                    0,
+                    hostile: false,
+                    breakable: true,
+                    friendly: false,
+                    radius: 0.9f);
+            }
+        }
     }
 
     /// <summary>Seeds a readable set of street fixtures beside the start and at city crossings.</summary>
@@ -687,6 +718,8 @@ public partial class CombatDirector : Node
         SpawnBreakable(StreetBreakableKind.Planter, startPos - lateral * 8.7f + forward * 17.0f, 0.0f);
         SpawnBreakable(StreetBreakableKind.CafeChair, startPos + lateral * 8.4f + forward * 21.0f, 35.0f);
         SpawnBreakable(StreetBreakableKind.CafeTable, startPos - lateral * 8.5f + forward * 24.0f, -12.0f);
+        SpawnBreakable(StreetBreakableKind.ShopWindow, startPos + lateral * 9.2f + forward * 11.0f, -90.0f);
+        SpawnBreakable(StreetBreakableKind.Awning, startPos + lateral * 9.4f + forward * 16.0f, -90.0f);
 
         int placed = 0;
         StreetBreakableKind[] kinds =

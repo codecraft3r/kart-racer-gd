@@ -358,11 +358,12 @@ public partial class CombatHudDraw : Control
         if (font == null)
             return;
 
-        // Bottom-right readout. Clear of bottom-left speedometer and top-center HUD.
-        float panelWidth = 300.0f;
+        // Lift the readout above the bottom-right speedometer so both instruments
+        // stay legible at 16:9 and ultrawide; the old bottom margin sat behind the dial.
+        float panelWidth = 310.0f;
         float panelHeight = 74.0f;
-        float marginRight = 34.0f;
-        float marginBottom = 118.0f;
+        float marginRight = 20.0f;
+        float marginBottom = 300.0f;
         float x = size.X - panelWidth - marginRight;
         float y = size.Y - panelHeight - marginBottom;
         if (x < 20.0f)
