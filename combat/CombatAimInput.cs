@@ -32,6 +32,12 @@ public sealed class CombatAimInput
         OverrideRemaining = 0.0f;
     }
 
+    /// <summary>Used by test helpers / explicit aim snaps to pause assist briefly.</summary>
+    public void SuspendAssist(float seconds = AssistOverrideSeconds)
+    {
+        OverrideRemaining = Mathf.Max(OverrideRemaining, seconds);
+    }
+
     public void Tick(float dt)
     {
         if (OverrideRemaining > 0.0f)
@@ -88,5 +94,11 @@ public sealed class CombatAimInput
     public void NotifyGamepadButton()
     {
         Mode = AimInputMode.Gamepad;
+    }
+
+    /// <summary>Marks touch as the active aim source when a right-side drag begins.</summary>
+    public void NotifyTouch()
+    {
+        Mode = AimInputMode.Touch;
     }
 }
