@@ -29,6 +29,7 @@ public partial class DriverRig : Node3D
     private const string SideFlak = "side_flak";
     private const string PinballGl = "pinball_gl";
     private const string MagnetHarpoon = "magnet_harpoon";
+    private const string GenericWeapon = "generic";
 
     private static readonly float SeatedYawLimit = Mathf.DegToRad(60.0f);
     private static readonly float StandingYawLimit = Mathf.DegToRad(140.0f);
@@ -155,7 +156,7 @@ public partial class DriverRig : Node3D
         ApplyStance();
     }
 
-    /// <summary>Shows a cached weapon model. Unknown or empty ids fall back to the unarmed pose.</summary>
+    /// <summary>Shows a cached weapon model. Unknown non-empty ids fall back to a generic weapon; empty id is unarmed.</summary>
     public void SetWeapon(string weaponId)
     {
         EnsureBuilt();
@@ -165,7 +166,13 @@ public partial class DriverRig : Node3D
             _activeWeapon.Root.Visible = false;
         _activeWeapon = null;
 
-        if (_weaponId.Length > 0 && _weapons.TryGetValue(_weaponId, out WeaponModel model))
+        WeaponModel model = null;
+        if (_weaponId.Length > 0)
+            _weapons.TryGetValue(_weaponId, out model);
+        if (model == null && _weaponId.Length > 0)
+            _weapons.TryGetValue(GenericWeapon, out model);
+
+        if (model != null)
         {
             _activeWeapon = model;
             model.Root.Visible = true;
@@ -265,28 +272,43 @@ public partial class DriverRig : Node3D
         _torso = new Node3D { Name = "Torso" };
         AddChild(_torso);
 
+        // Seated/standing torso reads as a clear driver: shoulders, collar, and a
+        // hat-brim silhouette so the figure is readable in side and back views.
         AddBox(_torso, new Vector3(0, 0, 0), new Vector3(0.30f, 0.16f, 0.20f), Trousers);
-        AddBox(_torso, new Vector3(0, 0.22f, 0), new Vector3(0.34f, 0.34f, 0.22f), Jacket);
-        AddBox(_torso, new Vector3(0, 0.22f, 0.116f), new Vector3(0.13f, 0.30f, 0.02f), Shirt);
-        AddBox(_torso, new Vector3(-0.09f, 0.28f, 0.12f), new Vector3(0.055f, 0.03f, 0.02f), Accent);
+        AddBox(_torso, new Vector3(0, 0.23f, 0), new Vector3(0.36f, 0.36f, 0.24f), Jacket);
+        AddBox(_torso, new Vector3(0, 0.24f, 0.126f), new Vector3(0.14f, 0.28f, 0.02f), Shirt);
+        AddBox(_torso, new Vector3(0, 0.40f, 0.10f), new Vector3(0.12f, 0.05f, 0.06f), Shirt);
+        AddBox(_torso, new Vector3(-0.20f, 0.37f, 0.0f), new Vector3(0.12f, 0.10f, 0.16f), Jacket);
+        AddBox(_torso, new Vector3(0.20f, 0.37f, 0.0f), new Vector3(0.12f, 0.10f, 0.16f), Jacket);
+        AddBox(_torso, new Vector3(-0.10f, 0.30f, 0.13f), new Vector3(0.055f, 0.03f, 0.02f), Accent);
 
-        AddBox(_torso, new Vector3(0, 0.54f, 0.01f), new Vector3(0.22f, 0.23f, 0.21f), Skin);
-        AddBox(_torso, new Vector3(0, 0.665f, 0.0f), new Vector3(0.24f, 0.07f, 0.23f), Hat);
-        AddBox(_torso, new Vector3(0, 0.635f, 0.115f), new Vector3(0.26f, 0.02f, 0.10f), Hat);
-        AddBox(_torso, new Vector3(-0.052f, 0.57f, 0.118f), new Vector3(0.035f, 0.045f, 0.012f), Dark);
-        AddBox(_torso, new Vector3(0.052f, 0.57f, 0.118f), new Vector3(0.035f, 0.045f, 0.012f), Dark);
-        AddBox(_torso, new Vector3(0, 0.50f, 0.105f), new Vector3(0.05f, 0.012f, 0.012f), Dark);
+        AddBox(_torso, new Vector3(0, 0.47f, 0.02f), new Vector3(0.11f, 0.10f, 0.11f), Skin);
+        AddBox(_torso, new Vector3(0, 0.59f, 0.03f), new Vector3(0.24f, 0.24f, 0.23f), Skin);
+        AddBox(_torso, new Vector3(0, 0.72f, 0.0f), new Vector3(0.27f, 0.08f, 0.26f), Hat);
+        AddBox(_torso, new Vector3(0, 0.685f, 0.14f), new Vector3(0.30f, 0.025f, 0.12f), Hat);
+        AddBox(_torso, new Vector3(-0.055f, 0.61f, 0.148f), new Vector3(0.04f, 0.045f, 0.012f), Dark);
+        AddBox(_torso, new Vector3(0.055f, 0.61f, 0.148f), new Vector3(0.04f, 0.045f, 0.012f), Dark);
+        AddBox(_torso, new Vector3(0, 0.575f, 0.15f), new Vector3(0.045f, 0.04f, 0.03f), Skin);
+        AddBox(_torso, new Vector3(0, 0.53f, 0.135f), new Vector3(0.06f, 0.015f, 0.015f), Dark);
 
-        _rightArm = AddPivot(_torso, new Vector3(0.21f, 0.34f, 0.0f));
-        AddBox(_rightArm, new Vector3(0, -0.17f, 0), new Vector3(0.09f, 0.36f, 0.10f), Jacket);
-        AddBox(_rightArm, new Vector3(0, -0.365f, 0), new Vector3(0.08f, 0.08f, 0.09f), Skin);
+        // Aim pivot stays at the shoulder line; the socket is pushed forward so
+        // muzzles clear the cab door in Gun-Out and read clearly in Street Stance.
+        _aimPivot = AddPivot(_torso, new Vector3(0, 0.42f, 0.06f));
 
-        _leftArm = AddPivot(_torso, new Vector3(-0.21f, 0.34f, 0.0f));
-        AddBox(_leftArm, new Vector3(0, -0.17f, 0), new Vector3(0.09f, 0.36f, 0.10f), Jacket);
-        AddBox(_leftArm, new Vector3(0, -0.365f, 0), new Vector3(0.08f, 0.08f, 0.09f), Skin);
+        // Arms hang from the aim pivot so they pitch with the weapon and keep hands
+        // visually connected to the gun in both Gun-Out and Street Stance.
+        _rightArm = AddPivot(_aimPivot, new Vector3(0.24f, -0.06f, -0.04f));
+        AddBox(_rightArm, new Vector3(0, -0.16f, 0.04f), new Vector3(0.10f, 0.34f, 0.11f), Jacket);
+        AddBox(_rightArm, new Vector3(0, -0.35f, 0.10f), new Vector3(0.085f, 0.09f, 0.10f), Skin);
 
-        _aimPivot = AddPivot(_torso, new Vector3(0, 0.40f, 0.02f));
-        _weaponSocket = AddPivot(_aimPivot, new Vector3(0.14f, 0.02f, 0.24f));
+        _leftArm = AddPivot(_aimPivot, new Vector3(-0.24f, -0.06f, -0.04f));
+        AddBox(_leftArm, new Vector3(0, -0.16f, 0.04f), new Vector3(0.10f, 0.34f, 0.11f), Jacket);
+        AddBox(_leftArm, new Vector3(0, -0.35f, 0.10f), new Vector3(0.085f, 0.09f, 0.10f), Skin);
+
+        // Sit the weapon outside the +X shoulder/arm silhouette. In the over-shoulder
+        // camera this keeps the long barrel readable against the road instead of
+        // being hidden behind the torso while still staying inside the window arc.
+        _weaponSocket = AddPivot(_aimPivot, new Vector3(0.30f, -0.10f, 0.42f));
 
         _muzzleAnchor = new Node3D { Name = "MuzzleAnchor", Position = new Vector3(0, 0.02f, 0.30f) };
         _weaponSocket.AddChild(_muzzleAnchor);
@@ -296,8 +318,8 @@ public partial class DriverRig : Node3D
             Name = "MuzzleFlash",
             Mesh = UnitBox,
             MaterialOverride = Flash,
-            Scale = new Vector3(0.055f, 0.055f, 0.20f),
-            Position = new Vector3(0, 0, 0.09f),
+            Scale = new Vector3(0.07f, 0.07f, 0.24f),
+            Position = new Vector3(0, 0, 0.10f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Visible = false
         };
@@ -313,50 +335,83 @@ public partial class DriverRig : Node3D
 
     private void BuildWeapons()
     {
-        AddWeapon(RattleMg, WeaponPose.TwoHanded, new Vector3(0.0f, 0.015f, 0.55f), root =>
+        // Rattle MG: long twin-barrel buzzsaw gun with a visible magazine and stock.
+        AddWeapon(RattleMg, WeaponPose.TwoHanded, new Vector3(0.0f, 0.02f, 0.85f), root =>
         {
-            AddBox(root, new Vector3(0, 0, 0.10f), new Vector3(0.085f, 0.10f, 0.34f), Gunmetal);
-            AddCylinder(root, new Vector3(0, 0.015f, 0.36f), 0.020f, 0.32f, Dark);
-            AddBox(root, new Vector3(0, -0.105f, 0.04f), new Vector3(0.06f, 0.16f, 0.09f), Dark);
-            AddBox(root, new Vector3(0, 0.02f, -0.14f), new Vector3(0.055f, 0.075f, 0.16f), Accent);
-            AddBox(root, new Vector3(0, 0.085f, 0.06f), new Vector3(0.02f, 0.03f, 0.16f), Accent);
+            AddBox(root, new Vector3(0, 0.0f, 0.18f), new Vector3(0.11f, 0.13f, 0.42f), Gunmetal);
+            AddBox(root, new Vector3(0, 0.06f, 0.18f), new Vector3(0.13f, 0.03f, 0.34f), Dark);
+            AddCylinder(root, new Vector3(-0.035f, 0.02f, 0.58f), 0.028f, 0.52f, Dark);
+            AddCylinder(root, new Vector3(0.035f, 0.02f, 0.58f), 0.028f, 0.52f, Dark);
+            AddBox(root, new Vector3(0, 0.02f, 0.50f), new Vector3(0.12f, 0.07f, 0.05f), Accent);
+            AddBox(root, new Vector3(0, -0.12f, 0.12f), new Vector3(0.08f, 0.18f, 0.12f), Dark);
+            AddBox(root, new Vector3(0, -0.10f, 0.28f), new Vector3(0.03f, 0.10f, 0.06f), Dark);
+            AddBox(root, new Vector3(0, 0.01f, -0.16f), new Vector3(0.07f, 0.10f, 0.22f), Accent);
+            AddBox(root, new Vector3(0, -0.04f, -0.28f), new Vector3(0.09f, 0.14f, 0.08f), Accent);
+            AddBox(root, new Vector3(0, 0.10f, 0.06f), new Vector3(0.025f, 0.04f, 0.20f), Accent);
         });
 
-        AddWeapon(ProblemRpg, WeaponPose.Launcher, new Vector3(0.0f, 0.02f, 0.63f), root =>
+        // Problem RPG: chunky shoulder launcher with a front bell and rear exhaust.
+        AddWeapon(ProblemRpg, WeaponPose.Launcher, new Vector3(0.0f, 0.03f, 0.84f), root =>
         {
-            AddCylinder(root, new Vector3(0, 0, 0.14f), 0.065f, 0.62f, Olive);
-            AddCylinder(root, new Vector3(0, 0.02f, 0.50f), 0.085f, 0.16f, Dark);
-            AddBox(root, new Vector3(0, -0.09f, 0.04f), new Vector3(0.055f, 0.13f, 0.10f), Dark);
-            AddBox(root, new Vector3(0, 0.10f, 0.10f), new Vector3(0.03f, 0.05f, 0.14f), Accent);
-            AddBox(root, new Vector3(0, 0.13f, 0.10f), new Vector3(0.02f, 0.03f, 0.08f), Dark);
+            AddCylinder(root, new Vector3(0, 0.0f, 0.22f), 0.085f, 0.86f, Olive);
+            AddCylinder(root, new Vector3(0, 0.0f, 0.72f), 0.125f, 0.22f, Dark);
+            AddCylinder(root, new Vector3(0, 0.0f, -0.28f), 0.105f, 0.18f, Dark);
+            AddBox(root, new Vector3(0, -0.13f, 0.06f), new Vector3(0.07f, 0.16f, 0.14f), Dark);
+            AddBox(root, new Vector3(0, -0.07f, 0.34f), new Vector3(0.07f, 0.10f, 0.20f), Dark);
+            AddBox(root, new Vector3(0, 0.12f, 0.18f), new Vector3(0.04f, 0.06f, 0.20f), Accent);
+            AddBox(root, new Vector3(0, 0.17f, 0.18f), new Vector3(0.025f, 0.05f, 0.10f), Dark);
+            AddBox(root, new Vector3(0.11f, 0.0f, 0.24f), new Vector3(0.03f, 0.08f, 0.24f), Olive);
         });
 
-        AddWeapon(SideFlak, WeaponPose.TwoHanded, new Vector3(0.0f, 0.01f, 0.47f), root =>
+        // Side Flak: wide twin-barrel street shotgun with a wood stock.
+        AddWeapon(SideFlak, WeaponPose.TwoHanded, new Vector3(0.0f, 0.015f, 0.71f), root =>
         {
-            AddBox(root, new Vector3(0, 0, 0.12f), new Vector3(0.10f, 0.11f, 0.30f), Dark);
-            AddCylinder(root, new Vector3(0, 0.015f, 0.30f), 0.035f, 0.26f, Gunmetal);
-            AddCylinder(root, new Vector3(0, 0.015f, 0.22f), 0.045f, 0.20f, Wood);
-            AddBox(root, new Vector3(0, -0.09f, 0.03f), new Vector3(0.06f, 0.13f, 0.09f), Wood);
-            AddBox(root, new Vector3(0, 0.02f, -0.10f), new Vector3(0.06f, 0.08f, 0.16f), Wood);
+            AddBox(root, new Vector3(0, 0.0f, 0.18f), new Vector3(0.14f, 0.12f, 0.36f), Dark);
+            AddCylinder(root, new Vector3(-0.04f, 0.02f, 0.48f), 0.04f, 0.44f, Gunmetal);
+            AddCylinder(root, new Vector3(0.04f, 0.02f, 0.48f), 0.04f, 0.44f, Gunmetal);
+            AddCylinder(root, new Vector3(0, 0.02f, 0.30f), 0.07f, 0.16f, Wood);
+            AddBox(root, new Vector3(0, -0.11f, 0.06f), new Vector3(0.07f, 0.14f, 0.10f), Wood);
+            AddBox(root, new Vector3(0, 0.0f, -0.14f), new Vector3(0.09f, 0.11f, 0.24f), Wood);
+            AddBox(root, new Vector3(0, -0.05f, -0.28f), new Vector3(0.10f, 0.16f, 0.10f), Wood);
+            AddBox(root, new Vector3(0, 0.085f, 0.10f), new Vector3(0.03f, 0.03f, 0.10f), Accent);
         });
 
-        AddWeapon(PinballGl, WeaponPose.TwoHanded, new Vector3(0.0f, 0.02f, 0.42f), root =>
+        // Pinball GL: stubby launcher with a big drum magazine.
+        AddWeapon(PinballGl, WeaponPose.TwoHanded, new Vector3(0.0f, 0.03f, 0.69f), root =>
         {
-            AddBox(root, new Vector3(0, 0, 0.08f), new Vector3(0.09f, 0.10f, 0.26f), Dark);
-            AddCylinder(root, new Vector3(0, 0.02f, 0.26f), 0.045f, 0.22f, Gunmetal);
-            AddBox(root, new Vector3(0, -0.01f, -0.02f), new Vector3(0.15f, 0.13f, 0.11f), Accent);
-            AddBox(root, new Vector3(0, -0.10f, 0.03f), new Vector3(0.055f, 0.12f, 0.09f), Wood);
+            AddBox(root, new Vector3(0, 0.01f, 0.14f), new Vector3(0.12f, 0.12f, 0.34f), Dark);
+            AddCylinder(root, new Vector3(0, 0.03f, 0.44f), 0.07f, 0.38f, Gunmetal);
+            AddCylinder(root, new Vector3(0, 0.03f, 0.64f), 0.085f, 0.08f, Dark);
+            AddCylinder(root, new Vector3(0, -0.08f, 0.08f), 0.11f, 0.16f, Accent);
+            AddBox(root, new Vector3(0, -0.02f, 0.08f), new Vector3(0.18f, 0.08f, 0.14f), Accent);
+            AddBox(root, new Vector3(0, -0.12f, 0.26f), new Vector3(0.06f, 0.12f, 0.10f), Wood);
+            AddBox(root, new Vector3(0, 0.0f, -0.14f), new Vector3(0.08f, 0.10f, 0.20f), Wood);
+            AddBox(root, new Vector3(0, 0.10f, 0.10f), new Vector3(0.03f, 0.04f, 0.14f), Dark);
         });
 
-        AddWeapon(MagnetHarpoon, WeaponPose.OneHanded, new Vector3(0.0f, 0.02f, 0.52f), root =>
+        // Magnet Harpoon: one-handed utility gun with forked prongs and a coil.
+        AddWeapon(MagnetHarpoon, WeaponPose.OneHanded, new Vector3(0.0f, 0.03f, 0.84f), root =>
         {
-            AddBox(root, new Vector3(0, 0, 0.10f), new Vector3(0.07f, 0.09f, 0.30f), Gunmetal);
-            AddCylinder(root, new Vector3(0, 0.02f, 0.32f), 0.018f, 0.24f, Dark);
-            AddBox(root, new Vector3(0, 0.02f, 0.44f), new Vector3(0.05f, 0.05f, 0.10f), Accent);
-            AddBox(root, new Vector3(-0.05f, 0.02f, 0.48f), new Vector3(0.02f, 0.02f, 0.08f), Accent);
-            AddBox(root, new Vector3(0.05f, 0.02f, 0.48f), new Vector3(0.02f, 0.02f, 0.08f), Accent);
-            AddBox(root, new Vector3(0, -0.08f, 0.02f), new Vector3(0.05f, 0.11f, 0.08f), Wood);
-            AddCylinder(root, new Vector3(0, 0.06f, 0.02f), 0.05f, 0.06f, Accent);
+            AddBox(root, new Vector3(0, 0.0f, 0.16f), new Vector3(0.10f, 0.12f, 0.40f), Gunmetal);
+            AddCylinder(root, new Vector3(0, 0.03f, 0.46f), 0.028f, 0.36f, Dark);
+            AddBox(root, new Vector3(0, 0.03f, 0.66f), new Vector3(0.10f, 0.03f, 0.08f), Accent);
+            AddBox(root, new Vector3(-0.07f, 0.03f, 0.74f), new Vector3(0.025f, 0.025f, 0.18f), Accent);
+            AddBox(root, new Vector3(0.07f, 0.03f, 0.74f), new Vector3(0.025f, 0.025f, 0.18f), Accent);
+            AddBox(root, new Vector3(-0.045f, 0.03f, 0.82f), new Vector3(0.03f, 0.03f, 0.03f), Gunmetal);
+            AddBox(root, new Vector3(0.045f, 0.03f, 0.82f), new Vector3(0.03f, 0.03f, 0.03f), Gunmetal);
+            AddBox(root, new Vector3(0, -0.10f, 0.04f), new Vector3(0.06f, 0.14f, 0.10f), Wood);
+            AddCylinder(root, new Vector3(0, 0.09f, 0.06f), 0.07f, 0.08f, Accent);
+            AddBox(root, new Vector3(0, 0.0f, -0.12f), new Vector3(0.08f, 0.10f, 0.14f), Dark);
+        });
+
+        // Generic fallback: compact heavy pistol so unknown handheld ids still read as armed.
+        AddWeapon(GenericWeapon, WeaponPose.OneHanded, new Vector3(0.0f, 0.02f, 0.58f), root =>
+        {
+            AddBox(root, new Vector3(0, 0.0f, 0.16f), new Vector3(0.09f, 0.11f, 0.34f), Gunmetal);
+            AddCylinder(root, new Vector3(0, 0.02f, 0.42f), 0.03f, 0.30f, Dark);
+            AddBox(root, new Vector3(0, -0.10f, 0.04f), new Vector3(0.06f, 0.14f, 0.10f), Dark);
+            AddBox(root, new Vector3(0, 0.0f, -0.08f), new Vector3(0.07f, 0.09f, 0.12f), Accent);
+            AddBox(root, new Vector3(0, 0.08f, 0.12f), new Vector3(0.02f, 0.03f, 0.12f), Accent);
         });
     }
 
@@ -380,6 +435,13 @@ public partial class DriverRig : Node3D
         _legs.Visible = !_seated;
         _torso.Position = _seated ? new Vector3(0, 0.46f, 0) : new Vector3(0, 0.86f, 0);
         _weaponSocket.Visible = _stance is CombatStance.GunOut or CombatStance.StreetStance or CombatStance.ReturnDash;
+        // Blade the visible gun outward a little while the shot still solves to the
+        // reticle. A straight-ahead barrel collapses to a few pixels from the chase
+        // camera; this keeps the held weapon readable without changing fire direction.
+        float socketYaw = _stance == CombatStance.StreetStance
+            ? 24.0f
+            : _stance == CombatStance.GunOut ? 10.0f : 0.0f;
+        _weaponSocket.Rotation = new Vector3(0.0f, Mathf.DegToRad(socketYaw), 0.0f);
         ApplyArmPose();
         ApplyAim();
     }
@@ -411,33 +473,53 @@ public partial class DriverRig : Node3D
         if (_leftArm == null || _rightArm == null)
             return;
 
-        if (_stance is CombatStance.Driving or CombatStance.BrakingToExit)
+        if (_stance is CombatStance.Driving)
         {
             _rightArm.Rotation = new Vector3(-0.35f, 0.0f, 0.05f);
             _leftArm.Rotation = new Vector3(-0.35f, 0.0f, -0.05f);
             return;
         }
 
-        if (_stance == CombatStance.KnockedDown)
+        if (_stance == CombatStance.BrakingToExit)
         {
-            _rightArm.Rotation = new Vector3(-0.4f, 0.0f, 0.9f);
-            _leftArm.Rotation = new Vector3(-0.4f, 0.0f, -0.9f);
+            // Aim pivot is forced forward in this stance; compensate so arms brace naturally.
+            _rightArm.Rotation = new Vector3(0.45f, 0.0f, 0.08f);
+            _leftArm.Rotation = new Vector3(0.45f, 0.0f, -0.08f);
             return;
         }
 
-        switch (_activeWeapon?.Pose ?? WeaponPose.OneHanded)
+        if (_stance == CombatStance.KnockedDown)
+        {
+            // Aim pivot gets a small downward pitch; keep arms splayed/readable.
+            _rightArm.Rotation = new Vector3(-0.70f, 0.0f, 0.95f);
+            _leftArm.Rotation = new Vector3(-0.70f, 0.0f, -0.95f);
+            return;
+        }
+
+        if (_activeWeapon == null)
+        {
+            // Empty-handed ready pose: fists up and readable, no floating weapon grip.
+            _rightArm.Rotation = new Vector3(-0.85f, 0.10f, 0.10f);
+            _leftArm.Rotation = new Vector3(-0.75f, -0.12f, -0.12f);
+            return;
+        }
+
+        switch (_activeWeapon.Pose)
         {
             case WeaponPose.TwoHanded:
-                _rightArm.Rotation = new Vector3(-1.35f, 0.10f, 0.15f);
-                _leftArm.Rotation = new Vector3(-1.15f, -0.35f, -0.25f);
+                // Both hands on the weapon: right rear grip, left supporting the fore-end.
+                _rightArm.Rotation = new Vector3(-1.10f, 0.05f, 0.06f);
+                _leftArm.Rotation = new Vector3(-1.28f, -0.16f, -0.10f);
                 break;
             case WeaponPose.Launcher:
-                _rightArm.Rotation = new Vector3(-1.45f, 0.05f, 0.10f);
-                _leftArm.Rotation = new Vector3(-0.95f, -0.50f, -0.30f);
+                // Right hand on trigger, left hand bracing under the tube.
+                _rightArm.Rotation = new Vector3(-1.18f, 0.04f, 0.06f);
+                _leftArm.Rotation = new Vector3(-1.08f, -0.28f, -0.16f);
                 break;
             default:
-                _rightArm.Rotation = new Vector3(-1.30f, 0.15f, 0.10f);
-                _leftArm.Rotation = new Vector3(-0.20f, 0.0f, 0.10f);
+                // One-handed weapon held out clearly; off hand balances the silhouette.
+                _rightArm.Rotation = new Vector3(-1.15f, 0.08f, 0.06f);
+                _leftArm.Rotation = new Vector3(-0.55f, -0.10f, -0.20f);
                 break;
         }
     }
