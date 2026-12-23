@@ -51,6 +51,8 @@ internal static class CityBlockKit
         public bool Eyebrows, Ribbon, Fins, CenterFin, Awning;
     }
 
+    private readonly record struct Tier(float Hw, float Hd, int Floors);
+
     private static Spec SpecFor(int variant) => variant switch
     {
         0 => new Spec { Id = 0, Hw = 4.9f, Hd = 4.2f, Ground = 4.5f, Floors = 1, FloorH = 3.5f, WinCols = 3, SideCols = 2, Pal = Palettes.Pink(), Word = "TIKI", Crown = Crown.Slab, Sign = Sign.Marquee, Fins = true, Awning = true },
@@ -68,13 +70,39 @@ internal static class CityBlockKit
         _ => new Spec { Id = 0, Hw = 4.8f, Hd = 4.4f, Ground = 4.3f, Floors = 3, FloorH = 3.1f, WinCols = 3, SideCols = 2, Pal = Palettes.Pink(), Word = "DECO", Crown = Crown.Slab, Sign = Sign.Marquee, Eyebrows = true, Fins = true },
     };
 
+    // Floor plates for each tier. Their widths add up to the original Spec
+    // height, so the street rhythm and collision envelopes do not grow. A
+    // revision adds a narrow upper shaft over a broad podium to the mid-rises
+    // and towers; the low shopfronts retain their single-volume silhouette.
+    private static Tier[] TiersFor(Spec s) => s.Id switch
+    {
+        4 => new[] { new Tier(4.80f, 4.40f, 2), new Tier(4.22f, 3.86f, 2) },
+        6 => new[] { new Tier(4.60f, 4.40f, 3), new Tier(4.05f, 3.84f, 2) },
+        7 => new[] { new Tier(4.70f, 4.30f, 3), new Tier(4.12f, 3.74f, 2), new Tier(3.62f, 3.34f, 1) },
+        8 => new[] { new Tier(5.10f, 4.90f, 3), new Tier(4.38f, 4.18f, 2), new Tier(3.88f, 3.68f, 1) },
+        9 => new[] { new Tier(4.80f, 4.60f, 3), new Tier(3.92f, 3.78f, 3) },
+        10 => new[] { new Tier(4.90f, 4.60f, 2), new Tier(4.14f, 3.90f, 3) },
+        11 => new[] { new Tier(4.90f, 4.70f, 3), new Tier(4.30f, 4.16f, 2), new Tier(3.80f, 3.68f, 2) },
+        _ => new[] { new Tier(s.Hw, s.Hd, s.Floors) },
+    };
+
+    private static Spec TierSpec(Spec source, Tier tier, float ground) => new()
+    {
+        Id = source.Id, Hw = tier.Hw, Hd = tier.Hd, Ground = ground, FloorH = source.FloorH,
+        Floors = tier.Floors, WinCols = source.WinCols, SideCols = source.SideCols, Pal = source.Pal,
+        Word = source.Word, Crown = source.Crown, Sign = source.Sign,
+        Eyebrows = source.Eyebrows, Ribbon = source.Ribbon, Fins = source.Fins,
+        CenterFin = source.CenterFin, Awning = source.Awning,
+    };
+
     internal static Roof RoofFor(int variant)
     {
         Spec s = SpecFor(variant);
+        Tier topTier = TiersFor(s)[^1];
         bool open = s.Crown is Crown.Slab or Crown.Stepped or Crown.Deck;
         if (!open) return new Roof(s.Top, 0f, 0f);
         float frontReserve = s.Sign == Sign.RoofSign ? 1.30f : (s.Crown == Crown.Deck ? 0.72f : 1.02f);
-        return new Roof(s.Top, s.Hw - 0.66f, s.Hd - frontReserve);
+        return new Roof(s.Top, topTier.Hw - 0.66f, topTier.Hd - frontReserve);
     }
 
     // ---------------------------------------------------------------- build
@@ -83,32 +111,49 @@ internal static class CityBlockKit
     {
         Spec s = SpecFor(variant);
         var b = new KitBrush(s.Hw, s.Hd, s.Top + 3.2f);
+        Tier[] tiers = TiersFor(s);
+        Spec current = TierSpec(s, tiers[0], s.Ground);
 
-        AddShell(b, s);
+        AddShell(b, current, 0f);
         AddBaseBand(b, s);
         AddStorefront(b, s);
         AddSideFrontage(b, s, Side.Left);
         AddSideFrontage(b, s, Side.Right);
         AddBackService(b, s);
-        AddUpperFloors(b, s);
-        AddFins(b, s);
-        AddRoofCrown(b, s);
-        if (s.Sign == Sign.RoofSign) AddRoofSign(b, s);
+        AddUpperFloors(b, current);
+        AddFins(b, current, BaseHeight);
+
+        for (int i = 1; i < tiers.Length; i++)
+        {
+            AddTerrace(b, current);
+            float level = current.Top;
+            current = TierSpec(s, tiers[i], level);
+            b.SetExtents(current.Hw, current.Hd);
+            AddShell(b, current, level);
+            AddUpperFloors(b, current);
+            AddFins(b, current, level);
+        }
+
+        AddRoofCrown(b, current);
+        b.SetExtents(current.Hw, current.Hd);
+        if (s.Sign == Sign.RoofSign) AddRoofSign(b, current);
+        b.SetExtents(s.Hw, s.Hd);
         if (s.Sign == Sign.Blade) AddBladeSign(b, s);
         return b.Commit($"CityBlock{variant:00}");
     }
 
-    private static void AddShell(KitBrush b, Spec s)
+    private static void AddShell(KitBrush b, Spec s, float fromY = 0f)
     {
         Palette p = s.Pal;
         float h = s.Top;
-        b.Wall(Side.Front, -s.Hw, s.Hw, 0f, h, p.WallDark, p.WallLight);
-        b.Wall(Side.Back, s.Hw, -s.Hw, 0f, h, p.WallDark, p.WallShade);
-        b.Wall(Side.Left, -s.Hd, s.Hd, 0f, h, p.WallShade, p.Wall);
-        b.Wall(Side.Right, s.Hd, -s.Hd, 0f, h, p.WallShade, p.Wall);
+        b.Wall(Side.Front, -s.Hw, s.Hw, fromY, h, p.WallDark, p.WallLight);
+        b.Wall(Side.Back, s.Hw, -s.Hw, fromY, h, p.WallDark, p.WallShade);
+        b.Wall(Side.Left, -s.Hd, s.Hd, fromY, h, p.WallShade, p.Wall);
+        b.Wall(Side.Right, s.Hd, -s.Hd, fromY, h, p.WallShade, p.Wall);
         // Roof deck inside the parapet.
-        b.Quad(new Vector3(-s.Hw, h, -s.Hd), new Vector3(s.Hw, h, -s.Hd),
-            new Vector3(s.Hw, h, s.Hd), new Vector3(-s.Hw, h, s.Hd), p.RoofDark, p.RoofDark, p.Roof, p.Roof);
+        b.QuadN(new Vector3(-s.Hw, h, -s.Hd), new Vector3(s.Hw, h, -s.Hd),
+            new Vector3(s.Hw, h, s.Hd), new Vector3(-s.Hw, h, s.Hd), Vector3.Up,
+            p.RoofDark, p.RoofDark, p.Roof, p.Roof);
     }
 
     private static void AddBaseBand(KitBrush b, Spec s)
@@ -341,8 +386,7 @@ internal static class CityBlockKit
             bool lit = IsLit(s.Id, floor, i, face + 5);
             Color lo = lit ? p.GlassDark : p.GlassOffDark;
             Color hi = lit ? p.Glass : p.GlassOff;
-            b.Quad(b.Point(side, a + 0.05f, y, 0.05f), b.Point(side, c - 0.05f, y, 0.05f),
-                b.Point(side, c - 0.05f, y + h, 0.05f), b.Point(side, a + 0.05f, y + h, 0.05f), lo, lo, hi, hi);
+            b.Wall(side, a + 0.05f, c - 0.05f, y, y + h, lo, hi, 0.05f);
         }
         for (int i = 1; i < bays; i++)
             b.Panel(side, u0 + w * i / bays, y, 0.12f, h, 0.062f, p.Trim, p.TrimLight);
@@ -350,7 +394,7 @@ internal static class CityBlockKit
             AddEyebrow(b, s, side, (u0 + u1) * 0.5f, y + h + 0.14f, w + 0.6f, side == Side.Front ? 0.62f : 0.34f, floor % 2 == 0);
     }
 
-    private static void AddFins(KitBrush b, Spec s)
+    private static void AddFins(KitBrush b, Spec s, float bottom)
     {
         Palette p = s.Pal;
         if (s.Fins)
@@ -359,22 +403,66 @@ internal static class CityBlockKit
             foreach (int sign in new[] { -1, 1 })
             {
                 float fu = sign * (s.Hw - 0.42f);
-                b.Pier(Side.Front, fu, BaseHeight, topY, 0.62f, 0.28f, p.Fin, p.FinLight, p.Fin);
+                b.Pier(Side.Front, fu, bottom, topY, 0.62f, 0.28f, p.Fin, p.FinLight, p.Fin);
                 b.Pier(Side.Front, fu, topY - 0.12f, topY + 0.07f, 0.70f, 0.33f, p.NeonA, p.NeonA, p.NeonB);
-                b.Panel(Side.Front, fu, 1.05f, 0.075f, topY - 1.25f, 0.295f, p.NeonB, p.NeonB);
+                b.Panel(Side.Front, fu, bottom + 0.40f, 0.075f, topY - bottom - 0.60f, 0.295f, p.NeonB, p.NeonB);
 
                 Side side = sign < 0 ? Side.Left : Side.Right;
                 float su = sign * (s.Hd - 0.42f);
-                b.Pier(side, su, BaseHeight, topY, 0.62f, 0.22f, p.Fin, p.FinLight, p.Fin);
+                b.Pier(side, su, bottom, topY, 0.62f, 0.22f, p.Fin, p.FinLight, p.Fin);
                 b.Pier(side, su, topY - 0.12f, topY + 0.07f, 0.70f, 0.27f, p.NeonA, p.NeonA, p.NeonB);
             }
         }
         if (s.CenterFin)
         {
-            float y0 = s.Ground + 0.35f;
+            float y0 = bottom + 0.35f;
             b.Pier(Side.Front, 0f, y0, s.Top + 0.86f, 0.68f, 0.34f, p.Fin, p.FinLight, p.Fin);
             b.Pier(Side.Front, 0f, s.Top + 0.74f, s.Top + 0.96f, 0.76f, 0.39f, p.NeonA, p.NeonA, p.NeonB);
             b.Panel(Side.Front, 0f, y0 + 0.6f, 0.08f, s.Top - y0 - 0.9f, 0.355f, p.NeonA, p.NeonA);
+        }
+    }
+
+    /// <summary>
+    /// Low illuminated balustrade around an intermediate roof terrace. The
+    /// next, narrower tier rises inside this parapet, leaving a visible strip
+    /// of deck and a horizontal line of neon at every setback.
+    /// </summary>
+    private static void AddTerrace(KitBrush b, Spec s)
+    {
+        Palette p = s.Pal;
+        float top = s.Top, hw = s.Hw, hd = s.Hd;
+        const float capH = 0.28f, edge = 0.24f;
+
+        b.Box(new Vector3(-hw, top, -hd), new Vector3(hw, top + capH, -hd + edge),
+            p.AccentDark, p.AccentLight, p.AccentDark);
+        b.Box(new Vector3(-hw, top, hd - edge), new Vector3(hw, top + capH, hd),
+            p.AccentDark, p.AccentLight, p.AccentDark);
+        b.Box(new Vector3(-hw, top, -hd + edge), new Vector3(-hw + edge, top + capH, hd - edge),
+            p.AccentDark, p.AccentLight, p.AccentDark);
+        b.Box(new Vector3(hw - edge, top, -hd + edge), new Vector3(hw, top + capH, hd - edge),
+            p.AccentDark, p.AccentLight, p.AccentDark);
+
+        // Continuous neon line on the outer terrace face. Alternating colours
+        // on the long and short runs echo the ground-floor fin neon.
+        const float tube = 0.065f, y0 = 0.085f;
+        b.Box(new Vector3(-hw - 0.025f, top + y0, -hd - 0.025f),
+            new Vector3(hw + 0.025f, top + y0 + tube, -hd + 0.015f), p.NeonB, p.NeonB, p.NeonB);
+        b.Box(new Vector3(-hw - 0.025f, top + y0, hd - 0.015f),
+            new Vector3(hw + 0.025f, top + y0 + tube, hd + 0.025f), p.NeonB, p.NeonB, p.NeonB);
+        b.Box(new Vector3(-hw - 0.025f, top + y0, -hd),
+            new Vector3(-hw + 0.015f, top + y0 + tube, hd), p.NeonA, p.NeonA, p.NeonA);
+        b.Box(new Vector3(hw - 0.015f, top + y0, -hd),
+            new Vector3(hw + 0.025f, top + y0 + tube, hd), p.NeonA, p.NeonA, p.NeonA);
+
+        // Small corner blocks turn the slab into a Deco terrace cap.
+        foreach (int sx in new[] { -1, 1 })
+        foreach (int sz in new[] { -1, 1 })
+        {
+            float x = sx * (hw - 0.38f), z = sz * (hd - 0.38f);
+            b.Box(new Vector3(x - 0.30f, top, z - 0.30f), new Vector3(x + 0.30f, top + 0.44f, z + 0.30f),
+                p.Accent, p.AccentLight, p.Accent);
+            b.Box(new Vector3(x - 0.34f, top + 0.44f, z - 0.34f), new Vector3(x + 0.34f, top + 0.50f, z + 0.34f),
+                p.NeonA, p.NeonB, p.NeonB);
         }
     }
 

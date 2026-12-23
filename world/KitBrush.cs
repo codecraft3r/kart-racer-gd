@@ -12,8 +12,8 @@ internal sealed class KitBrush
     internal enum Side { Front, Back, Left, Right }
 
     private readonly SurfaceTool _st = new();
-    private readonly float _hw;
-    private readonly float _hd;
+    private float _hw;
+    private float _hd;
     private readonly float _top;
 
     internal KitBrush(float halfWidth, float halfDepth, float gradeTop)
@@ -22,6 +22,17 @@ internal sealed class KitBrush
         _hd = halfDepth;
         _top = Mathf.Max(2f, gradeTop);
         _st.Begin(Mesh.PrimitiveType.Triangles);
+    }
+
+    /// <summary>
+    /// Resize the local wall plane for the next tier of a stepped building.
+    /// Boxes already written keep their explicit coordinates and the shared
+    /// surface continues to be one draw batch.
+    /// </summary>
+    internal void SetExtents(float halfWidth, float halfDepth)
+    {
+        _hw = halfWidth;
+        _hd = halfDepth;
     }
 
     internal Vector3 Point(Side side, float u, float y, float offset = 0f) => side switch
@@ -60,6 +71,22 @@ internal sealed class KitBrush
     internal void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color) =>
         Quad(a, b, c, d, color, color, color, color);
 
+    /// <summary>Quad with an authored outward normal, independent of winding.</summary>
+    internal void QuadN(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal,
+        Color ca, Color cb, Color cc, Color cd)
+    {
+        normal = normal.LengthSquared() > 1e-9f ? normal.Normalized() : Vector3.Up;
+        Vertex(a, normal, ca);
+        Vertex(b, normal, cb);
+        Vertex(c, normal, cc);
+        Vertex(a, normal, ca);
+        Vertex(c, normal, cc);
+        Vertex(d, normal, cd);
+    }
+
+    internal void QuadN(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, Color color) =>
+        QuadN(a, b, c, d, normal, color, color, color, color);
+
     internal void Tri(Vector3 a, Vector3 b, Vector3 c, Color color)
     {
         Vector3 n = (b - a).Cross(c - a);
@@ -67,6 +94,14 @@ internal sealed class KitBrush
         Vertex(a, n, color);
         Vertex(b, n, color);
         Vertex(c, n, color);
+    }
+
+    internal void TriN(Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Color color)
+    {
+        normal = normal.LengthSquared() > 1e-9f ? normal.Normalized() : Vector3.Up;
+        Vertex(a, normal, color);
+        Vertex(b, normal, color);
+        Vertex(c, normal, color);
     }
 
     internal void Box(Vector3 min, Vector3 max, Color side, Color top, Color? front = null, Color? bottom = null)
@@ -82,17 +117,25 @@ internal sealed class KitBrush
         Vector3 p111 = new(max.X, max.Y, max.Z);
         Vector3 p011 = new(min.X, max.Y, max.Z);
 
-        Quad(p100, p101, p111, p110, side);   // +X
-        Quad(p001, p000, p010, p011, side);   // -X
-        Quad(p010, p110, p111, p011, top);    // +Y
-        Quad(p001, p101, p100, p000, under);  // -Y
-        Quad(p101, p001, p011, p111, end);    // +Z
-        Quad(p000, p100, p110, p010, end);    // -Z
+        QuadN(p100, p101, p111, p110, Vector3.Right, side);   // +X
+        QuadN(p001, p000, p010, p011, Vector3.Left, side);    // -X
+        QuadN(p010, p110, p111, p011, Vector3.Up, top);       // +Y
+        QuadN(p001, p101, p100, p000, Vector3.Down, under);   // -Y
+        QuadN(p101, p001, p011, p111, Vector3.Back, end);     // +Z
+        QuadN(p000, p100, p110, p010, Vector3.Forward, end);  // -Z
     }
 
+    private static Vector3 FaceNormal(Side side) => side switch
+    {
+        Side.Front => Vector3.Forward,
+        Side.Back => Vector3.Back,
+        Side.Left => Vector3.Left,
+        _ => Vector3.Right,
+    };
+
     internal void Wall(Side side, float u0, float u1, float y0, float y1, Color lo, Color hi, float offset = 0f) =>
-        Quad(Point(side, u0, y0, offset), Point(side, u1, y0, offset),
-            Point(side, u1, y1, offset), Point(side, u0, y1, offset), lo, lo, hi, hi);
+        QuadN(Point(side, u0, y0, offset), Point(side, u1, y0, offset),
+            Point(side, u1, y1, offset), Point(side, u0, y1, offset), FaceNormal(side), lo, lo, hi, hi);
 
     internal void Panel(Side side, float u, float y, float w, float h, float offset, Color lo, Color hi) =>
         Wall(side, u - w * 0.5f, u + w * 0.5f, y, y + h, lo, hi, offset);
@@ -135,11 +178,12 @@ internal sealed class KitBrush
             Vector3 b1 = center + new Vector3(Mathf.Cos(a1) * radius, y0, Mathf.Sin(a1) * radius);
             Vector3 t0 = center + new Vector3(Mathf.Cos(a0) * topRadius, y1, Mathf.Sin(a0) * topRadius);
             Vector3 t1 = center + new Vector3(Mathf.Cos(a1) * topRadius, y1, Mathf.Sin(a1) * topRadius);
-            Quad(b0, b1, t1, t0, side, side, shade, shade);
+            Vector3 normal = new(Mathf.Cos((a0 + a1) * 0.5f), 0f, Mathf.Sin((a0 + a1) * 0.5f));
+            QuadN(b0, b1, t1, t0, normal, side, side, shade, shade);
             if (capTop && topRadius > 0.001f)
-                Tri(center + Vector3.Up * y1, t0, t1, top);
+                TriN(center + Vector3.Up * y1, t0, t1, Vector3.Up, top);
             if (capBottom)
-                Tri(center + Vector3.Up * y0, b1, b0, side);
+                TriN(center + Vector3.Up * y0, b0, b1, Vector3.Down, side);
         }
     }
 
