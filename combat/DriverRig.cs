@@ -612,13 +612,14 @@ public partial class DriverRig : Node3D
         {
             Vector3 n = (basis * normals[f]).Normalized();
             var q = faces[f];
-            // tri 0-1-2, 0-2-3
+            // Godot front faces are clockwise seen from outside; reverse the
+            // quad's 0-1-2 / 0-2-3 listing so box surfaces are not back-face culled.
             EmitVert(st, basis, center, q[0], n);
+            EmitVert(st, basis, center, q[2], n);
             EmitVert(st, basis, center, q[1], n);
-            EmitVert(st, basis, center, q[2], n);
             EmitVert(st, basis, center, q[0], n);
-            EmitVert(st, basis, center, q[2], n);
             EmitVert(st, basis, center, q[3], n);
+            EmitVert(st, basis, center, q[2], n);
         }
     }
 
