@@ -465,6 +465,45 @@ func _run() -> void:
 	await _wait_physics_frames(20)
 	_check(int(director.call("GetLocalStanceKind")) == 0 or int(director.call("GetLocalStanceKind")) == 3, "touch CAB release leaves no stuck exit state")
 
+	# Steady CombatTick allocation guard: aim+fire against a live target. The
+	# director tick must not rebuild input action names or the pickup group array
+	# every frame; Godot's physics ray dictionaries are the remaining engine cost.
+	for _i in 120:
+		if int(director.call("GetLocalStanceKind")) == 0:
+			break
+		await _wait_physics_frames(1)
+	for rival in [rival_a, rival_b, rival_c]:
+		_park_far(rival)
+	_check(bool(gm.call("EquipWeapon", 1, "rattle_mg", 1)), "EquipWeapon grants Rattle Can for the allocation guard")
+	forward = player.global_transform.basis.z.normalized()
+	_place_in_front(rival_a, player.global_position, forward, 9.0)
+	director.call("SetLocalAimYaw", atan2(forward.x, forward.z))
+	await _wait_physics_frames(3)
+	Input.action_press("aim_weapon")
+	await _wait_physics_frames(6)
+	Input.action_press("fire_weapon")
+	await _wait_physics_frames(20)
+	var guard_perf := preload("res://tests/harness/HarnessProbe.cs").new()
+	guard_perf.call("SetPerfProbeEnabled", true)
+	guard_perf.call("ResetPerfProbe")
+	await _wait_physics_frames(240)
+	var guard_calls := 0
+	var guard_bytes := 0
+	for row in guard_perf.call("CapturePerfHotspots"):
+		if str(row.get("hotspot", "")) == "CombatTick":
+			guard_calls = int(row.get("calls", 0))
+			guard_bytes = int(row.get("allocated_bytes", 0))
+	guard_perf.call("SetPerfProbeEnabled", false)
+	guard_perf.call("ResetPerfProbe")
+	guard_perf.free()
+	Input.action_release("fire_weapon")
+	Input.action_release("aim_weapon")
+	await _wait_physics_frames(10)
+	var guard_per_tick := float(guard_bytes) / maxf(1.0, float(guard_calls))
+	print("COMBAT_TICK_ALLOC bytes=%d calls=%d per_tick=%.1f" % [guard_bytes, guard_calls, guard_per_tick])
+	_check(guard_calls >= 240, "CombatTick ran on every guarded physics frame")
+	_check(guard_per_tick < 1000.0, "CombatTick steady allocation stays under 1000 bytes/tick (actual %.1f)" % guard_per_tick)
+
 	await _finish()
 
 

@@ -146,6 +146,21 @@ public partial class CombatDirector : Node
     private readonly List<int> _acquirePeerIds = new();
     private readonly List<int> _pulsePeerIds = new();
     private static readonly StringName CombatPickupsGroup = new("combat_pickups");
+    // Cached action names: the string -> StringName conversion allocates on every
+    // call, so the per-tick input reads must pass prebuilt names.
+    private static readonly StringName AimAction = new("aim_weapon");
+    private static readonly StringName FireAction = new("fire_weapon");
+    private static readonly StringName ExitAction = new("leave_vehicle");
+    private static readonly StringName GadgetAction = new("use_gadget");
+    private static readonly StringName ReloadAction = new("reload_weapon");
+    private static readonly StringName MoveLeftAction = new("move_left");
+    private static readonly StringName MoveRightAction = new("move_right");
+    private static readonly StringName MoveBackwardAction = new("move_backward");
+    private static readonly StringName MoveForwardAction = new("move_forward");
+    private static readonly StringName AimLeftAction = new("aim_left");
+    private static readonly StringName AimRightAction = new("aim_right");
+    private static readonly StringName AimUpAction = new("aim_up");
+    private static readonly StringName AimDownAction = new("aim_down");
     private DriverRig _localRig;
     private DriverActor _localActor;
     private StanceController _stance;
@@ -153,6 +168,8 @@ public partial class CombatDirector : Node
     private readonly ShotResolver _shotResolver = new();
     private readonly Dictionary<int, WeaponRuntime> _runtimes = new();
     private readonly AimTarget[] _targets = new AimTarget[AimSolver.MaxCandidates];
+    private Godot.Collections.Array<Node> _pickupCache;
+    private int _pickupCacheCount = -1;
     private int _targetCount;
     private int _shotSequence;
     private int _currentTargetRoot = -1;
@@ -400,6 +417,8 @@ public partial class CombatDirector : Node
         _currentTargetRoot = -1;
         _currentTargetPart = -1;
         _solution = default;
+        _pickupCache = null;
+        _pickupCacheCount = -1;
         _aimInput.ClearOverride();
         _touchControls.ClearPointers();
         _touchFirePressed = false;
@@ -551,9 +570,9 @@ public partial class CombatDirector : Node
         if (!_servicesReady)
         {
             bool wantsCombat = controls &&
-                (Input.IsActionPressed("aim_weapon") || Input.IsActionPressed("fire_weapon")
-                 || Input.IsActionJustPressed("fire_weapon") || Input.IsActionPressed("leave_vehicle")
-                 || Input.IsActionPressed("use_gadget") || Input.IsActionJustPressed("reload_weapon")
+                (Input.IsActionPressed(AimAction) || Input.IsActionPressed(FireAction)
+                 || Input.IsActionJustPressed(FireAction) || Input.IsActionPressed(ExitAction)
+                 || Input.IsActionPressed(GadgetAction) || Input.IsActionJustPressed(ReloadAction)
                  || touchAimHeld || touchFireHeld || touchExitHeld
                  || touchFirePressed || touchReloadPressed || touchGadgetPressed);
             if (!wantsCombat)
@@ -565,18 +584,18 @@ public partial class CombatDirector : Node
         if (_stance == null)
             return;
 
-        bool aimHeld = controls && (Input.IsActionPressed("aim_weapon") || touchAimHeld);
-        bool fireHeld = controls && (Input.IsActionPressed("fire_weapon") || touchFireHeld);
-        bool firePressed = controls && (Input.IsActionJustPressed("fire_weapon") || touchFirePressed);
-        bool exitHeld = controls && (Input.IsActionPressed("leave_vehicle") || touchExitHeld);
-        bool gadgetHeld = controls && (Input.IsActionPressed("use_gadget") || touchGadgetPressed);
-        bool reloadPressed = controls && (Input.IsActionJustPressed("reload_weapon") || touchReloadPressed);
+        bool aimHeld = controls && (Input.IsActionPressed(AimAction) || touchAimHeld);
+        bool fireHeld = controls && (Input.IsActionPressed(FireAction) || touchFireHeld);
+        bool firePressed = controls && (Input.IsActionJustPressed(FireAction) || touchFirePressed);
+        bool exitHeld = controls && (Input.IsActionPressed(ExitAction) || touchExitHeld);
+        bool gadgetHeld = controls && (Input.IsActionPressed(GadgetAction) || touchGadgetPressed);
+        bool reloadPressed = controls && (Input.IsActionJustPressed(ReloadAction) || touchReloadPressed);
         // One-shot touch edges are consumed after being folded into this tick's inputs.
         _touchFirePressed = false;
         _touchReloadPressed = false;
         _touchGadgetPressed = false;
         Vector2 move = controls
-            ? new Vector2(Input.GetAxis("move_left", "move_right"), Input.GetAxis("move_backward", "move_forward"))
+            ? new Vector2(Input.GetAxis(MoveLeftAction, MoveRightAction), Input.GetAxis(MoveBackwardAction, MoveForwardAction))
             : Vector2.Zero;
 
         WeaponRuntime runtime = GetRuntimeForPeer(_localKart.OwnerPeerId, out GameManager.Weapon weapon, out ResolvedWeaponStats stats);
@@ -638,7 +657,7 @@ public partial class CombatDirector : Node
             bool combatAimContext = aimHeld || fireHeld || firePressed || _stance.CurrentStance != CombatStance.Driving;
             if (controls && combatAimContext)
             {
-                Vector2 stick = Input.GetVector("aim_left", "aim_right", "aim_up", "aim_down");
+                Vector2 stick = Input.GetVector(AimLeftAction, AimRightAction, AimUpAction, AimDownAction);
                 if (_aimInput.ApplyStick(stick, dt, ref _aimYaw, ref _aimPitch, AimPitchMin, AimPitchMax))
                     _aimInitialized = true;
             }
@@ -852,9 +871,9 @@ public partial class CombatDirector : Node
         if (!LocalInputAllowed() || _stance == null || !GodotObject.IsInstanceValid(_stance))
             return false;
         return _stance.CurrentStance != CombatStance.Driving
-            || Input.IsActionPressed("aim_weapon")
-            || Input.IsActionPressed("fire_weapon")
-            || Input.IsActionJustPressed("fire_weapon");
+            || Input.IsActionPressed(AimAction)
+            || Input.IsActionPressed(FireAction)
+            || Input.IsActionJustPressed(FireAction);
     }
 
     private bool IsTouchInAimZone(Vector2 position)
@@ -1741,46 +1760,82 @@ public partial class CombatDirector : Node
             }
         }
         SceneTree tree = GetTree();
-        if (_targetCount < _targets.Length && tree != null && tree.GetNodeCountInGroup(CombatPickupsGroup) > 0)
+        if (_targetCount < _targets.Length && tree != null)
         {
-            Godot.Collections.Array<Node> pickups = tree.GetNodesInGroup(CombatPickupsGroup);
-            for (int i = 0; i < pickups.Count && _targetCount < _targets.Length; i++)
+            int pickupGroupCount = tree.GetNodeCountInGroup(CombatPickupsGroup);
+            if (pickupGroupCount > 0)
+                FillPickupTargets(tree, pickupGroupCount);
+        }
+    }
+
+    /// <summary>
+    /// Reuses the last group snapshot while its membership is unchanged, because
+    /// GetNodesInGroup builds a fresh array on every call. The group count and the
+    /// per-entry validity check refresh the cache as soon as a pickup spawns, leaves
+    /// or is freed; availability changes are still checked per entry below.
+    /// </summary>
+    private Godot.Collections.Array<Node> CachedPickupNodes(SceneTree tree, int groupCount)
+    {
+        if (_pickupCache == null || groupCount != _pickupCacheCount || !PickupCacheValid())
+        {
+            _pickupCache = tree.GetNodesInGroup(CombatPickupsGroup);
+            _pickupCacheCount = groupCount;
+        }
+        return _pickupCache;
+    }
+
+    private bool PickupCacheValid()
+    {
+        Godot.Collections.Array<Node> cache = _pickupCache;
+        if (cache == null || cache.Count != _pickupCacheCount)
+            return false;
+        for (int i = 0; i < cache.Count; i++)
+        {
+            if (!GodotObject.IsInstanceValid(cache[i]))
+                return false;
+        }
+        return true;
+    }
+
+    private void FillPickupTargets(SceneTree tree, int groupCount)
+    {
+        Godot.Collections.Array<Node> pickups = CachedPickupNodes(tree, groupCount);
+        for (int i = 0; i < pickups.Count && _targetCount < _targets.Length; i++)
+        {
+            Node3D aimNode = null;
+            IDamageReceiver receiver = null;
+            float aimHeight = 0.9f;
+            float radius = 0.9f;
+            if (pickups[i] is WeaponPickup weaponPickup && GodotObject.IsInstanceValid(weaponPickup)
+                && weaponPickup.IsInsideTree() && weaponPickup.IsAvailableForPickup())
             {
-                Node3D aimNode = null;
-                IDamageReceiver receiver = null;
-                float aimHeight = 0.9f;
-                float radius = 0.9f;
-                if (pickups[i] is WeaponPickup weaponPickup && GodotObject.IsInstanceValid(weaponPickup)
-                    && weaponPickup.IsInsideTree() && weaponPickup.IsAvailableForPickup())
-                {
-                    aimNode = weaponPickup;
-                    receiver = weaponPickup;
-                }
-                else if (pickups[i] is BumperCrate bumper && GodotObject.IsInstanceValid(bumper)
-                    && bumper.IsInsideTree() && bumper.IsAvailable)
-                {
-                    aimNode = bumper;
-                    receiver = bumper;
-                    aimHeight = 1.0f;
-                    radius = 1.0f;
-                }
-                if (aimNode == null || receiver == null)
-                    continue;
-                Vector3 delta = aimNode.GlobalPosition - _localKart.GlobalPosition;
-                if (delta.LengthSquared() > 45.0f * 45.0f || delta.LengthSquared() < 1.0f)
-                    continue;
-                Vector3 point = aimNode.GlobalPosition + Vector3.Up * aimHeight;
-                _targets[_targetCount++] = new AimTarget(
-                    aimNode,
-                    point,
-                    Vector3.Zero,
-                    receiver.DamageRootId,
-                    0,
-                    hostile: false,
-                    breakable: true,
-                    friendly: false,
-                    radius: radius);
+                aimNode = weaponPickup;
+                receiver = weaponPickup;
             }
+            else if (pickups[i] is BumperCrate bumper && GodotObject.IsInstanceValid(bumper)
+                && bumper.IsInsideTree() && bumper.IsAvailable)
+            {
+                aimNode = bumper;
+                receiver = bumper;
+                aimHeight = 1.0f;
+                radius = 1.0f;
+            }
+            if (aimNode == null || receiver == null)
+                continue;
+            Vector3 delta = aimNode.GlobalPosition - _localKart.GlobalPosition;
+            if (delta.LengthSquared() > 45.0f * 45.0f || delta.LengthSquared() < 1.0f)
+                continue;
+            Vector3 point = aimNode.GlobalPosition + Vector3.Up * aimHeight;
+            _targets[_targetCount++] = new AimTarget(
+                aimNode,
+                point,
+                Vector3.Zero,
+                receiver.DamageRootId,
+                0,
+                hostile: false,
+                breakable: true,
+                friendly: false,
+                radius: radius);
         }
     }
 
