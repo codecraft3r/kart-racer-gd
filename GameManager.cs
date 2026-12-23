@@ -288,7 +288,8 @@ public partial class GameManager : Node
             _aiKarts.Remove(interceptor);
             if (GodotObject.IsInstanceValid(interceptor))
             {
-                interceptor.GetParent()?.RemoveChild(interceptor);
+                // Wrecks can happen inside a RigidBody collision callback; Godot
+                // defers the CollisionObject removal safely through QueueFree().
                 interceptor.QueueFree();
             }
         }
