@@ -39,6 +39,23 @@ public partial class CombatDirector : Node
     public int GetBrokenBreakableCount() => Destructibles != null ? Destructibles.BrokenPropCount : 0;
     public int GetActiveDebrisCount() => Destructibles != null ? Destructibles.ActiveDebrisCount : 0;
 
+    // Read-only network state used by the two-instance smoke and diagnostics.
+    public int GetPeerStanceKind(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) && pc.Stance != null && GodotObject.IsInstanceValid(pc.Stance)
+            ? (int)pc.Stance.CurrentStance
+            : -1;
+    public int GetPeerMagazine(int peerId) => _game?.GetPlayerWeapon(peerId)?.Ammo ?? -1;
+    public int GetPeerReserve(int peerId) => _game?.GetPlayerWeapon(peerId)?.Reserve ?? -1;
+    public int GetPeerDriverHealth(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) && pc.Actor != null && GodotObject.IsInstanceValid(pc.Actor)
+            ? pc.Actor.Health
+            : -1;
+    public float GetPeerAimYaw(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) ? pc.AimYaw : 0.0f;
+    public float GetPeerAimPitch(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) ? pc.AimPitch : 0.0f;
+    public bool HasPeerCombat(int peerId) => _peerCombat.ContainsKey(peerId);
+
     private const float AimMouseSensitivity = 0.0026f;
     private const float AimPitchSensitivity = 0.0022f;
     private const float AimPitchMin = -0.55f;
@@ -76,6 +93,41 @@ public partial class CombatDirector : Node
     private bool _initialized;
     private bool _servicesReady;
     private bool _streetBreakablesSpawned;
+
+    // --- live-network combat bridge (never allocated in solo/offline) ---
+    private sealed class PeerCombat
+    {
+        public int PeerId;
+        public Kart Kart;
+        public DriverRig Rig;
+        public DriverActor Actor;
+        public StanceController Stance;
+        public bool SharedLocalStance;
+        public float AimYaw;
+        public float AimPitch;
+        public int StanceGeneration;
+        public bool QuickFireReleasePending;
+        public CombatStance LastBroadcastStance = (CombatStance)(-1);
+        public bool LastBroadcastDriverActive;
+        public string LastBroadcastWeaponId = string.Empty;
+        public bool LastBroadcastAutomatic;
+        public int LastDriverHealth = -1;
+        public int LastAppliedStanceGeneration = -1;
+        public int LastAppliedDriverMoveSequence = -1;
+        public Vector3 ReplicatedDriverTarget;
+        public float ReplicatedDriverYaw;
+        public bool HasReplicatedDriverTarget;
+    }
+
+    private NetworkCombatBridge _network;
+    private readonly Dictionary<int, PeerCombat> _peerCombat = new();
+    private bool _netLastAim;
+    private bool _netLastFire;
+    private bool _netLastExit;
+    private bool _netLastGadget;
+    private Vector2 _netLastMove;
+    private float _netAimSendTimer;
+    private int _localWeaponGeneration;
 
     public override void _Ready()
     {
@@ -203,6 +255,11 @@ public partial class CombatDirector : Node
     public void ResetCombatRound()
     {
         Projectiles?.ClearAll();
+        _peerCombat.Clear();
+        // Reset bridge channels before the world reset so the resulting sparse
+        // deltas still reach connected clients. Break revisions stay monotonic
+        // on the server; a client clears its own ledger before rejoining.
+        _network?.ResetNetworkState();
         if (Destructibles != null && GodotObject.IsInstanceValid(Destructibles))
         {
             Destructibles.Visible = true;
@@ -213,6 +270,12 @@ public partial class CombatDirector : Node
         _solution = default;
         _wasGadgetDown = false;
         _lastFireHeld = false;
+        _netLastAim = false;
+        _netLastFire = false;
+        _netLastExit = false;
+        _netLastGadget = false;
+        _netLastMove = Vector2.Zero;
+        _netAimSendTimer = 0.0f;
     }
 
     /// <summary>Adds one authored street prop through the live chunk/world registry.</summary>
@@ -233,13 +296,15 @@ public partial class CombatDirector : Node
 
     public bool HandlesLocalWeaponInput(int peerId)
     {
-        if (peerId != 1 || _uiBlocking)
+        if (_uiBlocking)
             return false;
-        // The new projectile/stance presentation has no RPC bridge yet. Keep the
-        // existing networked weapon path intact until that bridge lands.
+        if (_localKart == null || !GodotObject.IsInstanceValid(_localKart) || _localKart.OwnerPeerId != peerId)
+            return false;
+        // Live play routes handheld combat through the bridge; returning true stops
+        // the legacy fire path from running in parallel. Solo keeps the local path.
         if (HasLiveNetworkPeer())
-            return false;
-        return _localKart != null && GodotObject.IsInstanceValid(_localKart) && _localKart.OwnerPeerId == peerId;
+            return EnsureNetworkBridge() != null;
+        return true;
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -261,6 +326,9 @@ public partial class CombatDirector : Node
             return;
         float dt = (float)delta;
         EnsureLocalBinding();
+        NetworkCombatBridge bridge = EnsureNetworkBridge();
+        bool networked = bridge != null;
+        bool networkServer = !networked || Multiplayer.IsServer();
         if (Destructibles != null && GodotObject.IsInstanceValid(Destructibles))
         {
             bool endlessActive = EndlessRoadMode.Instance != null
@@ -295,8 +363,12 @@ public partial class CombatDirector : Node
         bool exitHeld = controls && Input.IsActionPressed("leave_vehicle");
         bool gadgetHeld = controls && Input.IsActionPressed("use_gadget");
         bool reloadPressed = controls && Input.IsActionJustPressed("reload_weapon");
+        Vector2 move = controls
+            ? new Vector2(Input.GetAxis("move_left", "move_right"), Input.GetAxis("move_backward", "move_forward"))
+            : Vector2.Zero;
 
         WeaponRuntime runtime = GetRuntimeForPeer(_localKart.OwnerPeerId, out GameManager.Weapon weapon, out ResolvedWeaponStats stats);
+        _localWeaponGeneration = WeaponGenerationKey(weapon);
         bool hasGadgetWeapon = stats != null && runtime != null && runtime.IsEquipped && stats.WieldStyle == WeaponWieldStyle.CabGadget;
         bool gadgetUsedThisTick = false;
 
@@ -304,11 +376,14 @@ public partial class CombatDirector : Node
         {
             // Cab gadgets are fired through the legacy-compatible direct entry while
             // the driver remains seated. Handheld Gun-Out/Street is driven by stance events.
-            _stance.SetAimHeld(false);
-            _stance.SetExitHeld(exitHeld);
-            _stance.SetMoveInput(Vector2.Zero);
+            if (networkServer)
+            {
+                _stance.SetAimHeld(false);
+                _stance.SetExitHeld(exitHeld);
+                _stance.SetMoveInput(Vector2.Zero);
+            }
             bool triggerDown = fireHeld || gadgetHeld;
-            if (controls && hasGadgetWeapon && triggerDown && !_wasGadgetDown)
+            if (controls && hasGadgetWeapon && triggerDown && !_wasGadgetDown && networkServer)
             {
                 // EMP Horn and Oil Slick remain in the legacy craftable path; FireWeapon
                 // routes EMP Shunt through TryFireDirect and falls through for those two.
@@ -317,9 +392,12 @@ public partial class CombatDirector : Node
                 _gadgetPressedForRuntime = true;
             }
             _wasGadgetDown = triggerDown;
-            _stance.SetFireHeld(false);
-            _lastFireHeld = false;
-            _lastFirePressed = false;
+            if (networkServer)
+            {
+                _stance.SetFireHeld(false);
+                _lastFireHeld = false;
+                _lastFirePressed = false;
+            }
         }
         else
         {
@@ -352,28 +430,27 @@ public partial class CombatDirector : Node
             }
 
             Vector3 aimDir = ComputeAimDirection(aimHeld || _stance.CurrentStance != CombatStance.Driving);
-            _stance.SetAimHeld(aimHeld || _stance.CurrentStance == CombatStance.StreetStance);
-            _stance.SetFireHeld(fireHeld);
-            _stance.SetExitHeld(exitHeld);
-            Vector2 move = Vector2.Zero;
-            if (controls && _stance.CurrentStance == CombatStance.StreetStance)
+            if (networkServer)
             {
-                move = new Vector2(
-                    Input.GetAxis("move_left", "move_right"),
-                    Input.GetAxis("move_backward", "move_forward"));
+                _stance.SetAimHeld(aimHeld || _stance.CurrentStance == CombatStance.StreetStance);
+                _stance.SetFireHeld(fireHeld);
+                _stance.SetExitHeld(exitHeld);
+                _stance.SetMoveInput(move);
+                if (reloadPressed && runtime != null && runtime.IsEquipped)
+                {
+                    if (runtime.TryStartReload(manual: true))
+                        SyncRuntimeToAuthority(_localKart.OwnerPeerId, runtime);
+                }
+                _lastFireHeld = fireHeld;
+                _lastFirePressed = firePressed;
             }
-            _stance.SetMoveInput(move);
+            // Aim is presentation for the local driver on every peer, including the
+            // client whose stance is replicated from the server.
             _stance.SetAimDirection(aimDir);
-
-            if (reloadPressed && runtime != null && runtime.IsEquipped)
-            {
-                if (runtime.TryStartReload(manual: true))
-                    SyncRuntimeToAuthority(_localKart.OwnerPeerId, runtime);
-            }
-
-            _lastFireHeld = fireHeld;
-            _lastFirePressed = firePressed;
         }
+
+        if (networked && !networkServer)
+            SubmitLocalIntents(aimHeld, fireHeld, firePressed, exitHeld, gadgetHeld, reloadPressed, move, dt);
 
         ResolvedWeaponStats displayStats = stats ?? new ResolvedWeaponStats();
         bool canShowCombat = controls && !_uiBlocking && runtime != null && runtime.IsEquipped
@@ -423,13 +500,65 @@ public partial class CombatDirector : Node
     private string _lastDisplayedWeaponId = string.Empty;
     private bool _lastWeaponAutomatic;
 
+    /// <summary>
+    /// Client-side intent edges. The server owns stance transitions, cadence and ammo;
+    /// this only forwards pressed/released state and throttled aim.
+    /// </summary>
+    private void SubmitLocalIntents(bool aimHeld, bool fireHeld, bool firePressed, bool exitHeld, bool gadgetHeld,
+        bool reloadPressed, Vector2 move, float dt)
+    {
+        if (_network == null)
+            return;
+        _network.SetLocalAim(_aimYaw, _aimPitch);
+        _network.SetLocalWeaponGeneration(_localWeaponGeneration);
+
+        if (aimHeld != _netLastAim)
+        {
+            _network.SubmitLocalIntent(aimHeld ? CombatIntentKind.AimHeld : CombatIntentKind.AimReleased);
+            _netLastAim = aimHeld;
+        }
+        if (fireHeld != _netLastFire)
+        {
+            _network.SubmitLocalIntent(fireHeld ? CombatIntentKind.TriggerPressed : CombatIntentKind.TriggerReleased);
+            _netLastFire = fireHeld;
+            if (fireHeld)
+                _stance?.NotifyShotFired();
+        }
+        if (exitHeld != _netLastExit)
+        {
+            _network.SubmitLocalIntent(exitHeld ? CombatIntentKind.ExitHeld : CombatIntentKind.ExitReleased);
+            _netLastExit = exitHeld;
+        }
+        if (gadgetHeld && !_netLastGadget)
+            _network.SubmitLocalIntent(CombatIntentKind.Gadget);
+        _netLastGadget = gadgetHeld;
+        if (reloadPressed)
+            _network.SubmitLocalIntent(CombatIntentKind.Reload);
+        if (move != _netLastMove)
+        {
+            _network.SubmitLocalIntent(CombatIntentKind.MoveInput, move.X, move.Y);
+            _netLastMove = move;
+        }
+
+        _netAimSendTimer -= dt;
+        if (_netAimSendTimer <= 0.0f)
+        {
+            _netAimSendTimer = 1.0f / 30.0f;
+            _network.SubmitLocalAim();
+        }
+        _ = firePressed;
+    }
+
     private void EnsureLocalBinding()
     {
-        Kart candidate = _game?.GetKart(1);
+        // In a live session each peer owns exactly one kart: the host is peer 1 and a
+        // client is its own unique id. Solo keeps the authored kart as player 1.
+        int localId = HasNetworkPeerConfigured() ? Multiplayer.GetUniqueId() : 1;
+        Kart candidate = _game?.GetKart(localId);
         if (candidate == null && GetTree()?.CurrentScene != null)
         {
             Kart sceneKart = GetTree().CurrentScene.GetNodeOrNull<Kart>("Kart");
-            if (sceneKart != null && sceneKart.OwnerPeerId == 1)
+            if (sceneKart != null && sceneKart.OwnerPeerId == localId)
                 candidate = sceneKart;
         }
         if (candidate == _localKart && candidate != null && GodotObject.IsInstanceValid(candidate))
@@ -457,23 +586,528 @@ public partial class CombatDirector : Node
             return false;
         if (!_localKart.ControlsEnabled || _localKart.IsAI || !_localKart.IsLocalPlayer)
             return false;
-        return !HasLiveNetworkPeer();
+        return true;
     }
 
-    private bool HasLiveNetworkPeer()
+    private bool HasLiveNetworkPeer() => NetworkCombatBridge.HasLiveNetworkPeer(this);
+
+    private bool HasNetworkPeerConfigured()
         => Multiplayer.HasMultiplayerPeer() && Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer;
+
+    public NetworkCombatBridge NetworkBridge => _network;
+
+    /// <summary>
+    /// Creates the one bridge node for a live session. Solo/offline returns null and
+    /// keeps the exact baseline scene graph.
+    /// </summary>
+    public NetworkCombatBridge EnsureNetworkBridge()
+    {
+        if (!HasLiveNetworkPeer())
+            return null;
+        if (_network != null && GodotObject.IsInstanceValid(_network))
+            return _network;
+
+        EnsureCombatServices();
+        _network = new NetworkCombatBridge { Name = "NetworkCombatBridge" };
+        AddChild(_network);
+        _network.Initialize(this, _game);
+        return _network;
+    }
+
+    private static Basis BasisFromYaw(float yaw) => new(Vector3.Up, yaw);
+
+    /// <summary>
+    /// Returns the stance/rig/actor trio for a peer. The local peer reuses the
+    /// director's existing stance; remote peers get theirs under their kart.
+    /// </summary>
+    private PeerCombat EnsurePeerCombat(int peerId)
+    {
+        if (_game == null)
+            return null;
+        Kart kart = _game.GetKart(peerId);
+        if (kart == null || !GodotObject.IsInstanceValid(kart))
+            return null;
+        if (_peerCombat.TryGetValue(peerId, out PeerCombat existing))
+        {
+            if (existing.Kart == kart && existing.Stance != null && GodotObject.IsInstanceValid(existing.Stance))
+                return existing;
+            _peerCombat.Remove(peerId);
+        }
+
+        var pc = new PeerCombat { PeerId = peerId, Kart = kart };
+        bool shared = _localKart == kart && _stance != null;
+        if (shared)
+        {
+            pc.Rig = _localRig;
+            pc.Actor = _localActor;
+            pc.Stance = _stance;
+            pc.SharedLocalStance = true;
+        }
+        else
+        {
+            pc.Rig = new DriverRig { Name = $"DriverRig_{peerId}" };
+            kart.AddChild(pc.Rig);
+            pc.Actor = new DriverActor { Name = $"DriverActor_{peerId}" };
+            pc.Actor.AssignDamageRootId(peerId + 1000);
+            kart.AddChild(pc.Actor);
+            pc.Stance = new StanceController { Name = $"Stance_{peerId}" };
+            kart.AddChild(pc.Stance);
+            pc.Stance.Configure(kart, pc.Rig, pc.Actor, null, null);
+            kart.CombatStance = pc.Stance;
+        }
+
+        bool authority = !HasLiveNetworkPeer() || Multiplayer.IsServer();
+        if (pc.Actor != null && GodotObject.IsInstanceValid(pc.Actor))
+            pc.Actor.SimulationEnabled = authority;
+        if (pc.Stance != null && GodotObject.IsInstanceValid(pc.Stance))
+            pc.Stance.ReplicatedPresentation = !authority;
+
+        if (authority && !pc.SharedLocalStance)
+            pc.Stance.ShotRequested += () => OnServerPeerShotRequested(pc);
+        _peerCombat[peerId] = pc;
+        return pc;
+    }
+
+    internal void ForgetPeerCombat(int peerId) => _peerCombat.Remove(peerId);
+
+    // --- server side -------------------------------------------------------
+
+    internal void TickNetworkServerPeers(float dt, float clock)
+    {
+        _ = clock;
+        if (!Multiplayer.IsServer() || _game == null)
+            return;
+
+        int[] ids = _game.GetRegisteredPlayerIds();
+        for (int i = 0; i < ids.Length; i++)
+        {
+            int id = ids[i];
+            Kart peerKart = _game.GetKart(id);
+            // Player combat only: AI and the Interceptor keep their legacy vehicle path.
+            if (peerKart == null || peerKart.IsAI)
+                continue;
+            PeerCombat pc = EnsurePeerCombat(id);
+            if (pc == null)
+                continue;
+
+            if (pc.QuickFireReleasePending)
+            {
+                pc.Stance.SetFireHeld(false);
+                pc.QuickFireReleasePending = false;
+            }
+
+            WeaponRuntime runtime = GetRuntimeForPeer(id, out GameManager.Weapon weapon, out ResolvedWeaponStats stats);
+            _network?.SetPeerWeaponGeneration(id, WeaponGenerationKey(weapon));
+
+            CombatStance stance = pc.Stance?.CurrentStance ?? CombatStance.Driving;
+            if (pc.Stance != null && GodotObject.IsInstanceValid(pc.Stance) && stats != null
+                && (pc.LastBroadcastWeaponId != stats.Id || pc.LastBroadcastAutomatic != stats.Automatic))
+            {
+                pc.LastBroadcastWeaponId = stats.Id;
+                pc.LastBroadcastAutomatic = stats.Automatic;
+                pc.Stance.SetWeapon(stats.Id, stats.Automatic);
+            }
+            else if (pc.Stance != null && GodotObject.IsInstanceValid(pc.Stance)
+                     && stats == null && pc.LastBroadcastWeaponId.Length > 0)
+            {
+                pc.LastBroadcastWeaponId = string.Empty;
+                pc.LastBroadcastAutomatic = false;
+                pc.Stance.SetWeapon(string.Empty, false);
+            }
+            if (pc.Stance != null && GodotObject.IsInstanceValid(pc.Stance))
+            {
+                float aimYaw = pc.AimYaw;
+                if (stance == CombatStance.GunOut && GodotObject.IsInstanceValid(pc.Kart))
+                {
+                    // Same window arc the local aim path enforces: a shot never
+                    // travels through the shooter's own cab.
+                    float kartYaw = KartYaw(pc.Kart);
+                    float relative = Mathf.Wrap(aimYaw - kartYaw, -Mathf.Pi, Mathf.Pi);
+                    aimYaw = kartYaw + Mathf.Clamp(relative, -GunOutYawLimit, GunOutYawLimit);
+                }
+                float cosPitch = Mathf.Cos(pc.AimPitch);
+                Vector3 aim = new(
+                    Mathf.Sin(aimYaw) * cosPitch,
+                    Mathf.Sin(pc.AimPitch),
+                    Mathf.Cos(aimYaw) * cosPitch);
+                if (aim.LengthSquared() > 0.001f)
+                {
+                    aim = aim.Normalized();
+                    pc.Stance.SetAimDirection(aim);
+                    pc.Stance.SetAimTargetPoint(pc.Stance.MuzzleWorldPosition + aim * 40.0f);
+                }
+            }
+
+            bool driverActive = pc.Actor != null && GodotObject.IsInstanceValid(pc.Actor) && pc.Actor.IsActive;
+            if (stance != pc.LastBroadcastStance || driverActive != pc.LastBroadcastDriverActive)
+            {
+                pc.LastBroadcastStance = stance;
+                pc.LastBroadcastDriverActive = driverActive;
+                pc.StanceGeneration++;
+                float yaw = driverActive ? pc.Actor.Rotation.Y : pc.AimYaw;
+                Vector3 position = driverActive ? pc.Actor.GlobalPosition : Vector3.Zero;
+                _network?.BroadcastStance(id, pc.StanceGeneration, stance, driverActive, yaw, position);
+            }
+
+            if (driverActive && pc.Actor.Health != pc.LastDriverHealth)
+            {
+                pc.LastDriverHealth = pc.Actor.Health;
+                _network?.BroadcastDriverHealth(id, pc.Actor.Health, pc.Actor.IsKnockedDown);
+            }
+
+            _network?.TickPeerBroadcast(
+                id,
+                runtime?.Magazine ?? 0,
+                runtime?.Reserve ?? 0,
+                stats?.Id ?? string.Empty,
+                driverActive ? pc.Actor.GlobalPosition : Vector3.Zero,
+                driverActive ? pc.Actor.Rotation.Y : 0.0f,
+                driverActive,
+                dt);
+        }
+    }
+
+    internal void ApplyServerIntent(int peerId, CombatIntentPacket packet)
+    {
+        if (!Multiplayer.IsServer())
+            return;
+        PeerCombat pc = EnsurePeerCombat(peerId);
+        if (pc == null || pc.Stance == null || !GodotObject.IsInstanceValid(pc.Stance))
+            return;
+
+        if (CombatIntentValidator.IsAimValid(packet.AimYaw, packet.AimPitch))
+        {
+            pc.AimYaw = packet.AimYaw;
+            pc.AimPitch = Mathf.Clamp(packet.AimPitch, AimPitchMin, AimPitchMax);
+        }
+
+        switch (packet.Kind)
+        {
+            case CombatIntentKind.AimHeld:
+                pc.Stance.SetAimHeld(true);
+                break;
+            case CombatIntentKind.AimReleased:
+                pc.Stance.SetAimHeld(false);
+                break;
+            case CombatIntentKind.QuickFire:
+                pc.Stance.SetFireHeld(true);
+                pc.QuickFireReleasePending = true;
+                break;
+            case CombatIntentKind.TriggerPressed:
+                pc.Stance.SetFireHeld(true);
+                break;
+            case CombatIntentKind.TriggerReleased:
+                pc.Stance.SetFireHeld(false);
+                break;
+            case CombatIntentKind.ExitHeld:
+                pc.Stance.SetExitHeld(true);
+                break;
+            case CombatIntentKind.ExitReleased:
+                pc.Stance.SetExitHeld(false);
+                break;
+            case CombatIntentKind.MoveInput:
+                pc.Stance.SetMoveInput(new Vector2(packet.MoveX, packet.MoveY));
+                break;
+            case CombatIntentKind.Reload:
+            {
+                WeaponRuntime runtime = GetRuntimeForPeer(peerId, out _, out _);
+                if (runtime != null && runtime.TryStartReload(manual: true))
+                    _network?.BroadcastAmmo(peerId, runtime.Magazine, runtime.Reserve, runtime.Stats.Id);
+                break;
+            }
+            case CombatIntentKind.Gadget:
+                ServerPeerGadget(pc);
+                break;
+            case CombatIntentKind.AimState:
+                pc.AimYaw = packet.AimYaw;
+                pc.AimPitch = packet.AimPitch;
+                break;
+        }
+    }
+
+    internal void ApplyServerAim(int peerId, float yaw, float pitch)
+    {
+        PeerCombat pc = EnsurePeerCombat(peerId);
+        if (pc == null)
+            return;
+        pc.AimYaw = float.IsFinite(yaw) ? yaw : 0.0f;
+        pc.AimPitch = Mathf.Clamp(float.IsFinite(pitch) ? pitch : 0.0f, AimPitchMin, AimPitchMax);
+    }
+
+    private void ServerPeerGadget(PeerCombat pc)
+    {
+        if (pc == null)
+            return;
+        WeaponRuntime runtime = GetRuntimeForPeer(pc.PeerId, out _, out ResolvedWeaponStats stats);
+        if (runtime == null || stats == null || stats.WieldStyle != WeaponWieldStyle.CabGadget)
+            return;
+        if (!runtime.TryConsumeShot(true, true))
+            return;
+        FireGadget(pc.Kart, runtime, stats);
+        _network?.BroadcastGadget(pc.PeerId, stats.Id, true);
+        _network?.BroadcastAmmo(pc.PeerId, runtime.Magazine, runtime.Reserve, stats.Id);
+    }
+
+    private void OnServerPeerShotRequested(PeerCombat pc)
+    {
+        if (!Multiplayer.IsServer() || pc == null || pc.SharedLocalStance)
+            return;
+        float cosPitch = Mathf.Cos(pc.AimPitch);
+        Vector3 aim = new(
+            Mathf.Sin(pc.AimYaw) * cosPitch,
+            Mathf.Sin(pc.AimPitch),
+            Mathf.Cos(pc.AimYaw) * cosPitch);
+        if (aim.LengthSquared() < 0.001f)
+            aim = pc.Kart.GlobalTransform.Basis.Z;
+        aim = aim.Normalized();
+        TryFireAuthoritative(pc.Kart, pc.Stance, pc.Stance.MuzzleWorldPosition + aim * 40.0f, aim, recordLocalFeedback: false);
+    }
+
+    private static int WeaponGenerationKey(GameManager.Weapon weapon)
+    {
+        if (weapon == null)
+            return 0;
+        int code = CombatWeaponCodec.CodeOf(WeaponCatalog.CanonicalId(weapon.WeaponId));
+        return ((Mathf.Clamp(weapon.Tier, 1, 2) & 0xF) << 8) | (code & 0xFF);
+    }
+
+    // --- client side -------------------------------------------------------
+
+    internal void TickNetworkClientPeers(float dt)
+    {
+        if (Multiplayer.IsServer() || _game == null)
+            return;
+        int[] ids = _game.GetRegisteredPlayerIds();
+        for (int i = 0; i < ids.Length; i++)
+        {
+            int id = ids[i];
+            Kart peerKart = _game.GetKart(id);
+            if (peerKart == null || peerKart.IsAI)
+                continue;
+            PeerCombat pc = EnsurePeerCombat(id);
+            if (pc?.Actor == null || !GodotObject.IsInstanceValid(pc.Actor)
+                || !pc.Actor.IsActive || !pc.HasReplicatedDriverTarget)
+                continue;
+            float blend = 1.0f - Mathf.Exp(-18.0f * Mathf.Max(0.0001f, dt));
+            Vector3 position = pc.Actor.GlobalPosition.Lerp(pc.ReplicatedDriverTarget, blend);
+            float yaw = Mathf.LerpAngle(pc.Actor.Rotation.Y, pc.ReplicatedDriverYaw, blend);
+            pc.Actor.ApplyReplicatedTransform(position, yaw);
+        }
+    }
+
+    internal void ApplyReplicatedEvent(CombatEventPacket packet)
+    {
+        switch (packet.Kind)
+        {
+            case CombatEventKind.Stance:
+                ApplyReplicatedStance(packet);
+                break;
+            case CombatEventKind.Ammo:
+                ApplyReplicatedAmmo(packet);
+                break;
+            case CombatEventKind.DriverHealth:
+                ApplyReplicatedDriverHealth(packet);
+                break;
+            case CombatEventKind.DriverMove:
+                ApplyReplicatedDriverMove(packet);
+                break;
+            case CombatEventKind.Shot:
+                ApplyReplicatedShot(packet);
+                break;
+            case CombatEventKind.Blast:
+                ApplyReplicatedBlast(packet);
+                break;
+            case CombatEventKind.Gadget:
+                ApplyReplicatedGadget(packet);
+                break;
+        }
+    }
+
+    private void ApplyReplicatedStance(CombatEventPacket packet)
+    {
+        PeerCombat pc = EnsurePeerCombat(packet.PeerId);
+        if (pc == null)
+            return;
+        if (pc.LastAppliedStanceGeneration >= 0
+            && !CombatSequenceWindow.IsNewer(packet.Sequence, pc.LastAppliedStanceGeneration))
+            return;
+        pc.LastAppliedStanceGeneration = packet.Sequence;
+
+        CombatStance stance = packet.Stance;
+        pc.Stance?.ApplyReplicatedStance(stance);
+        bool driverActive = packet.FlagBit(0)
+            && stance is CombatStance.StreetStance or CombatStance.ReturnDash or CombatStance.KnockedDown;
+        if (pc.Actor != null && GodotObject.IsInstanceValid(pc.Actor))
+        {
+            if (driverActive)
+            {
+                Vector3 position = new(packet.X, packet.Y, packet.Z);
+                if (!pc.Actor.IsActive)
+                    pc.Actor.Activate(new Transform3D(BasisFromYaw(packet.AimX), position));
+                else
+                    pc.Actor.ApplyReplicatedTransform(position, packet.AimX);
+                pc.ReplicatedDriverTarget = position;
+                pc.ReplicatedDriverYaw = packet.AimX;
+                pc.HasReplicatedDriverTarget = true;
+            }
+            else
+            {
+                pc.HasReplicatedDriverTarget = false;
+                if (pc.Actor.IsActive)
+                    pc.Actor.Deactivate();
+            }
+        }
+    }
+
+    private void ApplyReplicatedAmmo(CombatEventPacket packet)
+    {
+        GameManager.Weapon weapon = _game?.GetPlayerWeapon(packet.PeerId);
+        WeaponRuntime runtime = GetRuntimeForPeer(packet.PeerId, out _, out ResolvedWeaponStats stats);
+        int capacity = runtime?.Stats.MagazineSize ?? stats?.MagazineSize ?? Mathf.Max(0, weapon?.MaxAmmo ?? 0);
+        int magazine = CombatStateClamp.Magazine(packet.ValueA, capacity);
+        int reserve = CombatStateClamp.Reserve(packet.ValueB);
+        if (weapon != null)
+        {
+            weapon.Ammo = magazine;
+            weapon.Reserve = reserve;
+            if (capacity > 0)
+                weapon.MaxAmmo = capacity;
+        }
+        runtime?.SyncAmmoState(magazine, reserve);
+    }
+
+    private void ApplyReplicatedDriverHealth(CombatEventPacket packet)
+    {
+        PeerCombat pc = EnsurePeerCombat(packet.PeerId);
+        if (pc?.Actor == null || !GodotObject.IsInstanceValid(pc.Actor))
+            return;
+        pc.Actor.SetReplicatedHealth(CombatStateClamp.Health(packet.ValueA, DriverActor.MaxHealthValue));
+        pc.Actor.ApplyReplicatedKnockdown(packet.FlagBit(0));
+    }
+
+    private void ApplyReplicatedDriverMove(CombatEventPacket packet)
+    {
+        PeerCombat pc = EnsurePeerCombat(packet.PeerId);
+        if (pc == null || pc.Actor == null || !GodotObject.IsInstanceValid(pc.Actor) || !pc.Actor.IsActive)
+            return;
+        if (pc.LastAppliedDriverMoveSequence >= 0
+            && !CombatSequenceWindow.IsNewer(packet.Sequence, pc.LastAppliedDriverMoveSequence))
+            return;
+        pc.LastAppliedDriverMoveSequence = packet.Sequence;
+        pc.ReplicatedDriverTarget = new Vector3(packet.X, packet.Y, packet.Z);
+        pc.ReplicatedDriverYaw = packet.AimX;
+        pc.HasReplicatedDriverTarget = true;
+    }
+
+    private void ApplyReplicatedShot(CombatEventPacket packet)
+    {
+        PeerCombat pc = _peerCombat.TryGetValue(packet.PeerId, out PeerCombat found) ? found : EnsurePeerCombat(packet.PeerId);
+        Vector3 muzzle = new(packet.X, packet.Y, packet.Z);
+        Vector3 aim = new(packet.AimX, packet.AimY, packet.AimZ);
+        Vector3 direction = aim - muzzle;
+        if (direction.LengthSquared() > 0.001f)
+        {
+            direction = direction.Normalized();
+            pc?.Stance?.SetAimDirection(direction);
+            pc?.Rig?.SetAim(direction);
+        }
+        if (pc?.Rig != null && GodotObject.IsInstanceValid(pc.Rig))
+            pc.Rig.ShowMuzzleFlash();
+        int fireMode = (packet.Flags >> 1) & 0x7;
+        bool projectile = fireMode is (int)WeaponFireMode.Projectile or (int)WeaponFireMode.Lobbed;
+        if (!projectile)
+            _network?.PlayTracer(muzzle, aim);
+
+        string weaponId = CombatWeaponCodec.IdOf(packet.WeaponCode);
+        AudioManager.Cue cue = weaponId is WeaponCatalog.ProblemRpg or WeaponCatalog.PinballGl
+            ? AudioManager.Cue.RocketLaunch
+            : AudioManager.Cue.AssaultFire;
+        AudioManager.Instance?.PlayWorld(cue, muzzle, 0.0f, (float)GD.RandRange(0.95, 1.06), 90.0f);
+    }
+
+    private void ApplyReplicatedBlast(CombatEventPacket packet)
+    {
+        Vector3 origin = new(packet.X, packet.Y, packet.Z);
+        AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, origin, 1.2f, (float)GD.RandRange(0.93, 1.07), 120.0f);
+        if (_localKart != null && GodotObject.IsInstanceValid(_localKart)
+            && _localKart.GlobalPosition.DistanceSquaredTo(origin) < 28.0f * 28.0f)
+        {
+            (GetViewport()?.GetCamera3D() as TrackCamera)?.AddTrauma(0.45f);
+        }
+    }
+
+    private void ApplyReplicatedGadget(CombatEventPacket packet)
+    {
+        Kart kart = _game?.GetKart(packet.PeerId);
+        if (kart == null || !GodotObject.IsInstanceValid(kart))
+            return;
+        AudioManager.Instance?.PlayWorld(AudioManager.Cue.Warning, kart.GlobalPosition, 0.0f, 1.2f, 80.0f);
+    }
+
+    /// <summary>
+    /// Applies a replicated break entry. Returns false when the target does not exist
+    /// yet (late join before the prop spawned), so the bridge can defer it.
+    /// </summary>
+    internal bool ApplyReplicatedBreak(int index, int stage, bool broken, int healthBucket)
+    {
+        DestructibleWorld world = Destructibles;
+        if (world == null || !GodotObject.IsInstanceValid(world) || world.GetRegisteredProp(index) == null)
+            return false;
+        world.ApplyReplicaState(index, stage, broken, healthBucket);
+        return true;
+    }
+
+    internal void SendPeerCombatSnapshotTo(int peerId)
+    {
+        if (!Multiplayer.IsServer() || _network == null)
+            return;
+        foreach (PeerCombat pc in _peerCombat.Values)
+        {
+            if (pc?.Kart == null || !GodotObject.IsInstanceValid(pc.Kart))
+                continue;
+            WeaponRuntime runtime = GetRuntimeForPeer(pc.PeerId, out _, out ResolvedWeaponStats stats);
+            bool driverActive = pc.Actor != null && GodotObject.IsInstanceValid(pc.Actor) && pc.Actor.IsActive;
+            CombatStance stance = pc.Stance?.CurrentStance ?? CombatStance.Driving;
+            pc.StanceGeneration++;
+            _network.SendEventTo(peerId, CombatEventPacket.StanceEvent(
+                pc.PeerId, pc.StanceGeneration, stance, driverActive,
+                driverActive ? pc.Actor.Rotation.Y : pc.AimYaw,
+                driverActive ? pc.Actor.GlobalPosition.X : 0.0f,
+                driverActive ? pc.Actor.GlobalPosition.Y : 0.0f,
+                driverActive ? pc.Actor.GlobalPosition.Z : 0.0f), reliable: true);
+            _network.SendEventTo(peerId, CombatEventPacket.AmmoEvent(
+                pc.PeerId, runtime?.Magazine ?? 0, runtime?.Reserve ?? 0,
+                CombatWeaponCodec.CodeOf(stats?.Id ?? string.Empty)), reliable: true);
+            if (pc.Actor != null && GodotObject.IsInstanceValid(pc.Actor))
+            {
+                _network.SendEventTo(peerId, CombatEventPacket.DriverHealthEvent(
+                    pc.PeerId, pc.Actor.Health, pc.Actor.IsKnockedDown), reliable: true);
+            }
+        }
+    }
 
     private void TickRuntimes(float dt)
     {
         if (_game == null)
             return;
+        // A live client mirrors magazine/reserve from server events; ticking its own
+        // runtime would auto-reload and spend reserve behind the authority's back.
+        bool networkClient = _network != null && HasLiveNetworkPeer() && !Multiplayer.IsServer();
         foreach (int id in _game.GetRegisteredPlayerIds())
         {
             WeaponRuntime runtime = GetRuntimeForPeer(id, out _, out _);
             if (runtime == null || !runtime.IsEquipped)
                 continue;
+            if (networkClient)
+                continue;
             runtime.Tick(dt);
             SyncRuntimeToAuthority(id, runtime);
+        }
+        if (networkClient)
+        {
+            if (_gadgetCooldown > 0.0f)
+                _gadgetCooldown = Mathf.Max(0.0f, _gadgetCooldown - dt);
+            return;
         }
         if (_localKart != null && GodotObject.IsInstanceValid(_localKart))
         {
@@ -492,6 +1126,8 @@ public partial class CombatDirector : Node
     {
         weapon = _game?.GetPlayerWeapon(peerId);
         _runtimes.TryGetValue(peerId, out WeaponRuntime runtime);
+        // Only the server (or a solo process) may author ammo back into the shared Weapon.
+        bool canAuthor = !HasLiveNetworkPeer() || Multiplayer.IsServer();
         stats = null;
         if (weapon == null || weapon.IsDepleted)
         {
@@ -534,9 +1170,12 @@ public partial class CombatDirector : Node
                     return runtime;
                 if (weapon.Ammo <= 0 && weapon.Reserve <= 0)
                 {
-                    weapon.Ammo = runtime.Magazine;
-                    weapon.MaxAmmo = stats.MagazineSize;
-                    weapon.Reserve = runtime.Reserve;
+                    if (canAuthor)
+                    {
+                        weapon.Ammo = runtime.Magazine;
+                        weapon.MaxAmmo = stats.MagazineSize;
+                        weapon.Reserve = runtime.Reserve;
+                    }
                 }
                 else
                 {
@@ -551,7 +1190,7 @@ public partial class CombatDirector : Node
             if (weapon.Ammo <= 0 && weapon.Reserve <= 0)
                 runtime.Equip(stats);
             runtime.SyncAmmoState(weapon.Ammo, weapon.Reserve);
-            if (weapon.Ammo == 0 && weapon.Reserve == 0 && !runtime.IsEmpty)
+            if (weapon.Ammo == 0 && weapon.Reserve == 0 && !runtime.IsEmpty && canAuthor)
             {
                 weapon.Ammo = runtime.Magazine;
                 weapon.Reserve = runtime.Reserve;
@@ -563,6 +1202,8 @@ public partial class CombatDirector : Node
 
     private void SyncRuntimeToAuthority(int peerId, WeaponRuntime runtime)
     {
+        if (HasLiveNetworkPeer() && !Multiplayer.IsServer())
+            return;
         GameManager.Weapon weapon = _game?.GetPlayerWeapon(peerId);
         if (weapon == null || runtime == null || !runtime.IsEquipped)
             return;
@@ -932,7 +1573,67 @@ public partial class CombatDirector : Node
     {
         if (_localKart == null || !GodotObject.IsInstanceValid(_localKart) || _uiBlocking)
             return;
+        // Live clients only send intent; the server stance owns the shot.
+        if (_network != null && !Multiplayer.IsServer())
+            return;
         TryFireLocalHandheld(_localKart, _solution, viewAimForFire: true);
+    }
+
+    /// <summary>
+    /// Safety net for legacy callers that still reach Kart.FireWeapon in a live
+    /// session. Returns true when the bridge took ownership of the request.
+    /// </summary>
+    public bool TryHandleNetworkFire(Kart kart)
+    {
+        if (kart == null || !GodotObject.IsInstanceValid(kart) || !HasLiveNetworkPeer())
+            return false;
+        NetworkCombatBridge bridge = EnsureNetworkBridge();
+        if (bridge == null)
+            return false;
+
+        if (Multiplayer.IsServer())
+        {
+            if (kart.IsAI || _game?.GetKart(kart.OwnerPeerId) != kart)
+                return false;
+            WeaponRuntime runtime = GetRuntimeForPeer(kart.OwnerPeerId, out _, out ResolvedWeaponStats stats);
+            if (runtime == null || stats == null || stats.WieldStyle != WeaponWieldStyle.Handheld)
+                return false;
+            return TryFireAuthoritative(kart, kart.CombatStance, Vector3.Zero, Vector3.Zero, kart == _localKart);
+        }
+
+        if (kart.OwnerPeerId != Multiplayer.GetUniqueId())
+            return true;
+        bridge.SetLocalAim(_aimYaw, _aimPitch);
+        bridge.SubmitLocalIntent(CombatIntentKind.TriggerPressed);
+        bridge.SubmitLocalIntent(CombatIntentKind.TriggerReleased);
+        return true;
+    }
+
+    /// <summary>
+    /// One authoritative shot for any owned kart. Ammo, hit resolution and damage
+    /// all run here on the server; clients only receive the resulting events.
+    /// </summary>
+    private bool TryFireAuthoritative(Kart shooter, StanceController stance, Vector3 aimPoint, Vector3 direction, bool recordLocalFeedback)
+    {
+        if (shooter == null || !GodotObject.IsInstanceValid(shooter) || !Multiplayer.IsServer())
+            return false;
+        WeaponRuntime runtime = GetRuntimeForPeer(shooter.OwnerPeerId, out _, out ResolvedWeaponStats stats);
+        if (runtime == null || stats == null || !runtime.IsEquipped || stats.WieldStyle == WeaponWieldStyle.CabGadget)
+            return false;
+
+        Vector3 muzzle = stance != null && GodotObject.IsInstanceValid(stance)
+            ? stance.MuzzleWorldPosition
+            : shooter.GlobalPosition + Vector3.Up * 0.95f;
+        if (direction.LengthSquared() < 0.001f)
+            direction = shooter.GlobalTransform.Basis.Z;
+        direction = direction.Normalized();
+        if (aimPoint.LengthSquared() < 0.001f)
+            aimPoint = muzzle + direction * Mathf.Max(5.0f, stats.RangeMeters);
+
+        if (!runtime.TryConsumeShot(true, true))
+            return false;
+        return ExecuteShot(shooter, runtime, stats, muzzle, aimPoint, direction,
+            runtime.CurrentSpreadDegrees(BaseSpread(stats)), recordLocalFeedback);
     }
 
     private void OnLocalCabPenaltyRequested(int damage, float stunSeconds)
@@ -1110,6 +1811,11 @@ public partial class CombatDirector : Node
             _stance?.NotifyShotFired();
         }
         SyncRuntimeToAuthority(shooter.OwnerPeerId, runtime);
+        if (_network != null && Multiplayer.IsServer() && !shooter.IsAI)
+        {
+            _network.BroadcastShot(shooter.OwnerPeerId, shotId, stats.Id, muzzle, aimPoint, (byte)stats.FireMode);
+            _network.BroadcastAmmo(shooter.OwnerPeerId, runtime.Magazine, runtime.Reserve, stats.Id);
+        }
         return true;
     }
 
@@ -1130,6 +1836,8 @@ public partial class CombatDirector : Node
             IgnoreRootId = shooter.DamageRootId
         };
 
+        int rootsApplied = 0;
+        int totalDamage = 0;
         if (stats.FireMode == WeaponFireMode.Deployable)
         {
             var hazard = new OilSlickHazard
@@ -1154,12 +1862,24 @@ public partial class CombatDirector : Node
         {
             BlastResolver.BlastResult result = Blasts.Explode(
                 shooter.GetWorld3D(), shooter.GlobalPosition + Vector3.Up * 0.5f, stats, request, Damage, 999, shooter.DamageRootId);
+            rootsApplied = result.RootsApplied;
+            totalDamage = result.TotalDamageApplied;
             if (result.RootsApplied > 0)
                 shooter.RecordBrawlEvent();
             AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, shooter.GlobalPosition, -3.0f, 1.35f, 80.0f);
         }
         ShotCount++;
         SyncRuntimeToAuthority(shooter.OwnerPeerId, runtime);
+        if (_network != null && Multiplayer.IsServer() && !shooter.IsAI)
+        {
+            _network.BroadcastGadget(shooter.OwnerPeerId, stats.Id, true);
+            if (stats.FireMode is not (WeaponFireMode.Pulse or WeaponFireMode.Deployable))
+            {
+                _network.BroadcastBlast(shooter.OwnerPeerId, shotId, stats.Id,
+                    shooter.GlobalPosition + Vector3.Up * 0.5f, rootsApplied, totalDamage);
+            }
+            _network.BroadcastAmmo(shooter.OwnerPeerId, runtime.Magazine, runtime.Reserve, stats.Id);
+        }
     }
 
     /// <summary>
@@ -1222,6 +1942,12 @@ public partial class CombatDirector : Node
     {
         if (evt.DamageResult.Applied && evt.SourcePeerId > 0)
             _game?.GetKart(evt.SourcePeerId)?.RecordBrawlEvent();
+        if (_network != null && Multiplayer.IsServer() && evt.SourcePeerId > 0
+            && _game?.GetKart(evt.SourcePeerId) is { IsAI: false })
+        {
+            _network.BroadcastBlast(evt.SourcePeerId, evt.ShotId, evt.WeaponId, evt.ImpactPoint,
+                evt.DamageResult.Applied ? 1 : 0, evt.DamageResult.AppliedDamage);
+        }
         if (evt.DamageResult.Applied && evt.WeaponId == WeaponCatalog.MagnetHarpoon
             && evt.SourcePeerId > 0 && evt.Collider is Kart target && target.OwnerPeerId != evt.SourcePeerId)
         {
@@ -1251,6 +1977,12 @@ public partial class CombatDirector : Node
         if (_localKart != null && GodotObject.IsInstanceValid(_localKart) && _localKart.GlobalPosition.DistanceSquaredTo(evt.Origin) < 28.0f * 28.0f)
         {
             (GetViewport()?.GetCamera3D() as TrackCamera)?.AddTrauma(0.45f);
+        }
+        if (_network != null && Multiplayer.IsServer())
+        {
+            int sourcePeer = _network.SourcePeerForShot(evt.ShotId);
+            if (sourcePeer > 0 && _game?.GetKart(sourcePeer) is { IsAI: false })
+                _network.BroadcastBlast(sourcePeer, evt.ShotId, evt.WeaponId, evt.Origin, evt.RootsApplied, evt.TotalDamageApplied);
         }
     }
 

@@ -298,9 +298,19 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         _lastValidInputAtMs = Time.GetTicksMsec();
         if (ControlsEnabled)
         {
-            _forwardInput = Mathf.Clamp(forward, -1.0f, 1.0f);
-            _steeringInput = Mathf.Clamp(steer, -1.0f, 1.0f);
-            _handbrakeInput = handbrake;
+            if (CombatStance is { BlocksDriveInput: true })
+            {
+                // Street/return/knockdown holds the cab: a client cannot drive it.
+                _forwardInput = 0.0f;
+                _steeringInput = 0.0f;
+                _handbrakeInput = false;
+            }
+            else
+            {
+                _forwardInput = Mathf.Clamp(forward, -1.0f, 1.0f);
+                _steeringInput = Mathf.Clamp(steer, -1.0f, 1.0f);
+                _handbrakeInput = handbrake;
+            }
         }
     }
 
@@ -1669,6 +1679,11 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         if (IsOffline() && !IsConnectedClient() && CombatDirector.Instance != null && CombatDirector.Instance.TryFireDirect(this))
             return;
 
+        // Live multiplayer handhelds resolve through the combat bridge. The bridge
+        // validates ownership and, on a client, sends intent instead of firing.
+        if (CombatDirector.Instance != null && CombatDirector.Instance.TryHandleNetworkFire(this))
+            return;
+
         // A client only signals intent. Ammo, damage, and projectile spawning belong to the
         // server, so a client cannot spend ammo it does not own or invent a hit.
         if (IsConnectedClient())
@@ -1723,6 +1738,9 @@ public partial class Kart : RigidBody3D, IDamageReceiver
     public void TriggerGunnerShot()
     {
         if (!ControlsEnabled)
+            return;
+        // Live play never resolves a shot on a client; the bridge owns it.
+        if (CombatDirector.Instance != null && CombatDirector.Instance.TryHandleNetworkFire(this))
             return;
         if (!IsOffline() || CombatDirector.Instance == null || !CombatDirector.Instance.TryFireDirect(this))
             ExecuteShot();
