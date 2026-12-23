@@ -80,6 +80,12 @@ internal static class OrbitDiner
 		AddBurger(st);
 		AddBrandBurst(st,checkerB,pink,pinkLite);
 
+		// Coastal upgrade: roofline, entrance framing, lobby warmth, sunshades.
+		AddRooflineAccent(st,pink,pinkLite,pinkDark,chrome,chromeDark);
+		AddEntranceFrame(st,door,doorDark,chrome,trim,glass,glassDark,pink,pinkLite,pinkDark);
+		AddLobbyWarmth(st,door,doorDark,glass,glassDark,amber,amberHot);
+		AddSunshadeLayers(st,glass,glassDark,chrome,trim,awning,awningDark);
+
 		st.Index();
 		return st.Commit();
 	}
@@ -249,6 +255,42 @@ internal static class OrbitDiner
 			Tri(st,p0,p1,tip,s0,s0,lite);
 		}
 	}
+	private static void AddRooflineAccent(SurfaceTool st,Color pink,Color pinkLite,Color pinkDark,Color chrome,Color chromeDark)
+	{
+		// Stepped roofline/parapet reinforcement (stays within existing footprint).
+		Box(st,V(-HW-0.2f,H,-HD-0.2f),V(HW+0.2f,H+0.25f,HD+0.2f),pinkDark,pink,pinkDark);
+		Box(st,V(-HW-0.25f,H+0.25f,-HD-0.25f),V(HW+0.25f,H+0.40f,HD+0.25f),chromeDark,chrome,chromeDark);
+		Box(st,V(-HW-0.15f,H+0.40f,-HD-0.15f),V(HW+0.15f,H+0.55f,HD-0.15f),pink,pinkLite,pinkDark);
+	}
+
+	private static void AddEntranceFrame(SurfaceTool st,Color door,Color doorDark,Color chrome,Color trim,Color glass,Color glassDark,Color pink,Color pinkLite,Color pinkDark)
+	{
+		// Pilasters and a warm transom band around the recessed entry.
+		Box(st,V(-1.35f,0,-HD-0.12f),V(-1.15f,3.35f,-HD+0.05f),chromeDark,chrome,chromeDark);
+		Box(st,V(1.15f,0,-HD-0.12f),V(1.35f,3.35f,-HD+0.05f),chromeDark,chrome,chromeDark);
+		Quad(st,V(-1.15f,3.25f,-HD-0.04f),V(1.15f,3.25f,-HD-0.04f),V(1.15f,3.75f,-HD-0.04f),V(-1.15f,3.75f,-HD-0.04f),glassDark,glassDark,glass,glass);
+		Frame(st,-1.2f,3.2f,1.2f,3.8f,-HD-0.05f,0.08f,chrome,chromeDark);
+		// Small marquee blade under the cornice.
+		Box(st,V(-1.6f,3.85f,-HD-0.62f),V(1.6f,4.05f,-HD+0.12f),pink,pinkLite,pinkDark);
+	}
+
+	private static void AddLobbyWarmth(SurfaceTool st,Color door,Color doorDark,Color glass,Color glassDark,Color amber,Color amberHot)
+	{
+		// Warm interior spill at ground and door glass.
+		HStrip(st,-1.1f,1.1f,0.02f,0.22f,-HD-0.06f,amber,amberHot);
+		Quad(st,V(-1.05f,0.15f,-HD+0.02f),V(1.05f,0.15f,-HD+0.02f),V(1.05f,3.05f,-HD+0.02f),V(-1.05f,3.05f,-HD+0.02f),glassDark,glassDark,glass,glass);
+	}
+
+	private static void AddSunshadeLayers(SurfaceTool st,Color glass,Color glassDark,Color chrome,Color trim,Color awning,Color awningDark)
+	{
+		// Eyebrow sunshades above booth windows.
+		foreach (float cx in new float[] { -3.6f, 3.6f })
+		{
+			Box(st,V(cx-1.35f,4.15f,-HD-0.24f),V(cx+1.35f,4.30f,-HD+0.06f),chrome,trim,chromeDark);
+			Quad(st,V(cx-1.35f,4.05f,-HD-0.26f),V(cx+1.35f,4.05f,-HD-0.26f),V(cx+1.35f,4.15f,-HD-0.26f),V(cx-1.35f,4.15f,-HD-0.26f),awning,awning,awningDark,awningDark);
+		}
+	}
+
 	private static void Box(SurfaceTool st,Vector3 mn,Vector3 mx,Color side,Color top,Color front)
 	{
 		Vector3 a=new(mn.X,mn.Y,mn.Z), b=new(mx.X,mn.Y,mn.Z), c2=new(mx.X,mx.Y,mn.Z), d=new(mn.X,mx.Y,mn.Z);
