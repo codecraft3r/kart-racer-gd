@@ -37,6 +37,22 @@ public partial class DrivingVfx : Node3D
     private Color _trailBaseColor = new(0.0f, 0.9f, 1.0f);
     private Color _trailHotColor = new(1.0f, 0.08f, 0.52f);
 
+    // The 1.0, 1.3 and 0.9 spark jitter terms all repeat over 20*Tau, so the
+    // timer can wrap seamlessly instead of growing without bound.
+    private const float SparkPhasePeriod = Mathf.Tau * 20.0f;
+    private static readonly Color TrailWarmColor = new(1.0f, 0.953f, 0.659f);
+    private static readonly string[] BaseHeadlightNames = { "HeadlightLeft", "HeadlightRight" };
+
+    private bool _realtimeLights;
+    private bool _streaksVisible;
+    private bool _exhaustVisible;
+    private bool _sparksVisible;
+    private int _lastSparkTier = -1;
+    private float _lastExhaustLength = -1.0f;
+    private Vector4 _lastTrailShape = new(float.NaN, float.NaN, float.NaN, float.NaN);
+    private Color _lastUnderglowColor = Colors.White;
+    private float _lastUnderglowEnergy = -1.0f;
+
     public void SetCosmetics(string glowId, string trailId)
     {
         _glowColor = Swatch(glowId, CosmeticCatalog.CosmeticSlot.Underglow);
@@ -64,7 +80,9 @@ public partial class DrivingVfx : Node3D
     {
         if (AccessibilitySettings.ReducedMotion)
             return Color.FromHsv(0.58f, 0.75f, 1.0f); // static, pleasant cyan-violet
-        float hue = (Time.GetTicksMsec() % 6000UL) / 6000.0f;
+        // Quantized hue keeps the neon cycle but lets the light write be
+        // skipped on the frames between steps.
+        float hue = Mathf.Floor((Time.GetTicksMsec() % 6000UL) / 6000.0f * 64.0f) / 64.0f;
         return Color.FromHsv(hue, 0.85f, 1.0f);
     }
 
@@ -224,12 +242,15 @@ public partial class DrivingVfx : Node3D
         if (_lightBudgetApplied || _kart == null || !GodotObject.IsInstanceValid(_kart) || _headlightSpot == null || _underglow == null)
             return;
 
-        // Every kart carried a realtime spot plus an omni. AI rivals keep their emissive
-        // lenses and skip the clustered lights, which is where a full grid adds up.
-        bool realtime = !_kart.IsAI;
-        _headlightSpot.Visible = realtime;
-        _underglow.Visible = realtime && !_noGlow;
-        if (realtime)
+        // Every kart carried a realtime spot plus an omni. AI rivals and remote
+        // human karts keep their emissive lenses and skip the clustered lights,
+        // which is where a full grid adds up. Offline play keeps them even when
+        // IsLocalPlayer is not set on a scene kart.
+        bool networked = _kart.Multiplayer.HasMultiplayerPeer() && _kart.Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer;
+        _realtimeLights = !_kart.IsAI && (_kart.IsLocalPlayer || !networked);
+        _headlightSpot.Visible = _realtimeLights;
+        _underglow.Visible = _realtimeLights && !_noGlow;
+        if (_realtimeLights)
         {
             _roadContact = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/cab_contact.gdshader") };
             _roadContact.SetShaderParameter("road_grain", GD.Load<Texture2D>("res://assets/shader/road_grain.res"));
@@ -243,11 +264,12 @@ public partial class DrivingVfx : Node3D
                 ExtraCullMargin = 1f
             });
         }
-        if (!realtime)
+        if (!_realtimeLights)
         {
             // The base kart scene also has a pair of long-range spots.
-            // The emissive headlamp lenses already identify approaching AI.
-            foreach (string name in new[] { "HeadlightLeft", "HeadlightRight" })
+            // The emissive headlamp lenses already identify approaching AI or
+            // remote players.
+            foreach (string name in BaseHeadlightNames)
                 if (GetParent().GetNodeOrNull<SpotLight3D>(name) is { } spot)
                     spot.Visible = false;
         }
@@ -268,7 +290,9 @@ public partial class DrivingVfx : Node3D
                 : new Vector4(.48f, .2f, .76f, -.82f);
             _trailShape.Z = axles.W;
             _trailShape.W = axles.X;
-            _underglow.Visible = !_kart.IsAI && !_noGlow;
+            _lastTrailShape = new Vector4(float.NaN, float.NaN, float.NaN, float.NaN); // Force the next shape push.
+            _lastExhaustLength = -1.0f;
+            _underglow.Visible = _realtimeLights && !_noGlow;
             _exhaust.Position = new Vector3(0f, .01f, _lastVehicleOption switch
             {
                 1 => -1.41f, 2 or 3 or 4 => -1.62f, 5 => -1.70f, _ => -1.52f
@@ -287,11 +311,20 @@ public partial class DrivingVfx : Node3D
         if (AccessibilitySettings.ReducedMotion) boostFx *= .50f;
         float trailIntensity = Mathf.Clamp((speed - 7.0f) / 14.0f, 0.0f, 1.0f) * Mathf.Lerp(.19f, .8f, drift);
         trailIntensity = Mathf.Clamp(trailIntensity + .53f * boostFx, 0f, 1f);
-        _streaks.Visible = trailIntensity > .057f;
-        if (_streaks.Visible)
+        bool showStreaks = trailIntensity > .057f;
+        if (showStreaks != _streaksVisible)
         {
-            Color tint = drift > .45f ? _trailHotColor : _trailBaseColor.Lerp(new Color("fff3a8"), boostFx * .30f);
-            tint.A = trailIntensity * (drift > .45f ? .72f : .54f);
+            _streaksVisible = showStreaks;
+            _streaks.Visible = showStreaks;
+        }
+        if (showStreaks)
+        {
+            // Quantize before comparing so a slowly fading trail writes the
+            // material once per visible step instead of every frame.
+            Color tint = drift > .45f
+                ? _trailHotColor
+                : _trailBaseColor.Lerp(TrailWarmColor, Mathf.Snapped(boostFx, 1f / 16f) * .30f);
+            tint.A = Mathf.Snapped(trailIntensity * (drift > .45f ? .72f : .54f), 1f / 32f);
             if (tint != _lastStreakColor)
             {
                 _lastStreakColor = tint;
@@ -299,14 +332,33 @@ public partial class DrivingVfx : Node3D
             }
             _trailShape.X = trailIntensity;
             _trailShape.Y = boostFx;
-            _streakMaterial.SetShaderParameter(TrailShapeParam, _trailShape);
+            var quantizedShape = new Vector4(
+                Mathf.Snapped(_trailShape.X, 1f / 32f),
+                Mathf.Snapped(_trailShape.Y, 1f / 32f),
+                _trailShape.Z,
+                _trailShape.W);
+            if (quantizedShape != _lastTrailShape)
+            {
+                _lastTrailShape = quantizedShape;
+                _streakMaterial.SetShaderParameter(TrailShapeParam, quantizedShape);
+            }
         }
 
-        _exhaust.Visible = showFlame;
+        if (showFlame != _exhaustVisible)
+        {
+            _exhaustVisible = showFlame;
+            _exhaust.Visible = showFlame;
+        }
         if (showFlame)
         {
-            float length = boosting ? 0.65f + 0.55f * speedRatio : Mathf.Min(1f, _nitrousSeconds * 5f);
-            _exhaust.Scale = new Vector3(1f, 1f, length);
+            float length = Mathf.Snapped(
+                boosting ? 0.65f + 0.55f * speedRatio : Mathf.Min(1f, _nitrousSeconds * 5f),
+                1f / 32f);
+            if (!Mathf.IsEqualApprox(length, _lastExhaustLength))
+            {
+                _lastExhaustLength = length;
+                _exhaust.Scale = new Vector3(1f, 1f, length);
+            }
         }
 
         // Braking lamps
@@ -315,23 +367,35 @@ public partial class DrivingVfx : Node3D
 
         // Drift Sparks & Tire Friction Particles
         bool isDrifting = drift > 0.2f && speed > 5.0f;
-        _sparkTimer += dt * 35.0f;
+        _sparkTimer = Mathf.PosMod(_sparkTimer + dt * 35.0f, SparkPhasePeriod);
         if (isDrifting)
         {
             float chargeRatio = _kart.DriftMaxChargeTime > 0.001f ? _kart.DriftCharge / _kart.DriftMaxChargeTime : 0.0f;
-            Color sparkColor = chargeRatio >= 0.75f
-                ? new Color(1.0f, 0.95f, 0.2f) // Tier 3 Gold/Yellow
-                : chargeRatio >= 0.35f
-                    ? new Color(1.0f, 0.15f, 0.65f) // Tier 2 Hot Pink
-                    : new Color(0.0f, 0.85f, 1.0f);  // Tier 1 Cyan
-            _driftSparkMaterial.AlbedoColor = new Color(sparkColor.R, sparkColor.G, sparkColor.B, 0.85f);
-            _driftSparkMaterial.Emission = sparkColor * 2.5f;
+            int sparkTier = chargeRatio >= 0.75f ? 3 : chargeRatio >= 0.35f ? 2 : 1;
+            if (sparkTier != _lastSparkTier)
+            {
+                _lastSparkTier = sparkTier;
+                Color sparkColor = sparkTier switch
+                {
+                    3 => new Color(1.0f, 0.95f, 0.2f), // Tier 3 Gold/Yellow
+                    2 => new Color(1.0f, 0.15f, 0.65f), // Tier 2 Hot Pink
+                    _ => new Color(0.0f, 0.85f, 1.0f)   // Tier 1 Cyan
+                };
+                _driftSparkMaterial.AlbedoColor = new Color(sparkColor.R, sparkColor.G, sparkColor.B, 0.85f);
+                _driftSparkMaterial.Emission = sparkColor * 2.5f;
+            }
         }
 
-        for (int i = 0; i < _driftSparks.Length; i++)
+        if (isDrifting != _sparksVisible)
         {
-            _driftSparks[i].Visible = isDrifting;
-            if (isDrifting)
+            _sparksVisible = isDrifting;
+            for (int i = 0; i < _driftSparks.Length; i++)
+                _driftSparks[i].Visible = isDrifting;
+        }
+
+        if (isDrifting)
+        {
+            for (int i = 0; i < _driftSparks.Length; i++)
             {
                 float jitterX = Mathf.Sin(_sparkTimer + i * 1.7f) * 0.12f;
                 float jitterY = Mathf.Abs(Mathf.Cos(_sparkTimer * 1.3f + i)) * 0.14f;
@@ -341,11 +405,24 @@ public partial class DrivingVfx : Node3D
             }
         }
 
-        if (!_kart.IsAI && !_noGlow)
+        if (_realtimeLights && !_noGlow)
         {
-            _underglow.LightColor = _prismatic ? PrismaticColor() : _glowColor ??
+            Color glowColor = _prismatic ? PrismaticColor() : _glowColor ??
                 (drift > 0.35f ? new Color(1.0f, 0.05f, 0.6f) : new Color(0.0f, 0.9f, 1.0f));
-            _underglow.LightEnergy = 1.0f + speedRatio * 0.6f;
+            if (glowColor != _lastUnderglowColor)
+            {
+                _lastUnderglowColor = glowColor;
+                _underglow.LightColor = glowColor;
+            }
+            // Boost brightens the underglow with the same reduced-motion damping
+            // as the exhaust and streaks; quantize so the light is not written
+            // for sub-perceptual changes.
+            float energy = Mathf.Snapped(1.0f + speedRatio * 0.6f + boostFx * 0.85f, 0.05f);
+            if (!Mathf.IsEqualApprox(energy, _lastUnderglowEnergy))
+            {
+                _lastUnderglowEnergy = energy;
+                _underglow.LightEnergy = energy;
+            }
         }
         if (_roadContact != null)
         {
