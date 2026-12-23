@@ -23,6 +23,9 @@ internal static class SidewalkCafe
 
         AddDais(st, p);
         AddDecoScreen(st, p);
+        AddCrownAccent(st, p);
+        AddSunshade(st, p);
+        AddWarmth(st, p);
         AddUmbrella(st, p);
 
         AddTable(st, new Vector3(0f, DaisTop, -0.72f), p);
@@ -333,6 +336,31 @@ internal static class SidewalkCafe
     {
         Vector3 s = side.Normalized() * halfW;
         Quad(st, a - s, a + s, b + s, b - s, ca, ca, cb, cb);
+    }
+
+    private static void AddCrownAccent(SurfaceTool st, CafePalette p)
+    {
+        // Reinforced Deco crown on the screen.
+        Box(st, new Vector3(-0.16f, 0.90f, 1.40f), new Vector3(0.16f, 1.02f, 1.50f), p.Brass, p.Brass, p.BrassDark);
+        Quad(st, new Vector3(-0.22f, 0.96f, 1.398f), new Vector3(0.22f, 0.96f, 1.398f),
+            new Vector3(0.22f, 1.00f, 1.398f), new Vector3(-0.22f, 1.00f, 1.398f), p.Accent, p.Accent, p.AccentLight, p.AccentLight);
+        // Small finial.
+        DiamondV(st, new Vector3(0f, 1.08f, 1.45f), new Vector3(0.06f, 0f, 0f), new Vector3(0f, 0.06f, 0f), p.Brass, p.BrassDark);
+    }
+
+    private static void AddSunshade(SurfaceTool st, CafePalette p)
+    {
+        // Front sunshade/awning strip over the dais edge.
+        Box(st, new Vector3(-0.95f, 0.92f, -1.55f), new Vector3(0.95f, 0.98f, -1.25f), p.Accent, p.AccentLight, p.AccentDeep);
+        Quad(st, new Vector3(-0.95f, 0.86f, -1.56f), new Vector3(0.95f, 0.86f, -1.56f),
+            new Vector3(0.95f, 0.92f, -1.56f), new Vector3(-0.95f, 0.92f, -1.56f), p.AccentDeep, p.AccentDeep, p.Accent, p.Accent);
+    }
+
+    private static void AddWarmth(SurfaceTool st, CafePalette p)
+    {
+        // Warm interior glow on the screen back.
+        Quad(st, new Vector3(-0.82f, 0.34f, 1.498f), new Vector3(0.82f, 0.34f, 1.498f),
+            new Vector3(0.82f, 0.88f, 1.498f), new Vector3(-0.82f, 0.88f, 1.498f), p.AccentLight, p.AccentLight, p.Ivory, p.Ivory);
     }
 
     private static void Box(SurfaceTool st, Vector3 min, Vector3 max, Color side, Color top, Color front)
