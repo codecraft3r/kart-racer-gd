@@ -64,6 +64,9 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
     }
 
     private readonly List<LandmarkRecord> _landmarks = new();
+
+    /// <summary>Raised once per authoritative stage change (landmark index, new stage).</summary>
+    public event Action<int, int> StageChanged;
     private readonly Dictionary<string, StageBatch> _stageBatches = new(StringComparer.Ordinal); // key Kind|Stage
     private readonly Queue<int> _visualQueue = new();
     private readonly HashSet<int> _queuedVisual = new();
@@ -344,6 +347,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
             UpdateCollisionForLandmark(l);
             _collisionShapeDirty = true;
             SetPhysicsProcess(true);
+            StageChanged?.Invoke(l.Index, l.Stage);
         }
         return true;
     }

@@ -56,6 +56,14 @@ func _run() -> void:
 		await process_frame
 
 	var player := gm.call("GetKart", 1) as Node3D
+	# Put one pooled-debris target on the firing line so destruction/debris hotspots
+	# are exercised in the timed window as well as the city structure field.
+	if player != null:
+		var forward: Vector3 = player.global_transform.basis.z.normalized()
+		director.call("SetLocalAimYaw", atan2(forward.x, forward.z))
+		var prop_pos: Vector3 = player.global_position + forward * 8.0
+		prop_pos.y = 0.08
+		director.call("SpawnWorldBreakable", 0, prop_pos, 0.0)
 	var weapons := ["rattle_mg", "side_flak", "problem_rpg"]
 	var weapon_index := 0
 	var next_weapon_ms := 0
