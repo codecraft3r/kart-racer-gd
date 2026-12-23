@@ -4,11 +4,15 @@ param(
     [int]$TimeoutSeconds = 90,
     [string]$Scene = "",
     [switch]$CityOnly,
-    [switch]$LateJoin
+    [switch]$LateJoin,
+    [switch]$ArmedVancouver
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+if ($ArmedVancouver -and $CityOnly) { throw "-ArmedVancouver and -CityOnly are different modes; pick one." }
+if ($ArmedVancouver -and [string]::IsNullOrWhiteSpace($Scene)) { $Scene = "res://downtown_vancouver.tscn" }
+if ($ArmedVancouver -and $TimeoutSeconds -lt 240) { $TimeoutSeconds = 240 }
 if ($CityOnly -and [string]::IsNullOrWhiteSpace($Scene)) { $Scene = "res://downtown_vancouver.tscn" }
 if ($CityOnly -and $TimeoutSeconds -lt 150) { $TimeoutSeconds = 150 }
 if ($LateJoin -and $TimeoutSeconds -lt 200) { $TimeoutSeconds = 200 }
