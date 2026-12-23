@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-public partial class Kart : RigidBody3D
+public partial class Kart : RigidBody3D, IDamageReceiver
 {
     public enum DriftPhase { None, Initiate, Holding }
     public enum ImpactSeverity { Glance, Bump, Crash }
@@ -173,6 +173,7 @@ public partial class Kart : RigidBody3D
     public RivalArchetypeRules.RivalArchetype RivalArchetype { get; set; } = RivalArchetypeRules.RivalArchetype.Hustler;
     public float ArchetypeSpeedScale { get; set; } = 1.0f;
     public float ArchetypeRamDamageMultiplier { get; set; } = 1.0f;
+    public int DamageRootId => OwnerPeerId;
     public float EmpSlowTimer { get; private set; }
     private float _driftCapacitorSeconds = 0.0f;
     private float _cityNearMissCooldown = 0.0f;
@@ -1651,6 +1652,39 @@ public partial class Kart : RigidBody3D
         }
 
         ExecuteShot();
+    }
+
+    /// <summary>
+    /// Shared combat receivers, pooled projectiles, and blast queries deliver vehicle
+    /// damage here. Existing GameManager rules still own armor, health, wreck credit,
+    /// passenger panic-side events, and respawn; this adapter only reports the result.
+    /// </summary>
+    public DamageResult ApplyDamage(in HitInfo hit)
+    {
+        if (OwnerPeerId <= 0 || hit.Damage <= 0 || GameManager.Instance == null)
+            return DamageResult.Ignored(DamageRootId, hit.PartId, CombatSurface.VehicleHull);
+
+        int before = GameManager.Instance.GetPlayerHealth(OwnerPeerId);
+        if (before <= 0)
+            return new DamageResult(false, false, true, 0, 0, DamageRootId, hit.PartId, CombatSurface.VehicleHull);
+
+        int attackerId = hit.SourcePeerId > 0 ? hit.SourcePeerId : hit.SourceActorId;
+        GameManager.Instance.ApplyVehicleDamageFrom(OwnerPeerId, hit.Damage, attackerId);
+
+        if (hit.Impulse > 0.0f && hit.Direction.LengthSquared() > 0.0001f)
+            ApplyCentralImpulse(hit.Direction.Normalized() * hit.Impulse * Mass);
+        if (hit.Type == DamageType.Explosive && ActivePassenger.HasValue && OwnerPeerId != attackerId)
+            SetPanic(PanicMeter + 15.0f);
+        if (hit.Type == DamageType.Shock && OwnerPeerId != attackerId)
+            ApplyStun(2.2f);
+
+        int after = GameManager.Instance.GetPlayerHealth(OwnerPeerId);
+        int applied = Mathf.Min(hit.Damage, before);
+        bool destroyed = before - hit.Damage <= 0;
+        int remaining = destroyed ? 0 : Mathf.Max(0, after);
+        if (!destroyed && after < before)
+            applied = before - after;
+        return new DamageResult(true, false, destroyed, applied, remaining, DamageRootId, hit.PartId, CombatSurface.VehicleHull);
     }
 
     public void TriggerGunnerShot()

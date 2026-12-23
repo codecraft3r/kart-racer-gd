@@ -1,4 +1,5 @@
 using Godot;
+using System;
 
 /// <summary>
 /// Player-editable keyboard bindings, stored in the same config file as the other
@@ -23,7 +24,11 @@ public static class InputBindings
         new("move_right", "STEER RIGHT", Key.D),
         new("drift", "DRIFT", Key.Space),
         new("boost", "BOOST", Key.Shift),
-        new("fire_weapon", "FIRE WEAPON", Key.F)
+        new("fire_weapon", "FIRE WEAPON", Key.F),
+        new("aim_weapon", "AIM / GUN OUT", Key.Q),
+        new("leave_vehicle", "EXIT / ENTER CAB", Key.E),
+        new("reload_weapon", "RELOAD WEAPON", Key.R),
+        new("use_gadget", "USE CAB GADGET", Key.G)
     };
 
     public static int Count => Bindings.Length;
@@ -49,7 +54,11 @@ public static class InputBindings
     public static string DescribeAction(string action)
     {
         Key key = GetBoundKey(action);
-        return key == Key.None ? "UNBOUND" : OS.GetKeycodeString(key).ToUpperInvariant();
+        if (key == Key.None)
+            return "UNBOUND";
+
+        string label = OS.GetKeycodeString(key).ToUpperInvariant();
+        return string.Equals(action, "aim_weapon", StringComparison.Ordinal) ? label + " / RMB" : label;
     }
 
     /// <summary>
@@ -68,6 +77,7 @@ public static class InputBindings
                 key = (Key)config.GetValue(Section, binding.Action, (int)binding.DefaultKey).AsInt32();
 
             ApplyKey(binding.Action, key);
+            EnsureAuxMouseBinding(binding.Action);
         }
     }
 
@@ -115,7 +125,10 @@ public static class InputBindings
     public static void ResetToDefaults()
     {
         foreach (Binding binding in Bindings)
+        {
             ApplyKey(binding.Action, binding.DefaultKey);
+            EnsureAuxMouseBinding(binding.Action);
+        }
 
         Save();
     }
@@ -134,5 +147,19 @@ public static class InputBindings
 
         if (key != Key.None)
             InputMap.ActionAddEvent(action, new InputEventKey { PhysicalKeycode = key });
+    }
+
+    private static void EnsureAuxMouseBinding(string action)
+    {
+        if (!string.Equals(action, "aim_weapon", StringComparison.Ordinal) || !InputMap.HasAction(action))
+            return;
+
+        foreach (InputEvent existing in InputMap.ActionGetEvents(action))
+        {
+            if (existing is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Right)
+                return;
+        }
+
+        InputMap.ActionAddEvent(action, new InputEventMouseButton { ButtonIndex = MouseButton.Right });
     }
 }

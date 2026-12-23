@@ -244,7 +244,7 @@ public partial class RetroNeonCabShell : CanvasLayer
     private int _cachedTimerSec = int.MinValue;
     private int _cachedRank = int.MinValue;
     private int _cachedRankTotal = int.MinValue;
-    private (GameManager.WeaponClass Class, string Id, int Ammo, int Nitro, bool Armor, bool Radar)? _cachedGear;
+    private (GameManager.WeaponClass Class, string Id, int Ammo, int Reserve, int Nitro, bool Armor, bool Radar)? _cachedGear;
     private EndlessRoadMode.RunState _cachedErState = (EndlessRoadMode.RunState)(-1);
     private Label _floatingCashLabel;
     private float _rewardTime = 1.6f;
@@ -538,6 +538,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         result["weapon_capacity"] = currentWeapon?.MaxAmmo ?? 0;
         result["weapon_name"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.DisplayName : string.Empty;
         result["weapon_ammo"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.Ammo : 0;
+        result["weapon_reserve"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.Reserve : 0;
         result["weapon_class"] = currentWeapon != null && !currentWeapon.IsDepleted ? (int)currentWeapon.Class : -1;
         result["results_visible"] = _currentScreen == ShellScreen.Results;
         return result;
@@ -2898,13 +2899,15 @@ public partial class RetroNeonCabShell : CanvasLayer
         int nitro = armed ? 0 : game?.GetNitrousCharges(peerId) ?? 0;
         bool armor = !armed && game?.HasArmorPlating(peerId) == true;
         bool radar = !armed && game?.HasFareRadar(peerId) == true;
-        var gear = (weapon?.Class ?? default, weapon?.WeaponId, weapon?.Ammo ?? 0, nitro, armor, radar);
+        var gear = (weapon?.Class ?? default, weapon?.WeaponId, weapon?.Ammo ?? 0, weapon?.Reserve ?? 0, nitro, armor, radar);
         if (_cachedGear == gear) return;
         _cachedGear = gear;
         _weaponLabel.GetParent<Control>().Visible = armed || nitro > 0 || armor || radar;
         if (armed)
         {
-            _weaponLabel.Text = $"{weapon.DisplayName} [{weapon.Ammo}]";
+            _weaponLabel.Text = weapon.Reserve > 0
+                ? $"{weapon.DisplayName} [{weapon.Ammo}/{weapon.Reserve}]"
+                : $"{weapon.DisplayName} [{weapon.Ammo}]";
             _weaponLabel.AddThemeColorOverride("font_color", weapon.Class switch
             {
                 GameManager.WeaponClass.Rocket => Hex("ff007f"),

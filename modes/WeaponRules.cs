@@ -281,6 +281,8 @@ public static class WeaponRules
 /// </summary>
 public sealed class WeaponRuntime
 {
+    private const float TimingEpsilon = 0.0001f;
+
     public ResolvedWeaponStats Stats { get; private set; } = new ResolvedWeaponStats();
     public int Magazine { get; private set; }
     public int Reserve { get; private set; }
@@ -289,11 +291,12 @@ public sealed class WeaponRuntime
     public bool IsReloading { get; private set; }
     public float BloomDegrees { get; private set; }
     public bool TriggerWasHeld { get; private set; }
+    public bool TriggerIsHeld { get; private set; }
 
     public bool IsEquipped => !string.IsNullOrEmpty(Stats.Id);
     public bool IsEmpty => Magazine <= 0 && Reserve <= 0;
     public bool IsMagazineEmpty => Magazine <= 0;
-    public bool CanFireNow => IsEquipped && !IsReloading && CooldownRemainingSeconds <= 0.0f && Magazine > 0;
+    public bool CanFireNow => IsEquipped && !IsReloading && CooldownRemainingSeconds <= TimingEpsilon && Magazine > 0;
 
     public void Equip(ResolvedWeaponStats stats)
     {
@@ -305,6 +308,7 @@ public sealed class WeaponRuntime
         IsReloading = false;
         BloomDegrees = 0.0f;
         TriggerWasHeld = false;
+        TriggerIsHeld = false;
     }
 
     /// <summary>Advances cooldown, reload, and spread recovery. Call once per frame/tick.</summary>
@@ -316,13 +320,15 @@ public sealed class WeaponRuntime
         if (CooldownRemainingSeconds > 0.0f)
             CooldownRemainingSeconds = Math.Max(0.0f, CooldownRemainingSeconds - deltaSeconds);
 
-        if (BloomDegrees > 0.0f && Stats.SpreadRecoveryDegreesPerSecond > 0.0f)
+        // Spread recovers after the trigger is released; firing itself should not
+        // erase the bloom it just accumulated.
+        if (!TriggerIsHeld && BloomDegrees > 0.0f && Stats.SpreadRecoveryDegreesPerSecond > 0.0f)
             BloomDegrees = Math.Max(0.0f, BloomDegrees - Stats.SpreadRecoveryDegreesPerSecond * deltaSeconds);
 
         if (IsReloading)
         {
             ReloadRemainingSeconds -= deltaSeconds;
-            if (ReloadRemainingSeconds <= 0.0f)
+            if (ReloadRemainingSeconds <= TimingEpsilon)
                 CompleteReloadStep();
             return;
         }
@@ -342,16 +348,19 @@ public sealed class WeaponRuntime
         if (!IsEquipped)
         {
             TriggerWasHeld = triggerHeld;
+            TriggerIsHeld = false;
             return false;
         }
 
-        bool triggerEdge = triggerPressed && !TriggerWasHeld;
-        TriggerWasHeld = triggerHeld;
+        // Callers pass raw pressed state plus their held-fire signal. A held-only
+        // signal can continue automatic fire, while a fresh down/release pair is
+        // required for semi-auto. This also lets a shell reload be interrupted by
+        // a new trigger pull without an OS repeat being mistaken for a fresh edge.
+        bool triggerEdge = triggerPressed && (!TriggerWasHeld || !triggerHeld);
+        TriggerWasHeld = triggerPressed && triggerHeld;
 
-        bool wantsFire = Stats.Automatic ? (triggerHeld || triggerPressed) : (triggerPressed || triggerEdge);
-        // Semi-auto should only fire on edge, not held repeat.
-        if (!Stats.Automatic)
-            wantsFire = triggerEdge;
+        bool wantsFire = Stats.Automatic ? (triggerHeld || triggerPressed) : triggerEdge;
+        TriggerIsHeld = Stats.Automatic ? (triggerHeld || triggerPressed) : (triggerPressed && triggerHeld);
 
         if (!wantsFire)
         {
@@ -362,10 +371,14 @@ public sealed class WeaponRuntime
         }
 
         // Firing interrupts shell-by-shell reload if we still have a round chambered.
+        bool interruptedShellReload = false;
         if (IsReloading && UsesShellByShellReload() && Magazine > 0)
+        {
             InterruptReload();
+            interruptedShellReload = true;
+        }
 
-        if (IsReloading || CooldownRemainingSeconds > 0.0f)
+        if (IsReloading || CooldownRemainingSeconds > TimingEpsilon)
             return false;
 
         if (Magazine <= 0)
@@ -380,7 +393,7 @@ public sealed class WeaponRuntime
         BloomDegrees = Math.Min(MaxBloomDegrees(), BloomDegrees + Math.Max(0.0f, Stats.BloomPerShotDegrees));
 
         // Auto-reload after firing the last round/chamber where appropriate.
-        if (Magazine <= 0 && Reserve > 0)
+        if (Magazine <= 0 && Reserve > 0 && !interruptedShellReload)
             TryStartReload(manual: false);
 
         return true;

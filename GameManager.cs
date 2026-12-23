@@ -977,7 +977,7 @@ public partial class GameManager : Node
         Variant[] values = { id, state.Score, state.Money, state.Health, state.HasArmorPlating,
             state.NitrousCharges, state.HasFareRadar, weapon == null ? -1 : (int)weapon.Class,
             weapon?.Ammo ?? 0, weapon?.WeaponId ?? "", string.Join(",", state.ActiveSkills),
-            weapon?.Tier ?? 1, weapon?.MaxAmmo ?? 0 };
+            weapon?.Tier ?? 1, weapon?.MaxAmmo ?? 0, weapon?.Reserve ?? 0 };
         if (recipient != 0)
             RpcId(recipient, nameof(SyncPlayerStateRpc), values);
         else
@@ -985,7 +985,7 @@ public partial class GameManager : Node
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void SyncPlayerStateRpc(int id, int score, int money, int health, bool armor, int nitrous, bool radar, int weaponClass, int weaponAmmo, string weaponId, string activeSkillsCsv, int weaponTier, int maxAmmo)
+    private void SyncPlayerStateRpc(int id, int score, int money, int health, bool armor, int nitrous, bool radar, int weaponClass, int weaponAmmo, string weaponId, string activeSkillsCsv, int weaponTier, int maxAmmo, int weaponReserve = 0)
     {
         if (!_playerStates.ContainsKey(id))
             _playerStates[id] = new PlayerState();
@@ -1006,7 +1006,7 @@ public partial class GameManager : Node
         state.CurrentWeapon = weaponClass < 0 ? null : new Weapon
         {
             Class = (WeaponClass)weaponClass, Ammo = weaponAmmo, WeaponId = weaponId ?? "",
-            Tier = weaponTier, MaxAmmo = maxAmmo
+            Tier = weaponTier, MaxAmmo = maxAmmo, Reserve = Mathf.Max(0, weaponReserve)
         };
     }
 
@@ -1037,11 +1037,12 @@ public partial class GameManager : Node
     {
         public WeaponClass Class;
         public int Ammo;
+        public int Reserve;
         public int MaxAmmo = 6;
         public int Tier = 1;
         public string WeaponId = "";
-        public bool IsDepleted => Ammo <= 0;
-        public string DisplayName => !string.IsNullOrEmpty(WeaponId) && (Class == WeaponClass.Special)
+        public bool IsDepleted => Ammo <= 0 && Reserve <= 0;
+        public string DisplayName => !string.IsNullOrEmpty(WeaponId)
             ? WeaponCatalog.GetShortLabel(WeaponId)
             : Class == WeaponClass.Rocket ? "ROCKET" : Class == WeaponClass.Assault ? "ASSAULT" : "SPECIAL";
     }
@@ -1308,10 +1309,12 @@ public partial class GameManager : Node
         if (cost < 0 || !_playerStates.TryGetValue(id, out var state) || state.CurrentWeapon == null || state.Money < cost)
             return false;
         int maxAmmo = Mathf.Max(state.CurrentWeapon.MaxAmmo, state.CurrentWeapon.Ammo);
-        if (state.CurrentWeapon.Ammo >= maxAmmo)
+        int maxReserve = WeaponRules.Resolve(state.CurrentWeapon.WeaponId, state.CurrentWeapon.Tier).ReserveAmmo;
+        if (state.CurrentWeapon.Ammo >= maxAmmo && state.CurrentWeapon.Reserve >= maxReserve)
             return false;
         state.Money -= cost;
         state.CurrentWeapon.Ammo = maxAmmo;
+        state.CurrentWeapon.Reserve = Mathf.Max(state.CurrentWeapon.Reserve, maxReserve);
         SyncWeaponState(id);
         return true;
     }
@@ -1326,16 +1329,16 @@ public partial class GameManager : Node
         if (def == null)
             return false;
         int clampedTier = Mathf.Clamp(tier, 1, 2);
-        int baseAmmo = WeaponCatalog.GetAmmo(def.Value.Id, clampedTier);
-        if (HasSkill(id, "overclocked_ordnance"))
-            baseAmmo = Mathf.CeilToInt(baseAmmo * 1.5f);
+        ResolvedWeaponStats stats = WeaponRules.Resolve(def.Value.Id, clampedTier);
+        int baseAmmo = Mathf.Max(1, stats.MagazineSize);
         state.CurrentWeapon = new Weapon
         {
             Class = WeaponClass.Special,
             WeaponId = def.Value.Id,
             Tier = clampedTier,
             Ammo = baseAmmo,
-            MaxAmmo = baseAmmo
+            MaxAmmo = baseAmmo,
+            Reserve = Mathf.Max(0, stats.ReserveAmmo)
         };
         SyncWeaponState(id);
         return true;
@@ -1372,14 +1375,17 @@ public partial class GameManager : Node
         if (state.CurrentWeapon != null && !state.CurrentWeapon.IsDepleted)
             return;
 
-        var cls = (id + (TaxiMode.Instance?.ShiftNumber ?? 1)) % 2 == 0
-            ? WeaponClass.Rocket
-            : WeaponClass.Assault;
+        bool preferRpg = (id + (TaxiMode.Instance?.ShiftNumber ?? 1)) % 2 == 0;
+        string weaponId = preferRpg ? WeaponCatalog.ProblemRpg : WeaponCatalog.RattleMg;
+        ResolvedWeaponStats stats = WeaponRules.Resolve(weaponId, 1);
         state.CurrentWeapon = new Weapon
         {
-            Class = cls,
-            WeaponId = cls == WeaponClass.Rocket ? "rocket" : "assault",
-            Ammo = cls == WeaponClass.Rocket ? 2 : 6
+            Class = preferRpg ? WeaponClass.Rocket : WeaponClass.Assault,
+            WeaponId = weaponId,
+            Tier = 1,
+            Ammo = stats.MagazineSize,
+            MaxAmmo = stats.MagazineSize,
+            Reserve = stats.ReserveAmmo
         };
         SyncWeaponState(id);
     }

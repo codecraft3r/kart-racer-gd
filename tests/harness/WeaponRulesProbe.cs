@@ -187,9 +187,12 @@ public partial class WeaponRulesProbe : RefCounted
         check(flak.IsReloading, "Curbside Special auto reload started");
         flak.Tick(0.38f);
         check(flak.Magazine == 1 && flak.Reserve == 11 && flak.IsReloading, "shell-by-shell reload loads one shell and continues");
-        // Firing interrupts reload but uses loaded shell.
+        // The pump cooldown from the previous shot still owns the next 0.37s;
+        // once it clears, a loaded shell can interrupt the continuing reload.
+        flak.Tick(0.38f);
+        check(flak.Magazine == 2 && flak.Reserve == 10 && flak.IsReloading, "shell-by-shell reload loads a second shell");
         check(flak.TryConsumeShot(triggerPressed: true, triggerHeld: false), "can fire during shell-by-shell reload");
-        check(flak.Magazine == 0 && !flak.IsReloading, "firing interrupts shell-by-shell reload");
+        check(flak.Magazine == 1 && !flak.IsReloading, "firing interrupts shell-by-shell reload");
 
         // Interrupt reload explicit.
         var interrupt = new WeaponRuntime();
@@ -212,7 +215,7 @@ public partial class WeaponRulesProbe : RefCounted
         // Spread recovery.
         var spread = new WeaponRuntime();
         spread.Equip(WeaponRules.Resolve("rattle_mg", 1)!);
-        for (int i = 0; i < 10; i++)
+        for (int i = 0; i < 20; i++)
         {
             spread.Tick(0.1f);
             spread.TryConsumeShot(triggerPressed: i == 0, triggerHeld: true);
@@ -220,6 +223,7 @@ public partial class WeaponRulesProbe : RefCounted
         float bloomed = spread.CurrentSpreadDegrees(0.55f);
         check(bloomed > 1.0f, $"bloom accumulates while firing (got {bloomed:F2})");
         float before = spread.BloomDegrees;
+        spread.TryConsumeShot(triggerPressed: false, triggerHeld: false);
         spread.Tick(0.5f);
         check(spread.BloomDegrees < before, "spread recovers over time");
         spread.Tick(10.0f);

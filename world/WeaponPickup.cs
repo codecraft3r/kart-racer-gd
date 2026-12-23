@@ -4,6 +4,7 @@ using System;
 public partial class WeaponPickup : Area3D
 {
     [Export] public GameManager.WeaponClass WeaponType = GameManager.WeaponClass.Rocket;
+    [Export] public string WeaponId = string.Empty;
     [Export] public int StartingAmmo = 3;
     [Export] public float RespawnTimeSeconds = 15.0f;
 
@@ -27,7 +28,10 @@ public partial class WeaponPickup : Area3D
         _visual = new Node3D { Name = "Visual" };
         AddChild(_visual);
 
-        Color pickupColor = WeaponType switch
+        string pickupId = ResolveWeaponId();
+        string pickupLabel = WeaponCatalog.GetShortLabel(pickupId);
+        GameManager.WeaponClass pickupClass = ClassFor(pickupId);
+        Color pickupColor = pickupClass switch
         {
             GameManager.WeaponClass.Rocket => new Color(1.0f, 0.12f, 0.45f),
             GameManager.WeaponClass.Assault => new Color(0.1f, 0.88f, 1.0f),
@@ -37,7 +41,7 @@ public partial class WeaponPickup : Area3D
         var crateInstance = new MeshInstance3D
         {
             Name = "CrateMesh",
-            Mesh = StreetCase.For(WeaponType == GameManager.WeaponClass.Rocket ? 1 : 2),
+            Mesh = StreetCase.For(pickupClass == GameManager.WeaponClass.Rocket ? 1 : 2),
             Scale = Vector3.One * 1.35f,
             Layers = 2,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -49,7 +53,7 @@ public partial class WeaponPickup : Area3D
         var label = new Label3D
         {
             Name = "WeaponLabel",
-            Text = WeaponType == GameManager.WeaponClass.Rocket ? "ROCKET" : "ASSAULT",
+            Text = pickupLabel,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             Layers = 2,
             VisibilityRangeEnd = 28f,
@@ -124,20 +128,24 @@ public partial class WeaponPickup : Area3D
         if (body is Kart kart)
         {
             int peerId = kart.OwnerPeerId;
+            string pickupId = ResolveWeaponId();
+            ResolvedWeaponStats stats = WeaponRules.Resolve(pickupId, 1);
             var currentWeapon = GameManager.Instance?.GetPlayerWeapon(peerId);
-            if (currentWeapon != null && currentWeapon.Class == WeaponType && !currentWeapon.IsDepleted)
+            if (currentWeapon != null && WeaponCatalog.CanonicalId(currentWeapon.WeaponId) == pickupId && !currentWeapon.IsDepleted)
             {
                 // Already carrying max ammo of this weapon
                 return;
             }
 
-            int baseAmmo = WeaponType == GameManager.WeaponClass.Rocket ? 3 : 20;
-            bool hasOverclocked = GameManager.Instance?.HasSkill(peerId, "overclocked_ordnance") ?? false;
-            int ammo = SkillCatalog.OverclockedAmmo(baseAmmo, hasOverclocked);
+            int ammo = stats.MagazineSize;
             var newWeapon = new GameManager.Weapon
             {
-                Class = WeaponType,
-                Ammo = ammo
+                Class = ClassFor(pickupId),
+                WeaponId = pickupId,
+                Tier = 1,
+                Ammo = ammo,
+                MaxAmmo = ammo,
+                Reserve = stats.ReserveAmmo
             };
             GameManager.Instance?.SetPlayerWeapon(peerId, newWeapon);
 
@@ -146,10 +154,33 @@ public partial class WeaponPickup : Area3D
             else
                 AudioManager.Instance?.PlayWorld(AudioManager.Cue.WeaponPickup, GlobalPosition);
 
-            string weaponName = WeaponType == GameManager.WeaponClass.Rocket ? "ROCKETS" : "ASSAULT CANNON";
+            string weaponName = stats.DisplayName;
             kart.TriggerSpeechBubble($"ARMED: {weaponName} [{ammo}]");
 
             PublishAvailability(false);
         }
+    }
+
+    private string ResolveWeaponId()
+    {
+        if (!string.IsNullOrWhiteSpace(WeaponId))
+            return WeaponCatalog.CanonicalId(WeaponId);
+
+        return WeaponType switch
+        {
+            GameManager.WeaponClass.Rocket => WeaponCatalog.ProblemRpg,
+            GameManager.WeaponClass.Assault => WeaponCatalog.RattleMg,
+            _ => WeaponCatalog.EmpShunt
+        };
+    }
+
+    private static GameManager.WeaponClass ClassFor(string id)
+    {
+        return WeaponCatalog.CanonicalId(id) switch
+        {
+            WeaponCatalog.ProblemRpg => GameManager.WeaponClass.Rocket,
+            WeaponCatalog.RattleMg or WeaponCatalog.SideFlak or WeaponCatalog.PinballGl => GameManager.WeaponClass.Assault,
+            _ => GameManager.WeaponClass.Special
+        };
     }
 }
