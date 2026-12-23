@@ -358,83 +358,124 @@ public partial class DriverRig : Node3D
 
     private void BuildWeapons()
     {
-        // Rattle MG: long twin-barrel buzzsaw gun with a visible magazine and stock.
-        AddWeapon(RattleMg, WeaponPose.TwoHanded, new Vector3(0.0f, 0.02f, 0.85f), root =>
+        // Rattle MG: minigun-style rotary/vented multi-barrel with ammo canister.
+        AddMergedWeapon(RattleMg, WeaponPose.TwoHanded, new Vector3(0.0f, 0.02f, 0.85f), parts =>
         {
-            AddBox(root, new Vector3(0, 0.0f, 0.18f), new Vector3(0.11f, 0.13f, 0.42f), Gunmetal);
-            AddBox(root, new Vector3(0, 0.06f, 0.18f), new Vector3(0.13f, 0.03f, 0.34f), Dark);
-            AddCylinder(root, new Vector3(-0.035f, 0.02f, 0.58f), 0.028f, 0.52f, Dark);
-            AddCylinder(root, new Vector3(0.035f, 0.02f, 0.58f), 0.028f, 0.52f, Dark);
-            AddBox(root, new Vector3(0, 0.02f, 0.50f), new Vector3(0.12f, 0.07f, 0.05f), Accent);
-            AddBox(root, new Vector3(0, -0.12f, 0.12f), new Vector3(0.08f, 0.18f, 0.12f), Dark);
-            AddBox(root, new Vector3(0, -0.10f, 0.28f), new Vector3(0.03f, 0.10f, 0.06f), Dark);
-            AddBox(root, new Vector3(0, 0.01f, -0.16f), new Vector3(0.07f, 0.10f, 0.22f), Accent);
-            AddBox(root, new Vector3(0, -0.04f, -0.28f), new Vector3(0.09f, 0.14f, 0.08f), Accent);
-            AddBox(root, new Vector3(0, 0.10f, 0.06f), new Vector3(0.025f, 0.04f, 0.20f), Accent);
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.16f), new Vector3(0.13f, 0.14f, 0.40f), Gunmetal);
+            AddBoxPart(parts, new Vector3(0, 0.07f, 0.14f), new Vector3(0.15f, 0.03f, 0.30f), Dark);
+            // Rotary 3-barrel cluster (triangle) reads as a vented buzzsaw at distance.
+            AddCylinderPart(parts, new Vector3(-0.038f, -0.01f, 0.58f), 0.026f, 0.54f, Dark);
+            AddCylinderPart(parts, new Vector3(0.038f, -0.01f, 0.58f), 0.026f, 0.54f, Dark);
+            AddCylinderPart(parts, new Vector3(0.0f, 0.055f, 0.58f), 0.026f, 0.54f, Dark);
+            // Vented shroud rings / muzzle brace.
+            AddBoxPart(parts, new Vector3(0, 0.015f, 0.42f), new Vector3(0.14f, 0.13f, 0.05f), Accent);
+            AddBoxPart(parts, new Vector3(0, 0.015f, 0.68f), new Vector3(0.14f, 0.13f, 0.04f), Dark);
+            AddBoxPart(parts, new Vector3(0, 0.015f, 0.78f), new Vector3(0.16f, 0.14f, 0.03f), Gunmetal);
+            // Ammo canister / drum accent.
+            AddBoxPart(parts, new Vector3(-0.12f, -0.01f, 0.10f), new Vector3(0.10f, 0.16f, 0.18f), Accent);
+            AddBoxPart(parts, new Vector3(-0.12f, 0.07f, 0.10f), new Vector3(0.08f, 0.03f, 0.14f), Dark);
+            // Grip, trigger guard, stock.
+            AddBoxPart(parts, new Vector3(0, -0.12f, 0.10f), new Vector3(0.08f, 0.18f, 0.12f), Dark);
+            AddBoxPart(parts, new Vector3(0, -0.10f, 0.26f), new Vector3(0.03f, 0.10f, 0.06f), Dark);
+            AddBoxPart(parts, new Vector3(0, 0.01f, -0.16f), new Vector3(0.07f, 0.10f, 0.22f), Accent);
+            AddBoxPart(parts, new Vector3(0, -0.04f, -0.29f), new Vector3(0.10f, 0.15f, 0.09f), Accent);
+            AddBoxPart(parts, new Vector3(0, 0.12f, 0.04f), new Vector3(0.03f, 0.04f, 0.20f), Dark);
         });
 
-        // Problem RPG: chunky shoulder launcher with a front bell and rear exhaust.
-        AddWeapon(ProblemRpg, WeaponPose.Launcher, new Vector3(0.0f, 0.03f, 0.84f), root =>
+        // Problem RPG: oversized launcher tube with flared ends, hazard bands, sight.
+        AddMergedWeapon(ProblemRpg, WeaponPose.Launcher, new Vector3(0.0f, 0.03f, 0.84f), parts =>
         {
-            AddCylinder(root, new Vector3(0, 0.0f, 0.22f), 0.085f, 0.86f, Olive);
-            AddCylinder(root, new Vector3(0, 0.0f, 0.72f), 0.125f, 0.22f, Dark);
-            AddCylinder(root, new Vector3(0, 0.0f, -0.28f), 0.105f, 0.18f, Dark);
-            AddBox(root, new Vector3(0, -0.13f, 0.06f), new Vector3(0.07f, 0.16f, 0.14f), Dark);
-            AddBox(root, new Vector3(0, -0.07f, 0.34f), new Vector3(0.07f, 0.10f, 0.20f), Dark);
-            AddBox(root, new Vector3(0, 0.12f, 0.18f), new Vector3(0.04f, 0.06f, 0.20f), Accent);
-            AddBox(root, new Vector3(0, 0.17f, 0.18f), new Vector3(0.025f, 0.05f, 0.10f), Dark);
-            AddBox(root, new Vector3(0.11f, 0.0f, 0.24f), new Vector3(0.03f, 0.08f, 0.24f), Olive);
+            AddCylinderPart(parts, new Vector3(0, 0.0f, 0.20f), 0.095f, 0.90f, Olive);
+            // Front flare / muzzle bell.
+            AddCylinderPart(parts, new Vector3(0, 0.0f, 0.72f), 0.145f, 0.20f, Dark);
+            AddCylinderPart(parts, new Vector3(0, 0.0f, 0.62f), 0.125f, 0.06f, Gunmetal);
+            // Rear exhaust flare.
+            AddCylinderPart(parts, new Vector3(0, 0.0f, -0.30f), 0.12f, 0.16f, Dark);
+            AddCylinderPart(parts, new Vector3(0, 0.0f, -0.20f), 0.105f, 0.06f, Gunmetal);
+            // Hazard bands.
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.34f), new Vector3(0.20f, 0.20f, 0.05f), Accent);
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.44f), new Vector3(0.20f, 0.20f, 0.05f), Dark);
+            // Grip / foregrip.
+            AddBoxPart(parts, new Vector3(0, -0.14f, 0.06f), new Vector3(0.07f, 0.16f, 0.14f), Dark);
+            AddBoxPart(parts, new Vector3(0, -0.08f, 0.34f), new Vector3(0.07f, 0.10f, 0.20f), Dark);
+            // Sight.
+            AddBoxPart(parts, new Vector3(0, 0.13f, 0.16f), new Vector3(0.04f, 0.06f, 0.22f), Accent);
+            AddBoxPart(parts, new Vector3(0, 0.18f, 0.16f), new Vector3(0.025f, 0.05f, 0.10f), Dark);
+            AddBoxPart(parts, new Vector3(0, 0.18f, 0.24f), new Vector3(0.05f, 0.02f, 0.02f), Gunmetal);
+            // Side tube detail.
+            AddBoxPart(parts, new Vector3(0.12f, 0.0f, 0.24f), new Vector3(0.03f, 0.08f, 0.24f), Olive);
         });
 
-        // Side Flak: wide twin-barrel street shotgun with a wood stock.
-        AddWeapon(SideFlak, WeaponPose.TwoHanded, new Vector3(0.0f, 0.015f, 0.71f), root =>
+        // Curbside Special: wide double-barrel pump shotgun with chunky stock/pump.
+        AddMergedWeapon(SideFlak, WeaponPose.TwoHanded, new Vector3(0.0f, 0.015f, 0.71f), parts =>
         {
-            AddBox(root, new Vector3(0, 0.0f, 0.18f), new Vector3(0.14f, 0.12f, 0.36f), Dark);
-            AddCylinder(root, new Vector3(-0.04f, 0.02f, 0.48f), 0.04f, 0.44f, Gunmetal);
-            AddCylinder(root, new Vector3(0.04f, 0.02f, 0.48f), 0.04f, 0.44f, Gunmetal);
-            AddCylinder(root, new Vector3(0, 0.02f, 0.30f), 0.07f, 0.16f, Wood);
-            AddBox(root, new Vector3(0, -0.11f, 0.06f), new Vector3(0.07f, 0.14f, 0.10f), Wood);
-            AddBox(root, new Vector3(0, 0.0f, -0.14f), new Vector3(0.09f, 0.11f, 0.24f), Wood);
-            AddBox(root, new Vector3(0, -0.05f, -0.28f), new Vector3(0.10f, 0.16f, 0.10f), Wood);
-            AddBox(root, new Vector3(0, 0.085f, 0.10f), new Vector3(0.03f, 0.03f, 0.10f), Accent);
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.16f), new Vector3(0.16f, 0.13f, 0.36f), Dark);
+            // Wide twin barrels.
+            AddCylinderPart(parts, new Vector3(-0.05f, 0.02f, 0.48f), 0.042f, 0.46f, Gunmetal);
+            AddCylinderPart(parts, new Vector3(0.05f, 0.02f, 0.48f), 0.042f, 0.46f, Gunmetal);
+            AddBoxPart(parts, new Vector3(0, 0.02f, 0.68f), new Vector3(0.16f, 0.10f, 0.03f), Dark);
+            // Pump grip / slide.
+            AddBoxPart(parts, new Vector3(0, -0.04f, 0.34f), new Vector3(0.13f, 0.10f, 0.20f), Wood);
+            AddBoxPart(parts, new Vector3(0, -0.09f, 0.34f), new Vector3(0.11f, 0.03f, 0.18f), Dark);
+            // Shell holder and receiver detail.
+            AddBoxPart(parts, new Vector3(0.085f, -0.01f, 0.14f), new Vector3(0.03f, 0.06f, 0.18f), Accent);
+            AddBoxPart(parts, new Vector3(-0.085f, -0.01f, 0.14f), new Vector3(0.03f, 0.06f, 0.18f), Accent);
+            // Stock.
+            AddBoxPart(parts, new Vector3(0, -0.11f, 0.06f), new Vector3(0.07f, 0.14f, 0.10f), Wood);
+            AddBoxPart(parts, new Vector3(0, 0.0f, -0.14f), new Vector3(0.10f, 0.12f, 0.24f), Wood);
+            AddBoxPart(parts, new Vector3(0, -0.05f, -0.30f), new Vector3(0.11f, 0.17f, 0.10f), Wood);
+            AddBoxPart(parts, new Vector3(0, 0.09f, 0.10f), new Vector3(0.03f, 0.03f, 0.10f), Accent);
         });
 
-        // Pinball GL: stubby launcher with a big drum magazine.
-        AddWeapon(PinballGl, WeaponPose.TwoHanded, new Vector3(0.0f, 0.03f, 0.69f), root =>
+        // Pinball GL: bulky revolver-drum grenade launcher with sight frame.
+        AddMergedWeapon(PinballGl, WeaponPose.TwoHanded, new Vector3(0.0f, 0.03f, 0.69f), parts =>
         {
-            AddBox(root, new Vector3(0, 0.01f, 0.14f), new Vector3(0.12f, 0.12f, 0.34f), Dark);
-            AddCylinder(root, new Vector3(0, 0.03f, 0.44f), 0.07f, 0.38f, Gunmetal);
-            AddCylinder(root, new Vector3(0, 0.03f, 0.64f), 0.085f, 0.08f, Dark);
-            AddCylinder(root, new Vector3(0, -0.08f, 0.08f), 0.11f, 0.16f, Accent);
-            AddBox(root, new Vector3(0, -0.02f, 0.08f), new Vector3(0.18f, 0.08f, 0.14f), Accent);
-            AddBox(root, new Vector3(0, -0.12f, 0.26f), new Vector3(0.06f, 0.12f, 0.10f), Wood);
-            AddBox(root, new Vector3(0, 0.0f, -0.14f), new Vector3(0.08f, 0.10f, 0.20f), Wood);
-            AddBox(root, new Vector3(0, 0.10f, 0.10f), new Vector3(0.03f, 0.04f, 0.14f), Dark);
+            AddBoxPart(parts, new Vector3(0, 0.01f, 0.14f), new Vector3(0.13f, 0.13f, 0.34f), Dark);
+            // Barrel.
+            AddCylinderPart(parts, new Vector3(0, 0.04f, 0.44f), 0.075f, 0.38f, Gunmetal);
+            AddCylinderPart(parts, new Vector3(0, 0.04f, 0.64f), 0.095f, 0.08f, Dark); // front ring
+            // Bulky revolving drum.
+            AddCylinderPart(parts, new Vector3(0, -0.09f, 0.10f), 0.13f, 0.18f, Accent);
+            AddBoxPart(parts, new Vector3(0, -0.02f, 0.10f), new Vector3(0.20f, 0.09f, 0.16f), Accent);
+            AddBoxPart(parts, new Vector3(0, -0.09f, 0.10f), new Vector3(0.10f, 0.24f, 0.12f), Dark);
+            // Sight frame.
+            AddBoxPart(parts, new Vector3(0, 0.12f, 0.10f), new Vector3(0.03f, 0.06f, 0.18f), Dark);
+            AddBoxPart(parts, new Vector3(-0.04f, 0.14f, 0.10f), new Vector3(0.02f, 0.05f, 0.10f), Dark);
+            AddBoxPart(parts, new Vector3(0.04f, 0.14f, 0.10f), new Vector3(0.02f, 0.05f, 0.10f), Dark);
+            // Grip / stock.
+            AddBoxPart(parts, new Vector3(0, -0.13f, 0.26f), new Vector3(0.06f, 0.12f, 0.10f), Wood);
+            AddBoxPart(parts, new Vector3(0, 0.0f, -0.14f), new Vector3(0.09f, 0.10f, 0.20f), Wood);
+            AddBoxPart(parts, new Vector3(0, -0.04f, -0.26f), new Vector3(0.10f, 0.14f, 0.08f), Wood);
         });
 
-        // Magnet Harpoon: one-handed utility gun with forked prongs and a coil.
-        AddWeapon(MagnetHarpoon, WeaponPose.OneHanded, new Vector3(0.0f, 0.03f, 0.84f), root =>
+        // Bounty Hook: pronged harpoon launcher with coil and heavy muzzle fork.
+        AddMergedWeapon(MagnetHarpoon, WeaponPose.OneHanded, new Vector3(0.0f, 0.03f, 0.84f), parts =>
         {
-            AddBox(root, new Vector3(0, 0.0f, 0.16f), new Vector3(0.10f, 0.12f, 0.40f), Gunmetal);
-            AddCylinder(root, new Vector3(0, 0.03f, 0.46f), 0.028f, 0.36f, Dark);
-            AddBox(root, new Vector3(0, 0.03f, 0.66f), new Vector3(0.10f, 0.03f, 0.08f), Accent);
-            AddBox(root, new Vector3(-0.07f, 0.03f, 0.74f), new Vector3(0.025f, 0.025f, 0.18f), Accent);
-            AddBox(root, new Vector3(0.07f, 0.03f, 0.74f), new Vector3(0.025f, 0.025f, 0.18f), Accent);
-            AddBox(root, new Vector3(-0.045f, 0.03f, 0.82f), new Vector3(0.03f, 0.03f, 0.03f), Gunmetal);
-            AddBox(root, new Vector3(0.045f, 0.03f, 0.82f), new Vector3(0.03f, 0.03f, 0.03f), Gunmetal);
-            AddBox(root, new Vector3(0, -0.10f, 0.04f), new Vector3(0.06f, 0.14f, 0.10f), Wood);
-            AddCylinder(root, new Vector3(0, 0.09f, 0.06f), 0.07f, 0.08f, Accent);
-            AddBox(root, new Vector3(0, 0.0f, -0.12f), new Vector3(0.08f, 0.10f, 0.14f), Dark);
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.16f), new Vector3(0.11f, 0.13f, 0.42f), Gunmetal);
+            AddCylinderPart(parts, new Vector3(0, 0.03f, 0.48f), 0.032f, 0.38f, Dark);
+            // Front crossbar and prongs.
+            AddBoxPart(parts, new Vector3(0, 0.03f, 0.66f), new Vector3(0.16f, 0.04f, 0.08f), Accent);
+            AddBoxPart(parts, new Vector3(-0.085f, 0.03f, 0.76f), new Vector3(0.03f, 0.03f, 0.22f), Gunmetal);
+            AddBoxPart(parts, new Vector3(0.085f, 0.03f, 0.76f), new Vector3(0.03f, 0.03f, 0.22f), Gunmetal);
+            AddBoxPart(parts, new Vector3(-0.085f, 0.03f, 0.86f), new Vector3(0.04f, 0.04f, 0.03f), Accent);
+            AddBoxPart(parts, new Vector3(0.085f, 0.03f, 0.86f), new Vector3(0.04f, 0.04f, 0.03f), Accent);
+            // Cable coil.
+            AddCylinderPart(parts, new Vector3(0, 0.10f, 0.04f), 0.075f, 0.10f, Accent);
+            AddCylinderPart(parts, new Vector3(0, 0.10f, 0.04f), 0.045f, 0.12f, Dark);
+            // Grip / stock.
+            AddBoxPart(parts, new Vector3(0, -0.11f, 0.04f), new Vector3(0.065f, 0.15f, 0.11f), Wood);
+            AddBoxPart(parts, new Vector3(0, -0.02f, -0.12f), new Vector3(0.09f, 0.11f, 0.16f), Dark);
+            AddBoxPart(parts, new Vector3(0, 0.10f, -0.06f), new Vector3(0.04f, 0.03f, 0.10f), Gunmetal);
         });
 
         // Generic fallback: compact heavy pistol so unknown handheld ids still read as armed.
-        AddWeapon(GenericWeapon, WeaponPose.OneHanded, new Vector3(0.0f, 0.02f, 0.58f), root =>
+        AddMergedWeapon(GenericWeapon, WeaponPose.OneHanded, new Vector3(0.0f, 0.02f, 0.58f), parts =>
         {
-            AddBox(root, new Vector3(0, 0.0f, 0.16f), new Vector3(0.09f, 0.11f, 0.34f), Gunmetal);
-            AddCylinder(root, new Vector3(0, 0.02f, 0.42f), 0.03f, 0.30f, Dark);
-            AddBox(root, new Vector3(0, -0.10f, 0.04f), new Vector3(0.06f, 0.14f, 0.10f), Dark);
-            AddBox(root, new Vector3(0, 0.0f, -0.08f), new Vector3(0.07f, 0.09f, 0.12f), Accent);
-            AddBox(root, new Vector3(0, 0.08f, 0.12f), new Vector3(0.02f, 0.03f, 0.12f), Accent);
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.16f), new Vector3(0.09f, 0.11f, 0.34f), Gunmetal);
+            AddCylinderPart(parts, new Vector3(0, 0.02f, 0.42f), 0.03f, 0.30f, Dark);
+            AddBoxPart(parts, new Vector3(0, -0.10f, 0.04f), new Vector3(0.06f, 0.14f, 0.10f), Dark);
+            AddBoxPart(parts, new Vector3(0, 0.0f, -0.08f), new Vector3(0.07f, 0.09f, 0.12f), Accent);
+            AddBoxPart(parts, new Vector3(0, 0.08f, 0.12f), new Vector3(0.02f, 0.03f, 0.12f), Accent);
         });
     }
 
@@ -444,6 +485,192 @@ public partial class DriverRig : Node3D
         _weaponSocket.AddChild(root);
         build(root);
         _weapons[id] = new WeaponModel { Root = root, Muzzle = muzzle, Pose = pose };
+    }
+
+    /// <summary>
+    /// Builds a weapon as a single merged MeshInstance3D (one node) so extra silhouette
+    /// detail does not grow the rig's node count. Parts are batched by material into
+    /// ArrayMesh surfaces; meshes/materials remain the shared cached resources.
+    /// </summary>
+    private void AddMergedWeapon(string id, WeaponPose pose, Vector3 muzzle, Action<List<PartSpec>> build)
+    {
+        var root = new Node3D { Name = $"Weapon_{id}", Visible = false };
+        _weaponSocket.AddChild(root);
+        var parts = new List<PartSpec>(16);
+        build(parts);
+        var mesh = BuildMergedMesh(parts);
+        var mi = new MeshInstance3D
+        {
+            Name = "Mesh",
+            Mesh = mesh,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        // Assign per-surface materials in the same order surfaces were added.
+        var materials = CollectSurfaceMaterials(parts);
+        for (int i = 0; i < materials.Count; i++)
+            mi.SetSurfaceOverrideMaterial(i, materials[i]);
+        root.AddChild(mi);
+        _weapons[id] = new WeaponModel { Root = root, Muzzle = muzzle, Pose = pose };
+    }
+
+    private readonly struct PartSpec
+    {
+        public readonly bool IsBox;
+        public readonly Vector3 Center;
+        public readonly Vector3 Size;
+        public readonly Vector3 Rotation;
+        public readonly StandardMaterial3D Material;
+        public PartSpec(bool isBox, Vector3 center, Vector3 size, Vector3 rotation, StandardMaterial3D material)
+        {
+            IsBox = isBox;
+            Center = center;
+            Size = size;
+            Rotation = rotation;
+            Material = material;
+        }
+    }
+
+    private static void AddBoxPart(List<PartSpec> parts, Vector3 center, Vector3 size, StandardMaterial3D material)
+        => parts.Add(new PartSpec(true, center, size, Vector3.Zero, material));
+
+    private static void AddCylinderPart(List<PartSpec> parts, Vector3 center, float radius, float length, StandardMaterial3D material)
+        => parts.Add(new PartSpec(false, center, new Vector3(radius * 2.0f, length, radius * 2.0f), new Vector3(Mathf.Pi * 0.5f, 0, 0), material));
+
+    private static void AddBoxPartRot(List<PartSpec> parts, Vector3 center, Vector3 size, Vector3 rotation, StandardMaterial3D material)
+        => parts.Add(new PartSpec(true, center, size, rotation, material));
+
+    private static List<StandardMaterial3D> CollectSurfaceMaterials(List<PartSpec> parts)
+    {
+        var list = new List<StandardMaterial3D>(4);
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var m = parts[i].Material;
+            bool found = false;
+            for (int j = 0; j < list.Count; j++)
+            {
+                if (ReferenceEquals(list[j], m)) { found = true; break; }
+            }
+            if (!found) list.Add(m);
+        }
+        return list;
+    }
+
+    private static ArrayMesh BuildMergedMesh(List<PartSpec> parts)
+    {
+        var materials = CollectSurfaceMaterials(parts);
+        var st = new SurfaceTool();
+        var mesh = new ArrayMesh();
+        for (int mi = 0; mi < materials.Count; mi++)
+        {
+            var mat = materials[mi];
+            st.Begin(Mesh.PrimitiveType.Triangles);
+            for (int p = 0; p < parts.Count; p++)
+            {
+                if (!ReferenceEquals(parts[p].Material, mat))
+                    continue;
+                AppendPrimitive(st, parts[p]);
+            }
+            st.Commit(mesh);
+        }
+        return mesh;
+    }
+
+    private static void AppendPrimitive(SurfaceTool st, PartSpec spec)
+    {
+        Basis basis = Basis.FromEuler(spec.Rotation);
+        if (spec.IsBox)
+        {
+            AppendBox(st, basis, spec.Center, spec.Size);
+            return;
+        }
+
+        AppendCylinder(st, basis, spec.Center, spec.Size);
+    }
+
+    private static void AppendBox(SurfaceTool st, Basis basis, Vector3 center, Vector3 size)
+    {
+        // Unit box [-0.5,0.5] scaled by size, then rotated+translated.
+        Vector3 h = size * 0.5f;
+        // Each face: normal, then 4 corners (quad as 2 tris)
+        Vector3[] normals = new Vector3[6]
+        {
+            new Vector3(0, 0, 1), new Vector3(0, 0, -1),
+            new Vector3(0, 1, 0), new Vector3(0, -1, 0),
+            new Vector3(1, 0, 0), new Vector3(-1, 0, 0)
+        };
+        // 4 local corners per face (CCW winding looking at face)
+        Vector3[][] faces = new Vector3[][]
+        {
+            new [] { new Vector3(-h.X,-h.Y,h.Z), new Vector3(h.X,-h.Y,h.Z), new Vector3(h.X,h.Y,h.Z), new Vector3(-h.X,h.Y,h.Z) },
+            new [] { new Vector3(h.X,-h.Y,-h.Z), new Vector3(-h.X,-h.Y,-h.Z), new Vector3(-h.X,h.Y,-h.Z), new Vector3(h.X,h.Y,-h.Z) },
+            new [] { new Vector3(-h.X,h.Y,h.Z), new Vector3(h.X,h.Y,h.Z), new Vector3(h.X,h.Y,-h.Z), new Vector3(-h.X,h.Y,-h.Z) },
+            new [] { new Vector3(-h.X,-h.Y,-h.Z), new Vector3(h.X,-h.Y,-h.Z), new Vector3(h.X,-h.Y,h.Z), new Vector3(-h.X,-h.Y,h.Z) },
+            new [] { new Vector3(h.X,-h.Y,h.Z), new Vector3(h.X,-h.Y,-h.Z), new Vector3(h.X,h.Y,-h.Z), new Vector3(h.X,h.Y,h.Z) },
+            new [] { new Vector3(-h.X,-h.Y,-h.Z), new Vector3(-h.X,-h.Y,h.Z), new Vector3(-h.X,h.Y,h.Z), new Vector3(-h.X,h.Y,-h.Z) },
+        };
+        for (int f = 0; f < 6; f++)
+        {
+            Vector3 n = (basis * normals[f]).Normalized();
+            var q = faces[f];
+            // tri 0-1-2, 0-2-3
+            EmitVert(st, basis, center, q[0], n);
+            EmitVert(st, basis, center, q[1], n);
+            EmitVert(st, basis, center, q[2], n);
+            EmitVert(st, basis, center, q[0], n);
+            EmitVert(st, basis, center, q[2], n);
+            EmitVert(st, basis, center, q[3], n);
+        }
+    }
+
+    private static void AppendCylinder(SurfaceTool st, Basis basis, Vector3 center, Vector3 size)
+    {
+        // Unit cylinder along Y, radius 0.5, height 1, 8 segments.
+        // size encodes (diameterX, lengthY, diameterZ) as before.
+        float rx = size.X * 0.5f;
+        float ry = size.Y * 0.5f;
+        float rz = size.Z * 0.5f;
+        const int segs = 8;
+        for (int i = 0; i < segs; i++)
+        {
+            float a0 = (i / (float)segs) * Mathf.Tau;
+            float a1 = ((i + 1) / (float)segs) * Mathf.Tau;
+            float c0 = Mathf.Cos(a0);
+            float s0 = Mathf.Sin(a0);
+            float c1 = Mathf.Cos(a1);
+            float s1 = Mathf.Sin(a1);
+            // Side quad
+            Vector3 p00 = new Vector3(c0 * rx, -ry, s0 * rz);
+            Vector3 p01 = new Vector3(c1 * rx, -ry, s1 * rz);
+            Vector3 p11 = new Vector3(c1 * rx, ry, s1 * rz);
+            Vector3 p10 = new Vector3(c0 * rx, ry, s0 * rz);
+            Vector3 n0 = (basis * new Vector3(c0, 0, s0)).Normalized();
+            Vector3 n1 = (basis * new Vector3(c1, 0, s1)).Normalized();
+            // two tris, flat-ish normal per vert good enough
+            EmitVert(st, basis, center, p00, n0);
+            EmitVert(st, basis, center, p01, n1);
+            EmitVert(st, basis, center, p11, n1);
+            EmitVert(st, basis, center, p00, n0);
+            EmitVert(st, basis, center, p11, n1);
+            EmitVert(st, basis, center, p10, n0);
+            // Top cap (y = +ry)
+            Vector3 topN = (basis * Vector3.Up).Normalized();
+            Vector3 topC = new Vector3(0, ry, 0);
+            EmitVert(st, basis, center, topC, topN);
+            EmitVert(st, basis, center, p10, topN);
+            EmitVert(st, basis, center, p11, topN);
+            // Bottom cap (y = -ry)
+            Vector3 botN = (basis * Vector3.Down).Normalized();
+            Vector3 botC = new Vector3(0, -ry, 0);
+            EmitVert(st, basis, center, botC, botN);
+            EmitVert(st, basis, center, p01, botN);
+            EmitVert(st, basis, center, p00, botN);
+        }
+    }
+
+    private static void EmitVert(SurfaceTool st, Basis basis, Vector3 center, Vector3 local, Vector3 normal)
+    {
+        st.SetNormal(normal);
+        st.AddVertex(basis * local + center);
     }
 
     // --- pose ---
