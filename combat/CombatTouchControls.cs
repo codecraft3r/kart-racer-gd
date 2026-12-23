@@ -81,7 +81,7 @@ public sealed class CombatTouchControls
         // above the centred bottom objective pill, so it never covers either.
         const float leftX = 268.0f;
         float available = Mathf.Max(180.0f, fireLeft - leftX - 16.0f);
-        float clusterScale = Mathf.Clamp(available / (396.0f * scale), 0.65f, 1.0f);
+        float clusterScale = Mathf.Clamp(available / (396.0f * scale), 0.45f, 1.0f);
         float cabW = 132.0f * scale * clusterScale;
         float cabH = 76.0f * scale * clusterScale;
         float smallW = 118.0f * scale * clusterScale;

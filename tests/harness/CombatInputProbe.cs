@@ -125,7 +125,7 @@ public partial class CombatInputProbe : RefCounted
 
         // Landscape layouts stay clear of the fixed left radar and right speedometer,
         // and the action buttons never overlap each other or leave the viewport.
-        foreach (Vector2 viewport in new[] { new Vector2(1024f, 720f), new Vector2(1280f, 720f), new Vector2(1920f, 1080f) })
+        foreach (Vector2 viewport in new[] { new Vector2(800f, 600f), new Vector2(1024f, 720f), new Vector2(1024f, 768f), new Vector2(1280f, 720f), new Vector2(1920f, 1080f) })
         {
             touch.EnsureLayout(viewport);
             Rect2 fire = touch.FireRect;
