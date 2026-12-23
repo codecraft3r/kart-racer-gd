@@ -2,7 +2,7 @@
 
 Status: design proposal, 2026-12-22  
 Scope: Godot 4.6 / C# combat, aiming, weapons, and destruction  
-Implementation status: solo/offline and live player-vs-player vertical slice implemented, including staged destruction for all 920 original city buildings, sparse city/prop network deltas, controller/touch aim routing, and pooled tracers/sparks. See [`weapon-system-implementation-report.md`](weapon-system-implementation-report.md) for shipped scope, evidence, and remaining gaps (landmarks/vehicle-part stages, Rival dismounts, client projectile flight visuals, hardware input validation).
+Implementation status: the first round delivered the solo/offline and live player-vs-player slice (920 city buildings, network deltas, controller/touch aim, pooled tracers/sparks and client ghost projectiles). The five-hour improvement round added all 9 destructible landmarks, staged weapon-driven vehicle destruction, Rival Gun-Out shared-pipeline firing, on-screen touch controls, HUD hit confirmation, performance hotspots, ghost-projectile/late-join network proof and disconnect hardening. See [`weapon-system-round2-report.md`](weapon-system-round2-report.md) and [`weapon-system-implementation-report.md`](weapon-system-implementation-report.md) for shipped scope, evidence, and remaining gaps.
 
 ## 1. The experience
 
