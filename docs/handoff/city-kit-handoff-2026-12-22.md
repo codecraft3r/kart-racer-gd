@@ -52,9 +52,8 @@ C# and drawn with the same `facade_finish` shader as the DecoHotel row.
   kit / rooftop-prop / no-overlap checks).
 - `tests/coastal_layout.gd`: pass on seeds [1337, 2024, 7, 412251].
 - `tests/harbor_visual_smoke_test.gd`: pass.
-- Full `tests/*smoke_test.gd` sweep: 30/36 completed at push time, all exit 0
-  with zero FAIL lines; remaining 6 were still queued when this handoff was
-  written (see `kit/suite/summary.txt` in the run folder).
+- Full `tests/*smoke_test.gd` sweep: 36/36 exit 0 with zero FAIL lines
+  (see `kit/suite/summary.txt` in the run folder).
 - Captures: `C:\Users\Windows\Documents\Codex\2026-12-21\pain-taxi-8h\kit\`
   (`studio4/b00..b11*.png` per variant, `city2/*.png` in-city, `before/*.png`
   Kenney baseline).
