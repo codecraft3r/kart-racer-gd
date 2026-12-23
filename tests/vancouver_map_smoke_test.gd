@@ -71,6 +71,12 @@ func _run() -> void:
 		if String(c.name).begins_with("Landmark_"):
 			landmarks += 1
 	_ok(landmarks == 9, "nine original landmarks sit at real Downtown locations")
+	var bays := 0
+	for i in 3:
+		var shop := tb.get_node_or_null("RepairShop_Vancouver_%02d" % i)
+		if shop != null and is_equal_approx(float(shop.get("DrivewayLength")), 24.0) and float(shop.get("GroundLift")) > 0.0:
+			bays += 1
+	_ok(bays == 3, "three drive-through pit bays reserve clean openings in real districts")
 	var collision := tb.get_node_or_null("VancouverCollision/IslandGeometry") as CollisionShape3D
 	var shape := collision.shape as ConcavePolygonShape3D if collision != null else null
 	_ok(shape != null and shape.backface_collision and shape.get_faces().size() / 3 > 8000, "building boxes and shoreline merge into one collision shape")

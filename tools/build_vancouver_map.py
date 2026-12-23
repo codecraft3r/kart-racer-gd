@@ -204,6 +204,40 @@ def sample_line(line, step, phase):
     return res
 
 rng = random.Random(20261222)
+
+# Reserve three drive-through pit bays in recognisable districts. They occupy
+# a 7.6 x 25.2 m corridor between the pavement and block interior, so the
+# procedural buildings leave a clean opening and the real RepairShop Area3D
+# can be dropped in without overlapping any footprint or park.
+bay_targets = [(-250.0, 170.0), (340.0, 650.0), (560.0, -95.0)]
+repair_bays = []
+bay_corridors = []
+for target_x, target_z in bay_targets:
+    best = None
+    for r in roads:
+        if r["class"] not in ("primary", "secondary", "tertiary"):
+            continue
+        line = LineString(r["p"])
+        for px, pz, tx, tz in sample_line(line, 9.0, 4.5):
+            for side in (-1.0, 1.0):
+                nx, nz = tz * side, -tx * side
+                off = r["width"] * 0.5 + 2.65 + 12.6
+                cx, cz = px + nx * off, pz + nz * off
+                corridor = oriented_footprint(cx, cz, (tx, tz), 3.8, 12.6)
+                if not buildable.contains(corridor):
+                    continue
+                if any(corridor.intersects(zone) for zone in exclusions):
+                    continue
+                if any(corridor.distance(other) < 36.0 for other in bay_corridors):
+                    continue
+                score = math.hypot(cx - target_x, cz - target_z)
+                if best is None or score < best[0]:
+                    best = (score, corridor, cx, cz, math.atan2(nx, nz))
+    if best is not None:
+        _, corridor, cx, cz, yaw = best
+        bay_corridors.append(corridor)
+        repair_bays.append({"x": round(cx, 2), "z": round(cz, 2), "yaw": round(yaw, 4)})
+
 candidates = []
 for r in roads:
     if r["class"] == "trunk":
@@ -225,7 +259,7 @@ for cx, cz, tx, tz, nx, nz, road_class in candidates:
     fp = oriented_footprint(cx, cz, (tx, tz), HW, HD)
     if not buildable.contains(fp):
         continue
-    if any(fp.intersects(zone) for zone in exclusions):
+    if any(fp.intersects(zone) for zone in exclusions) or any(fp.intersects(zone) for zone in bay_corridors):
         continue
     if any(fp.distance(other) < 0.75 for other in blocked[-70:]):
         continue
@@ -332,6 +366,7 @@ payload = {
     "palms": palms,
     "lights": lights,
     "landmarks": landmarks,
+    "repair_bays": repair_bays,
     "spawn": {"x": round(spawn_pt.x, 2), "z": round(spawn_pt.y, 2), "yaw": round(spawn_yaw, 4)},
 }
 (OUT / "downtown_vancouver.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")

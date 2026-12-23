@@ -63,6 +63,12 @@ internal sealed class VancouverMap
         public float Yaw;
     }
 
+    internal sealed class RepairBay
+    {
+        public Vector2 Position;
+        public float Yaw;
+    }
+
     private sealed class MapDto
     {
         public float[] Size = Array.Empty<float>();
@@ -78,6 +84,8 @@ internal sealed class VancouverMap
         public PalmDto[] Palms = Array.Empty<PalmDto>();
         public LampDto[] Lights = Array.Empty<LampDto>();
         public LandmarkDto[] Landmarks = Array.Empty<LandmarkDto>();
+        [JsonPropertyName("repair_bays")]
+        public RepairBayDto[] RepairBays = Array.Empty<RepairBayDto>();
         public SpawnDto Spawn { get; set; }
     }
 
@@ -96,6 +104,7 @@ internal sealed class VancouverMap
     private sealed class LampDto { public float X { get; set; } public float Z { get; set; } public float Fx { get; set; } public float Fz { get; set; } public int Color { get; set; } }
     private sealed class LandmarkDto { public string Kind { get; set; } = ""; public string Name { get; set; } = ""; public float X { get; set; } public float Z { get; set; } public float Yaw { get; set; } }
     private sealed class SpawnDto { public float X { get; set; } public float Z { get; set; } public float Yaw { get; set; } }
+    private sealed class RepairBayDto { public float X { get; set; } public float Z { get; set; } public float Yaw { get; set; } }
 
     internal readonly List<Road> Roads = new();
     internal readonly List<Building> Buildings = new();
@@ -103,6 +112,7 @@ internal sealed class VancouverMap
     internal readonly List<Palm> Palms = new();
     internal readonly List<Lamp> Lights = new();
     internal readonly List<Landmark> Landmarks = new();
+    internal readonly List<RepairBay> RepairBays = new();
     internal readonly List<Vector2> Boundary = new();
     internal readonly List<Vector2[]> LandTriangles = new();
     internal readonly List<Vector3> Nodes = new();
@@ -136,6 +146,7 @@ internal sealed class VancouverMap
         dto.Palms ??= Array.Empty<PalmDto>();
         dto.Lights ??= Array.Empty<LampDto>();
         dto.Landmarks ??= Array.Empty<LandmarkDto>();
+        dto.RepairBays ??= Array.Empty<RepairBayDto>();
         var map = new VancouverMap
         {
             Width = dto.Size[0],
@@ -172,6 +183,7 @@ internal sealed class VancouverMap
         foreach (PalmDto p in dto.Palms) map.Palms.Add(new Palm { Position = new Vector2(p.X, p.Z), Scale = p.Scale, Yaw = p.Yaw });
         foreach (LampDto l in dto.Lights) map.Lights.Add(new Lamp { Position = new Vector2(l.X, l.Z), Forward = new Vector2(l.Fx, l.Fz), Palette = l.Color });
         foreach (LandmarkDto l in dto.Landmarks) map.Landmarks.Add(new Landmark { Kind = l.Kind, Name = l.Name, Position = new Vector2(l.X, l.Z), Yaw = l.Yaw });
+        foreach (RepairBayDto bay in dto.RepairBays) map.RepairBays.Add(new RepairBay { Position = new Vector2(bay.X, bay.Z), Yaw = bay.Yaw });
         return map;
     }
 

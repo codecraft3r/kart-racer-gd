@@ -13,6 +13,7 @@ The game now boots through `ui/LoadingScreen.cs` into `res://downtown_vancouver.
 | Buildings | 920 instances of the 12 native `CityBlockKit` variants at scale 1.0, placed behind real road frontage and outside parks/landmark reserves |
 | Rooftops / street | 353 procedural roof props (including the new amber glass lantern), 1,493 palms, 1,422 lamps |
 | Landmarks | 9 original meshes: Canada Place, Harbour Centre, Marine Building, BC Place, Rogers Arena, Science World, Central Library, Vancouver Art Gallery, Gastown Steam Clock |
+| Repair bays | 3 drive-through RepairShop bays reserved in Downtown, Yaletown and Gastown/Chinatown blocks; procedural buildings leave clean openings |
 | Spawn | Middle of Burrard Street, facing along the real street axis |
 | Collision | One static ConcavePolygonShape3D containing building boxes and shoreline wall triangles (8,500 triangles) |
 
@@ -34,7 +35,7 @@ The game now boots through `ui/LoadingScreen.cs` into `res://downtown_vancouver.
 
 1. **Offline compilation.** All geometry classification happens once in Python. The shipped JSON stores projected coordinates, not network responses.
 2. **Native models, true scale.** Each procedural building remains one of the 12 existing meshes at scale 1.0; widths/heights are not stretched to fake OSM footprints. Placements are rejected if a footprint intersects the road/sidewalk corridor, a park, a landmark reserve, or another building.
-3. **Spatial LOD.** Buildings and palms are grouped into 384 m cells. Detailed chunks are submitted as per-variant MultiMeshes with a 420 m visibility range. A matching cell of twelve-triangle pastel proxy boxes becomes visible at 420 m, so the whole 2.7 km skyline is present in aerials while the near camera only processes its current cell and edge neighbours. Roof props stay in six full-map batches because the 343-prop vertex cost is tiny.
+3. **Spatial LOD.** Buildings and palms are grouped into 384 m cells. Detailed chunks are submitted as per-variant MultiMeshes with a 420 m visibility range. A matching cell of twelve-triangle pastel proxy boxes becomes visible at 420 m, so the whole 2.7 km skyline is present in aerials while the near camera only processes its current cell and edge neighbours. Roof props stay in six full-map batches because the 353-prop vertex cost is tiny.
 4. **One collision shape.** All 920 building boxes and the shoreline walls merge into a single static concave shape; there are no per-building physics nodes.
 5. **Graph routing.** `BuildStreetRoute` / `FillStreetRoute` use A* on the dissolved OSM road network. Multiple nearby start nodes avoid U-turns when leaving mid-block. The 263 degree>=3 junctions supply pickups, destinations, weapon drops and radar targets.
 6. **No network or new engine upgrade.** Godot 4.6.3 gl_compatibility, C# runtime, existing fonts/materials.
@@ -54,7 +55,7 @@ The game now boots through `ui/LoadingScreen.cs` into `res://downtown_vancouver.
 | Original fixed legacy city (pre-wave) | 59.83 | 17.67 ms | 7.14 ms | 3.78 ms | 237 | 1,497 | 20,737 |
 | Vancouver first pass (global batches, no LOD) | 16.77 | 156.5 ms | 46.02 ms | 20.01 ms | 170 | — | 107,949 |
 | Vancouver with 512 m chunks + global proxy | 35.86 | 44.99 ms | 13.10 ms | 9.50 ms | 182 | — | 131,760 |
-| Vancouver final: 384 m cells, matched far proxies, chunked lights | **59.90** | **18.08 ms** | **7.32 ms** | **4.02 ms** | **168** | **1,531** | 140,469 |
+| Vancouver final: 384 m cells, matched far proxies, chunked lights + pit bays | **60.10** | **17.59 ms** | **7.11 ms** | **2.22 ms** | **168** | **1,567** | 152,860 |
 
 The final Vancouver scene stays inside the existing structural budgets (visual-worst node ceiling 1,650). Remaining managed allocations are dominated by route-query arrays for six rivals and the radar; they are small in absolute frame time but a future optimisation could reuse A* scratch arrays.
 
@@ -64,12 +65,12 @@ The final Vancouver scene stays inside the existing structural budgets (visual-w
 - `tests/vancouver_map_smoke_test.gd` → all PASS (bundled data, land/road/water surfaces, 12 native kit batches totaling 920 buildings, 353 props, 263 intersections, extents, 9 landmarks, one concave collision shape, Burrard spawn, A* route endpoint and non-shortcut path).
 - `tools/vancouver_gallery.gd --shift=1` renders the whole island, Burrard spawn, downtown avenue, Canada Place, Harbour Centre, BC Place, Science World and Gastown.
 - `tools/visual_drive_tour.gd --map=vancouver --shift=1` drives the real cab from Burrard spawn through launch/cruise frames; minimap plots real road geometry.
-- Rendered perf: `perf-vancouver5` (59.90 fps, numbers above).
+- Rendered perf: `perf-vancouver6` (60.10 fps, numbers above).
 
 ## Known gaps / honest boundaries
 
 - The Nominatim Downtown polygon is an administrative boundary. Rendering it as an island surrounded by water is a deliberate stylisation; east/west edges are land cuts, not literal coast on all sides. Stanley Park itself is west of this relation and is not part of the playable island.
 - Building heights/widths intentionally stay with the existing kit. The map is 1:1 in horizontal geographic layout and road/landmark coordinates; it is not a survey-accurate recreation of every tower height or footprint.
 - Road widths use OSM lane tags plus class defaults, and lane lines/crosswalks/signals are simplified. Only drivable OSM highway classes are included; alleys/service lanes and footpaths are omitted.
-- Vancouver mode intentionally keeps the minimal test-city repair-shop/neon-landmark/depot helper systems out of the world loop. Repair prompts are null-safe. Add custom repair bays later if the full garage loop is needed on the open-world map.
+- Vancouver uses its own nine landmark meshes and three reserved repair bays instead of the legacy grid's floating neon labels and drive-through taxi depot gantry. Duel/rival spawn points use the nearest real intersection to the origin; Burrard Street is the solo/opening start.
 - Landmarks are stylised toy-set proportions; Canada Place is placed at the cruise-terminal attraction way, not the address centroid returned by Nominatim.

@@ -548,6 +548,22 @@ public partial class TrackBuilder : Node3D
             });
         }
 
+        for (int i = 0; i < _vancouverMap.RepairBays.Count; i++)
+        {
+            VancouverMap.RepairBay bay = _vancouverMap.RepairBays[i];
+            var shop = new RepairShop
+            {
+                Name = $"RepairShop_Vancouver_{i:00}",
+                Position = new Vector3(bay.Position.X, 0f, bay.Position.Y),
+                Rotation = Vector3.Up * bay.Yaw,
+                LaneWidth = 6.0f,
+                DrivewayLength = 24.0f,
+                GroundLift = 0.032f
+            };
+            _repairShops.Add(shop);
+            AddChild(shop);
+        }
+
         var collisionTriangles = new List<Vector3>(_vancouverMap.Buildings.Count * 12 + _vancouverMap.Boundary.Count * 6);
         _vancouverMap.AppendCollisionTriangles(collisionTriangles);
         var collisionShape = new ConcavePolygonShape3D { BackfaceCollision = true };
