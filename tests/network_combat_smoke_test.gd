@@ -483,7 +483,7 @@ func _client_hold_for_late_join() -> void:
 		if not is_instance_valid(_scene):
 			break
 		var peer := root.multiplayer.multiplayer_peer
-		if peer == null or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		if peer == null or peer is OfflineMultiplayerPeer or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 			break
 		await process_frame
 
