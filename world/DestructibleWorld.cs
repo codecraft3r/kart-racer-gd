@@ -59,6 +59,7 @@ public partial class DestructibleWorld : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
+        using var perf = PerfProbe.Measure(PerfHotspot.DestructionTick);
         if (_visualCount == 0)
         {
             SetPhysicsProcess(false);

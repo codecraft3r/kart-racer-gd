@@ -125,6 +125,7 @@ public partial class DebrisPool : Node3D
     /// <summary>Advances the cosmetic simulation; public so headless probes can step it.</summary>
     public void Step(float delta)
     {
+        using var perf = PerfProbe.Measure(PerfHotspot.DebrisTick);
         if (!_initialized || delta <= 0f)
             return;
 

@@ -78,6 +78,7 @@ public partial class BlastResolver : Node
 
     public BlastResult Explode(World3D world, Vector3 origin, ResolvedWeaponStats stats, FireRequest context, DamageService damageService, int armingShotAgeTicks = 999, int excludeRootId = -1)
     {
+        using var perf = PerfProbe.Measure(PerfHotspot.BlastResolve);
         var result = new BlastResult();
         if (world == null || stats == null || damageService == null)
             return result;

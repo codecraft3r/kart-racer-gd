@@ -74,6 +74,7 @@ func _run() -> void:
 	var aim_active := false
 	var shots_warm := 0
 	var broken_start := 0
+	_probe.call("SetPerfProbeEnabled", true)
 
 	while Time.get_ticks_usec() - start_us < total_us:
 		await process_frame
@@ -94,6 +95,7 @@ func _run() -> void:
 		if frame_no == 0:
 			shots_warm = int(director.call("GetShotCount"))
 			broken_start = int(director.call("GetBrokenBreakableCount"))
+			_probe.call("ResetPerfProbe")
 		if Time.get_ticks_msec() >= next_weapon_ms:
 			weapon_index = (weapon_index + 1) % weapons.size()
 			gm.call("EquipWeapon", 1, weapons[weapon_index], 1)
@@ -118,6 +120,7 @@ func _run() -> void:
 
 	Input.action_release("fire_weapon")
 	Input.action_release("aim_weapon")
+	var hotspots: Array = _probe.call("CapturePerfHotspots")
 	var summary := {
 		"scenario": "combat-six" if ai_count == 6 else "combat",
 		"ai": ai_count,
@@ -133,6 +136,7 @@ func _run() -> void:
 		"breakables_broken": int(director.call("GetBrokenBreakableCount")) - broken_start,
 		"breakables_total": int(director.call("GetBreakableCount")),
 		"active_debris_remaining": int(director.call("GetActiveDebrisCount")),
+		"hotspots": hotspots,
 		"renderer": RenderingServer.get_current_rendering_driver_name(),
 		"resolution": [root.size.x, root.size.y]
 	}
@@ -178,6 +182,8 @@ func _cleanup() -> void:
 			shell.call("ExitToMainMenu")
 		_scene.queue_free()
 	current_scene = null
+	if is_instance_valid(_probe):
+		_probe.call("SetPerfProbeEnabled", false)
 	_probe.call("ReleaseAudioManagerResources")
 	root.get_node("AudioManager").queue_free()
 	await preload("res://tests/harness/audio_drain.gd").wait_for_release(self)

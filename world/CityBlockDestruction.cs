@@ -120,6 +120,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
 
     public override void _PhysicsProcess(double delta)
     {
+        using var perf = PerfProbe.Measure(PerfHotspot.DestructionTick);
         int processed = 0;
         while (processed < MaxQueuedVisualUpdatesPerTick && _visualQueue.Count > 0)
         {

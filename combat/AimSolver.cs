@@ -201,6 +201,7 @@ public partial class AimSolver : Node
         int currentTargetRootId = -1,
         int currentTargetPartId = -1)
     {
+        using var perf = PerfProbe.Measure(PerfHotspot.AimSolve);
         Vector3 forward = query.Forward;
         float forwardLenSq = forward.LengthSquared();
         if (forwardLenSq < 0.000001f)

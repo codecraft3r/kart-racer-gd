@@ -154,6 +154,7 @@ public partial class DamageService : Node
     /// </summary>
     public DamageResult ApplyHit(Node collider, in HitInfo hit, int excludeRootId = -1, bool dedupe = true)
     {
+        using var perf = PerfProbe.Measure(PerfHotspot.DamageApply);
         IDamageReceiver receiver = ResolveReceiver(collider, hit.ImpactPoint);
         if (receiver == null)
             return DamageResult.Ignored();
