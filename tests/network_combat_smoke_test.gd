@@ -330,6 +330,18 @@ func _run_host(gm: Node, director: Node, bridge: Node, local_id: int, remote_id:
 				"host server has no ghost projectiles (real ProjectilePool only)")
 		else:
 			_fail("host has no CombatVfx to check for ghost projectiles")
+	# Deploy a host Oil Slick and verify the fixed gadget event creates one client
+	# visual replica (server keeps the only damaging hazard).
+	if not bool(gm.call("EquipWeapon", local_id, "oil_slick", 1)):
+		_fail("host could not equip Oil Slick")
+	else:
+		await create_timer(0.35).timeout
+		Input.action_press("use_gadget")
+		await create_timer(0.18).timeout
+		Input.action_release("use_gadget")
+		await create_timer(0.25).timeout
+		_check(int(director.call("GetActiveOilHazardCount")) > 0,
+			"host deployed the authoritative Oil Slick hazard")
 	# With a Vancouver scene, also exercise the external city-building delta namespace.
 	var city_field := _find_city_field()
 	if city_field != null:
@@ -432,6 +444,20 @@ func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_i
 		await process_frame
 	_check(ghost_pool_built, "client built the pooled ghost projectile batch")
 	_check(ghost_seen, "client rendered a pooled ghost projectile from the server shot event")
+
+	# The host's replicated Oil Slick deployable must produce exactly one visual replica.
+	var oil_replica_seen := false
+	var oil_deadline := Time.get_ticks_msec() + 8000
+	while Time.get_ticks_msec() < oil_deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		if int(director.call("GetActiveOilReplicaCount")) > 0:
+			oil_replica_seen = true
+			break
+		await process_frame
+	_check(oil_replica_seen, "client rendered a visual-only Oil Slick replica from the gadget event")
+	_check(int(director.call("GetActiveOilHazardCount")) == 0,
+		"client owns no authoritative Oil Slick hazard")
 
 	var city_field := _find_city_field()
 	var city_stage := -1

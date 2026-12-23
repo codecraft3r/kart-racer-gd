@@ -73,6 +73,8 @@ public partial class CombatDirector : Node
     public bool HasPeerCombat(int peerId) => _peerCombat.ContainsKey(peerId);
     public int ActiveOilReplicaCount => CountOilHazards(visualOnly: true);
     public int ActiveOilHazardCount => CountOilHazards(visualOnly: false);
+    public int GetActiveOilReplicaCount() => ActiveOilReplicaCount;
+    public int GetActiveOilHazardCount() => ActiveOilHazardCount;
 
     private int CountOilHazards(bool visualOnly)
     {
@@ -553,9 +555,18 @@ public partial class CombatDirector : Node
             bool triggerDown = fireHeld || gadgetHeld;
             if (controls && hasGadgetWeapon && triggerDown && !_wasGadgetDown && networkServer)
             {
-                // EMP Horn and Oil Slick remain in the legacy craftable path; FireWeapon
-                // routes EMP Shunt through TryFireDirect and falls through for those two.
-                _localKart.FireWeapon();
+                // Deployables must use the shared gadget path so a host's Oil Slick is
+                // broadcast through the authoritative spawn event; other legacy gadgets
+                // keep their existing direct entry.
+                if (stats.FireMode == WeaponFireMode.Deployable)
+                {
+                    if (runtime.TryConsumeShot(true, true))
+                        FireGadget(_localKart, runtime, stats);
+                }
+                else
+                {
+                    _localKart.FireWeapon();
+                }
                 gadgetUsedThisTick = true;
                 _gadgetPressedForRuntime = true;
             }
