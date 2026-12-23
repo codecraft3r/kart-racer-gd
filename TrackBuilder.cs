@@ -811,6 +811,7 @@ public partial class TrackBuilder : Node3D
     }
 
     public Vector3[] GetStreetRoute(Vector3 from, Vector3 to) => BuildStreetRoute(from, to).ToArray();
+    public Rect2 GetBeachMapBounds() => BeachMapBounds;
 
     internal void FillStreetRoute(Vector3 from, Vector3 to, List<Vector3> route)
     {
@@ -2458,7 +2459,9 @@ public partial class TrackBuilder : Node3D
         return _horizontalStreetWidths[Mathf.Clamp(row, 0, _horizontalStreetWidths.Length - 1)];
     }
 
-    internal Rect2 BeachMapBounds => new(CityMaxX() + 4f, CityMinZ() - 4f, 19f, CityDepth() + 8f);
+    internal Rect2 BeachMapBounds => _vancouverMap != null
+        ? new Rect2(-MaxHalfX, -MaxHalfZ, MaxHalfX * 2f, MaxHalfZ * 2f)
+        : new Rect2(CityMaxX() + 4f, CityMinZ() - 4f, 19f, CityDepth() + 8f);
 
     private float CityMinX()
     {

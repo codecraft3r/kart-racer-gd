@@ -31,6 +31,9 @@ func _run() -> void:
 	_ok(land != null and land.mesh != null and land.mesh.get_surface_count() == 1, "peninsula land mesh is one surface")
 	_ok(roads != null and roads.mesh != null and roads.mesh.get_surface_count() == 1, "OSM street ribbons share one surface")
 	_ok(water != null and water.mesh != null and water.material_override is ShaderMaterial, "animated bay and False Creek water plane exists")
+	if roads != null and roads.material_override is ShaderMaterial:
+		var rm := roads.material_override as ShaderMaterial
+		_ok(rm.get_shader_parameter("street_light_map") != null and rm.get_shader_parameter("map_bounds") != null, "road shader receives the baked Vancouver light map")
 	if roads != null and roads.mesh != null:
 		var arrays := roads.mesh.surface_get_arrays(0)
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -53,7 +56,7 @@ func _run() -> void:
 				prop_count += c.multimesh.instance_count
 	_ok(batches >= 12, "twelve native city-kit variants are spatially instanced in streamed chunks")
 	_ok(kit_count == 920, "920 procedural buildings populated Downtown at native scale")
-	_ok(prop_count == 343, "rooftop equipment and lanterns remain batched")
+	_ok(prop_count == 353, "rooftop equipment and lanterns remain batched")
 	var intersections: Array = tb.call("GetIntersectionPositionsArray")
 	_ok(intersections.size() == 263, "263 real road junctions drive pickups and navigation")
 	var half_x := float(tb.get("MaxHalfX"))
@@ -71,6 +74,9 @@ func _run() -> void:
 	var collision := tb.get_node_or_null("VancouverCollision/IslandGeometry") as CollisionShape3D
 	var shape := collision.shape as ConcavePolygonShape3D if collision != null else null
 	_ok(shape != null and shape.backface_collision and shape.get_faces().size() / 3 > 8000, "building boxes and shoreline merge into one collision shape")
+	_ok(shape != null and shape.get_faces().size() / 3 == 8502, "shoreline collision loop is closed with every island wall present")
+	var beach_bounds: Rect2 = tb.call("GetBeachMapBounds")
+	_ok(beach_bounds.size.x > 2600.0 and beach_bounds.size.y > 2600.0, "open-world minimap bounds resolve without legacy grid arrays")
 	var start: Transform3D = tb.call("GetCoastalStart")
 	_ok(absf(start.origin.x + 40.38) < 2.0 and absf(start.origin.z + 342.51) < 2.0, "cab spawns on real Burrard Street")
 	var a: Vector3 = intersections[0]

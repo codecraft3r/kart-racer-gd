@@ -233,11 +233,31 @@ for cx, cz, tx, tz, nx, nz, road_class in candidates:
         continue
     blocked.append(fp)
     roll = rng.random()
-    if road_class in ("primary", "secondary"):
-        kind = "tower" if roll < .56 else "mid" if roll < .82 else "shop"
+    # Real neighbourhood character, expressed with the existing twelve native
+    # variants: financial/Coal Harbour towers, Gastown low-rise shopfronts,
+    # West End residential mid-rises, Yaletown's glass-and-brick mix.
+    west_end = cx < -430 and -520 < cz < 880
+    gastown = cx > 410 and cz < 130
+    yaletown = cx > 130 and cz > 290
+    financial = -360 < cx < 660 and -760 < cz < -170
+    if gastown:
+        kind = "tower" if roll < .08 else "mid" if roll < .39 else "shop"
+        groups = {"shop": [0, 2, 1, 3, 2, 0], "mid": [5, 6, 4, 7], "tower": [10, 9, 11]}
+    elif west_end:
+        kind = "tower" if roll < .20 else "mid" if roll < .76 else "shop"
+        groups = {"shop": [1, 3, 2, 0], "mid": [4, 7, 4, 6, 5], "tower": [8, 11, 9, 10]}
+    elif yaletown:
+        kind = "tower" if roll < .34 else "mid" if roll < .82 else "shop"
+        groups = {"shop": [1, 2, 0, 3], "mid": [6, 7, 4, 5], "tower": [10, 11, 8, 9]}
+    elif financial:
+        kind = "tower" if roll < .70 else "mid" if roll < .92 else "shop"
+        groups = {"shop": [1, 2, 3, 0], "mid": [4, 6, 7, 5], "tower": [8, 10, 11, 9]}
+    elif road_class in ("primary", "secondary"):
+        kind = "tower" if roll < .52 else "mid" if roll < .82 else "shop"
+        groups = {"shop": [0, 1, 2, 3], "mid": [4, 5, 6, 7], "tower": [8, 9, 10, 11]}
     else:
-        kind = "tower" if roll < .22 else "mid" if roll < .58 else "shop"
-    groups = {"shop": [0, 1, 2, 3], "mid": [4, 5, 6, 7], "tower": [8, 9, 10, 11]}
+        kind = "tower" if roll < .20 else "mid" if roll < .58 else "shop"
+        groups = {"shop": [0, 1, 2, 3], "mid": [4, 5, 6, 7], "tower": [8, 9, 10, 11]}
     model = rng.choice(groups[kind])
     # Front (-Z) faces the road: local -Z maps to -normal.
     yaw = math.atan2(nx, nz)

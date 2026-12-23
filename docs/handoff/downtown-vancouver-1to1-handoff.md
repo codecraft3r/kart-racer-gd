@@ -11,7 +11,7 @@ The game now boots through `ui/LoadingScreen.cs` into `res://downtown_vancouver.
 | Land extent | 2,705.92 m east-west by 2,729.40 m north-south (the full Downtown bounds, treated as a stylised island) |
 | Roads | 727 clipped OSM drivable ribbons, 3,053 graph nodes, 3,246 edges, 263 junctions |
 | Buildings | 920 instances of the 12 native `CityBlockKit` variants at scale 1.0, placed behind real road frontage and outside parks/landmark reserves |
-| Rooftops / street | 343 procedural roof props (including the new amber glass lantern), 1,492 palms, 1,426 lamps |
+| Rooftops / street | 353 procedural roof props (including the new amber glass lantern), 1,493 palms, 1,422 lamps |
 | Landmarks | 9 original meshes: Canada Place, Harbour Centre, Marine Building, BC Place, Rogers Arena, Science World, Central Library, Vancouver Art Gallery, Gastown Steam Clock |
 | Spawn | Middle of Burrard Street, facing along the real street axis |
 | Collision | One static ConcavePolygonShape3D containing building boxes and shoreline wall triangles (8,500 triangles) |
@@ -61,7 +61,7 @@ The final Vancouver scene stays inside the existing structural budgets (visual-w
 ## Verification
 
 - `dotnet build kart_racer.sln --no-restore --nologo --warnaserror` → 0 warnings/errors.
-- `tests/vancouver_map_smoke_test.gd` → all PASS (bundled data, land/road/water surfaces, 12 native kit batches totaling 920 buildings, 343 props, 263 intersections, extents, 9 landmarks, one concave collision shape, Burrard spawn, A* route endpoint and non-shortcut path).
+- `tests/vancouver_map_smoke_test.gd` → all PASS (bundled data, land/road/water surfaces, 12 native kit batches totaling 920 buildings, 353 props, 263 intersections, extents, 9 landmarks, one concave collision shape, Burrard spawn, A* route endpoint and non-shortcut path).
 - `tools/vancouver_gallery.gd --shift=1` renders the whole island, Burrard spawn, downtown avenue, Canada Place, Harbour Centre, BC Place, Science World and Gastown.
 - `tools/visual_drive_tour.gd --map=vancouver --shift=1` drives the real cab from Burrard spawn through launch/cruise frames; minimap plots real road geometry.
 - Rendered perf: `perf-vancouver5` (59.90 fps, numbers above).

@@ -116,10 +116,26 @@ internal sealed class VancouverMap
 
     internal static VancouverMap Load()
     {
-        string path = ProjectSettings.GlobalizePath(ResourcePath);
         var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, IncludeFields = true };
-        MapDto dto = JsonSerializer.Deserialize<MapDto>(File.ReadAllText(path), options);
+        // Godot's virtual filesystem reads exported PCK resources; System.IO
+        // cannot see res:// files in an exported game.
+        using Godot.FileAccess file = Godot.FileAccess.Open(ResourcePath, Godot.FileAccess.ModeFlags.Read);
+        if (file == null)
+            throw new InvalidDataException($"Open failed for {ResourcePath}: {Godot.FileAccess.GetOpenError()}");
+        MapDto dto = JsonSerializer.Deserialize<MapDto>(file.GetAsText(), options);
         if (dto == null) throw new InvalidDataException("Downtown Vancouver map data is empty.");
+        if (dto.Size == null || dto.Size.Length < 2) throw new InvalidDataException("Vancouver map has no size.");
+        dto.Boundary ??= Array.Empty<float[]>();
+        dto.LandTriangles ??= Array.Empty<float[][]>();
+        dto.Roads ??= Array.Empty<RoadDto>();
+        dto.Nodes ??= Array.Empty<float[]>();
+        dto.Edges ??= Array.Empty<float[]>();
+        dto.Intersections ??= Array.Empty<int>();
+        dto.Buildings ??= Array.Empty<BuildingDto>();
+        dto.Props ??= Array.Empty<PropDto>();
+        dto.Palms ??= Array.Empty<PalmDto>();
+        dto.Lights ??= Array.Empty<LampDto>();
+        dto.Landmarks ??= Array.Empty<LandmarkDto>();
         var map = new VancouverMap
         {
             Width = dto.Size[0],
@@ -142,7 +158,9 @@ internal sealed class VancouverMap
         for (int i = 0; i < adjacency.Length; i++) adjacency[i] = new List<(int, float)>();
         foreach (float[] e in dto.Edges)
         {
+            if (e == null || e.Length < 2) continue;
             int a = (int)e[0], b = (int)e[1];
+            if (a < 0 || b < 0 || a >= map.Nodes.Count || b >= map.Nodes.Count) continue;
             float length = e.Length > 2 ? e[2] : map.Nodes[a].DistanceTo(map.Nodes[b]);
             adjacency[a].Add((b, length));
             adjacency[b].Add((a, length));
@@ -271,6 +289,7 @@ internal sealed class VancouverMap
         float maxSeedDistanceSq = Mathf.Max(bestStart + 0.01f, 32f * 32f);
         float[] cost = new float[count];
         int[] parent = new int[count];
+        bool[] seeded = new bool[count];
         Array.Fill(cost, float.PositiveInfinity);
         Array.Fill(parent, -1);
         var open = new PriorityQueue<int, float>();
@@ -280,6 +299,7 @@ internal sealed class VancouverMap
             if (ds > maxSeedDistanceSq) continue;
             float g = Mathf.Sqrt(ds);
             cost[i] = g;
+            seeded[i] = true;
             open.Enqueue(i, g + Nodes[i].DistanceTo(to));
         }
         if (open.Count == 0)
@@ -287,8 +307,10 @@ internal sealed class VancouverMap
             route.Add(new Vector3(to.X, 0.1f, to.Z));
             return;
         }
-        while (open.TryDequeue(out int node, out float _))
+        while (open.TryDequeue(out int node, out float priority))
         {
+            if (priority > cost[node] + Nodes[node].DistanceTo(to) + 0.002f)
+                continue;
             if (node == goal) break;
             float baseCost = cost[node];
             foreach ((int next, float length) in _adjacency[node])
@@ -302,7 +324,7 @@ internal sealed class VancouverMap
                 }
             }
         }
-        if (goal != 0 && parent[goal] == -1 && !float.IsFinite(cost[goal]))
+        if (parent[goal] == -1 && !seeded[goal])
         {
             // Disconnected graph piece: fall back to a direct approach.
             route.Add(new Vector3(to.X, 0.1f, to.Z));
@@ -312,7 +334,7 @@ internal sealed class VancouverMap
         for (int n = goal; n != -1; n = parent[n])
         {
             reversed.Add(Nodes[n]);
-            if (cost[n] == Mathf.Sqrt(Nodes[n].DistanceSquaredTo(from)))
+            if (seeded[n])
                 break;
         }
         for (int i = reversed.Count - 1; i >= 0; i--) route.Add(reversed[i]);
@@ -374,9 +396,9 @@ internal sealed class VancouverMap
         }
         // Low invisible shoreline barrier so the island proper is playable and
         // cabs cannot leave the map over the bay or False Creek.
-        for (int i = 0; i + 1 < Boundary.Count; i++)
+        for (int i = 0; i < Boundary.Count; i++)
         {
-            Vector2 a = Boundary[i], b = Boundary[i + 1];
+            Vector2 a = Boundary[i], b = Boundary[(i + 1) % Boundary.Count];
             Wall(triangles, new Vector3(a.X, 0f, a.Y), new Vector3(b.X, 0f, b.Y), 2.2f);
         }
     }
