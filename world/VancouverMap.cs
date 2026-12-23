@@ -395,7 +395,31 @@ internal sealed class VancouverMap
         return Nodes[best];
     }
 
-    internal void AppendCollisionTriangles(List<Vector3> triangles)
+    internal readonly struct BuildingCollisionInfo
+    {
+        public readonly int BuildingIndex;
+        public readonly int FaceVertexStart;
+        public readonly int FaceVertexCount;
+        public readonly float FullHeight;
+
+        public BuildingCollisionInfo(int buildingIndex, int faceVertexStart, int faceVertexCount, float fullHeight)
+        {
+            BuildingIndex = buildingIndex;
+            FaceVertexStart = faceVertexStart;
+            FaceVertexCount = faceVertexCount;
+            FullHeight = fullHeight;
+        }
+    }
+
+    internal static readonly float[] BuildingHeights = { 8.2f, 11.2f, 8.4f, 11.3f, 16.9f, 16.8f, 19.8f, 22.6f, 23.4f, 23.3f, 20.2f, 26.2f };
+    internal const float BuildingCollisionHalfX = 4.95f;
+    internal const float BuildingCollisionHalfZ = 4.75f;
+    internal const int BuildingCollisionVertexCount = 24; // 4 walls * 2 tris * 3 verts
+
+    internal void AppendCollisionTriangles(List<Vector3> triangles) =>
+        AppendCollisionTriangles(triangles, null);
+
+    internal void AppendCollisionTriangles(List<Vector3> triangles, List<BuildingCollisionInfo> buildingInfos)
     {
         static void Tri(List<Vector3> list, Vector3 a, Vector3 b, Vector3 c) { list.Add(a); list.Add(b); list.Add(c); }
         static void Wall(List<Vector3> list, Vector3 a, Vector3 b, float height)
@@ -405,18 +429,22 @@ internal sealed class VancouverMap
             Tri(list, a, b + up, a + up);
         }
         // Building boxes, using the native kit footprint and height ceilings.
-        float[] heights = { 8.2f, 11.2f, 8.4f, 11.3f, 16.9f, 16.8f, 19.8f, 22.6f, 23.4f, 23.3f, 20.2f, 26.2f };
-        const float hx = 4.95f, hz = 4.75f;
-        foreach (Building b in Buildings)
+        for (int i = 0; i < Buildings.Count; i++)
         {
+            Building b = Buildings[i];
+            int start = triangles.Count;
             float c = Mathf.Cos(b.Yaw), s = Mathf.Sin(b.Yaw);
             Vector3 P(float x, float z) => new(b.Position.X + c * x + s * z, 0f, b.Position.Y - s * x + c * z);
-            Vector3 a = P(-hx, -hz), bb = P(hx, -hz), cc = P(hx, hz), d = P(-hx, hz);
-            float height = heights[Mathf.Clamp(b.Model, 0, heights.Length - 1)];
+            Vector3 a = P(-BuildingCollisionHalfX, -BuildingCollisionHalfZ);
+            Vector3 bb = P(BuildingCollisionHalfX, -BuildingCollisionHalfZ);
+            Vector3 cc = P(BuildingCollisionHalfX, BuildingCollisionHalfZ);
+            Vector3 d = P(-BuildingCollisionHalfX, BuildingCollisionHalfZ);
+            float height = BuildingHeights[Mathf.Clamp(b.Model, 0, BuildingHeights.Length - 1)];
             Wall(triangles, a, bb, height);
             Wall(triangles, bb, cc, height);
             Wall(triangles, cc, d, height);
             Wall(triangles, d, a, height);
+            buildingInfos?.Add(new BuildingCollisionInfo(i, start, BuildingCollisionVertexCount, height));
         }
         // Low invisible shoreline barrier so the island proper is playable and
         // cabs cannot leave the map over the bay or False Creek.

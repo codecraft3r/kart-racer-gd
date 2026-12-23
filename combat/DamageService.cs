@@ -1,4 +1,35 @@
 using Godot;
+using System.Collections.Generic;
+
+/// <summary>
+/// Optional point-aware resolver for chunked/world colliders that represent many damage roots.
+/// </summary>
+public interface IDamageReceiverAtPoint
+{
+    IDamageReceiver ResolveReceiverAtPoint(Node collider, Vector3 worldPoint);
+}
+
+/// <summary>
+/// Optional blast-target resolver for chunked colliders where collider origin is not a useful point.
+/// </summary>
+public interface IBlastTargetPointResolver
+{
+    bool TryResolveBlastTargetPoint(Node collider, Vector3 origin, float radius, out IDamageReceiver receiver, out Vector3 targetPoint);
+}
+
+public struct BlastTarget
+{
+    public IDamageReceiver Receiver;
+    public Vector3 Point;
+}
+
+/// <summary>
+/// Collects multiple blast targets from a chunked collider (e.g. many buildings in one body).
+/// </summary>
+public interface IBlastTargetCollector
+{
+    int CollectBlastTargets(Node collider, Vector3 origin, float radius, List<BlastTarget> results, int maxResults);
+}
 
 /// <summary>
 /// Canonical damage application service. Resolves IDamageReceiver from a collider or its
@@ -7,6 +38,7 @@ using Godot;
 /// </summary>
 public partial class DamageService : Node
 {
+    private static readonly List<IDamageReceiverAtPoint> PointResolvers = new();
     private const int MaxTrackedShots = 32;
     private const int MaxRootsPerShot = 16;
 
@@ -66,13 +98,63 @@ public partial class DamageService : Node
     }
 
     /// <summary>
+    /// Registers a point-aware resolver (for chunked colliders). Safe to call multiple times.
+    /// </summary>
+    public static void RegisterPointResolver(IDamageReceiverAtPoint resolver)
+    {
+        if (resolver != null && !PointResolvers.Contains(resolver))
+            PointResolvers.Add(resolver);
+    }
+
+    public static void UnregisterPointResolver(IDamageReceiverAtPoint resolver)
+    {
+        if (resolver != null)
+            PointResolvers.Remove(resolver);
+    }
+
+    public static bool TryResolveBlastTarget(Node collider, Vector3 origin, float radius, out IDamageReceiver receiver, out Vector3 targetPoint)
+    {
+        for (int i = 0; i < PointResolvers.Count; i++)
+        {
+            IDamageReceiverAtPoint resolver = PointResolvers[i];
+            if (resolver is GodotObject godot && !GodotObject.IsInstanceValid(godot))
+                continue;
+            if (resolver is IBlastTargetPointResolver blastResolver
+                && blastResolver.TryResolveBlastTargetPoint(collider, origin, radius, out receiver, out targetPoint))
+            {
+                return true;
+            }
+        }
+        receiver = null;
+        targetPoint = default;
+        return false;
+    }
+
+    public static int CollectBlastTargets(Node collider, Vector3 origin, float radius, List<BlastTarget> results, int maxResults)
+    {
+        for (int i = 0; i < PointResolvers.Count; i++)
+        {
+            IDamageReceiverAtPoint resolver = PointResolvers[i];
+            if (resolver is GodotObject godot && !GodotObject.IsInstanceValid(godot))
+                continue;
+            if (resolver is IBlastTargetCollector collector)
+            {
+                int count = collector.CollectBlastTargets(collider, origin, radius, results, maxResults);
+                if (count > 0)
+                    return count;
+            }
+        }
+        return 0;
+    }
+
+    /// <summary>
     /// Applies a hit to the first <see cref="IDamageReceiver"/> found on <paramref name="collider"/>
     /// or its ancestors. Returns <see cref="DamageResult.Ignored"/> when there is no receiver or the
     /// target is invalid/deduped/excluded.
     /// </summary>
     public DamageResult ApplyHit(Node collider, in HitInfo hit, int excludeRootId = -1, bool dedupe = true)
     {
-        IDamageReceiver receiver = ResolveReceiver(collider);
+        IDamageReceiver receiver = ResolveReceiver(collider, hit.ImpactPoint);
         if (receiver == null)
             return DamageResult.Ignored();
 
@@ -156,6 +238,27 @@ public partial class DamageService : Node
                 return receiver;
             }
             current = current.GetParent();
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves a receiver, falling back to registered point-aware resolvers for chunked colliders.
+    /// </summary>
+    public static IDamageReceiver ResolveReceiver(Node collider, Vector3 worldPoint)
+    {
+        IDamageReceiver direct = ResolveReceiver(collider);
+        if (direct != null)
+            return direct;
+
+        for (int i = 0; i < PointResolvers.Count; i++)
+        {
+            IDamageReceiverAtPoint resolver = PointResolvers[i];
+            if (resolver is GodotObject godot && !GodotObject.IsInstanceValid(godot))
+                continue;
+            IDamageReceiver resolved = resolver.ResolveReceiverAtPoint(collider, worldPoint);
+            if (resolved != null)
+                return resolved;
         }
         return null;
     }

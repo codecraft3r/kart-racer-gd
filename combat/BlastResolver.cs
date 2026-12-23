@@ -1,4 +1,5 @@
 using Godot;
+using System.Collections.Generic;
 
 /// <summary>
 /// Optional marker for large/structure receivers so blast application can cap structure hits.
@@ -105,6 +106,7 @@ public partial class BlastResolver : Node
         int totalDamage = 0;
         int sourceRoot = context.IgnoreRootId >= 0 ? context.IgnoreRootId : context.ShooterActorId;
         bool armed = armingShotAgeTicks > 0;
+        List<BlastTarget> collected = null;
 
         for (int i = 0; i < considered; i++)
         {
@@ -120,73 +122,99 @@ public partial class BlastResolver : Node
 
             IDamageReceiver receiver = DamageService.ResolveReceiver(collider);
             if (receiver == null)
+            {
+                // Chunked collider (e.g. city structure body): collect all actual targets within radius.
+                collected ??= new List<BlastTarget>(8);
+                collected.Clear();
+                int collectedCount = DamageService.CollectBlastTargets(collider, origin, radius, collected, MaxCandidates);
+                for (int c = 0; c < collectedCount && appliedRoots < MaxAppliedRoots; c++)
+                {
+                    BlastTarget target = collected[c];
+                    if (target.Receiver == null)
+                        continue;
+                    ApplyOneBlastTarget(spaceState, origin, radius, stats, context, damageService, excludeRootId, sourceRoot, armed,
+                        collider, target.Receiver, target.Point, ref appliedRoots, ref structureHits, ref totalDamage);
+                }
                 continue;
-
-            int rootId = receiver.DamageRootId;
-            if (rootId == excludeRootId)
-                continue;
-            if (!armed && rootId == sourceRoot)
-                continue;
-
-            bool isStructure = receiver is ICombatStructureReceiver structureReceiver && structureReceiver.IsStructure;
-            if (isStructure && structureHits >= MaxStructureHits)
-                continue;
-
-            if (context.ShotId > 0 && damageService.HasMarkedShotRoot(context.ShotId, rootId))
-                continue;
+            }
 
             Vector3 targetPoint = GetTargetPoint(collider, origin);
-            float distance = origin.DistanceTo(targetPoint);
-            if (distance > radius)
-                continue;
-
-            if (IsCovered(spaceState, origin, targetPoint, rootId, sourceRoot, armed))
-                continue;
-
-            int baseDamage = BlastDamageAtDistance(stats.BlastCenterDamage, stats.BlastEdgeDamage, distance, radius);
-            if (baseDamage <= 0)
-                continue;
-
-            Vector3 dir = targetPoint - origin;
-            if (dir.LengthSquared() < 0.000001f)
-                dir = Vector3.Up;
-            else
-                dir = dir.Normalized();
-
-            var hitInfo = new HitInfo
-            {
-                Origin = origin,
-                ImpactPoint = targetPoint,
-                Normal = -dir,
-                Direction = dir,
-                TargetVelocity = Vector3.Zero,
-                Impulse = stats.Impulse * BlastFalloff(distance, radius),
-                SelfDamageScale = stats.SelfDamageScale,
-                Damage = baseDamage,
-                Type = DamageType.Explosive,
-                SourceActorId = context.ShooterActorId,
-                SourcePeerId = context.ShooterPeerId,
-                WeaponId = stats.Id ?? string.Empty,
-                ShotId = context.ShotId,
-                DamageRootId = rootId,
-                PartId = -1,
-                FromBlast = true
-            };
-
-            DamageResult applied = damageService.ApplyBlastHit(collider, in hitInfo, excludeRootId);
-            if (applied.Applied)
-            {
-                appliedRoots++;
-                totalDamage += applied.AppliedDamage;
-                if (isStructure)
-                    structureHits++;
-            }
+            ApplyOneBlastTarget(spaceState, origin, radius, stats, context, damageService, excludeRootId, sourceRoot, armed,
+                collider, receiver, targetPoint, ref appliedRoots, ref structureHits, ref totalDamage);
         }
 
         result.RootsApplied = appliedRoots;
         result.StructureRootsApplied = structureHits;
         result.TotalDamageApplied = totalDamage;
         return result;
+    }
+
+    private void ApplyOneBlastTarget(PhysicsDirectSpaceState3D spaceState, Vector3 origin, float radius, ResolvedWeaponStats stats, FireRequest context,
+        DamageService damageService, int excludeRootId, int sourceRoot, bool armed,
+        Node collider, IDamageReceiver receiver, Vector3 targetPoint,
+        ref int appliedRoots, ref int structureHits, ref int totalDamage)
+    {
+        if (appliedRoots >= MaxAppliedRoots || receiver == null)
+            return;
+
+        int rootId = receiver.DamageRootId;
+        if (rootId == excludeRootId)
+            return;
+        if (!armed && rootId == sourceRoot)
+            return;
+
+        bool isStructure = receiver is ICombatStructureReceiver structureReceiver && structureReceiver.IsStructure;
+        if (isStructure && structureHits >= MaxStructureHits)
+            return;
+
+        if (context.ShotId > 0 && damageService.HasMarkedShotRoot(context.ShotId, rootId))
+            return;
+
+        float distance = origin.DistanceTo(targetPoint);
+        if (distance > radius)
+            return;
+
+        if (IsCovered(spaceState, origin, targetPoint, rootId, sourceRoot, armed))
+            return;
+
+        int baseDamage = BlastDamageAtDistance(stats.BlastCenterDamage, stats.BlastEdgeDamage, distance, radius);
+        if (baseDamage <= 0)
+            return;
+
+        Vector3 dir = targetPoint - origin;
+        if (dir.LengthSquared() < 0.000001f)
+            dir = Vector3.Up;
+        else
+            dir = dir.Normalized();
+
+        var hitInfo = new HitInfo
+        {
+            Origin = origin,
+            ImpactPoint = targetPoint,
+            Normal = -dir,
+            Direction = dir,
+            TargetVelocity = Vector3.Zero,
+            Impulse = stats.Impulse * BlastFalloff(distance, radius),
+            SelfDamageScale = stats.SelfDamageScale,
+            Damage = baseDamage,
+            Type = DamageType.Explosive,
+            SourceActorId = context.ShooterActorId,
+            SourcePeerId = context.ShooterPeerId,
+            WeaponId = stats.Id ?? string.Empty,
+            ShotId = context.ShotId,
+            DamageRootId = rootId,
+            PartId = -1,
+            FromBlast = true
+        };
+
+        DamageResult applied = damageService.ApplyBlastHit(collider, in hitInfo, excludeRootId);
+        if (applied.Applied)
+        {
+            appliedRoots++;
+            totalDamage += applied.AppliedDamage;
+            if (isStructure)
+                structureHits++;
+        }
     }
 
     public static float BlastFalloff(float distance, float radius)
@@ -227,7 +255,8 @@ public partial class BlastResolver : Node
         if (collider == null)
             return false;
 
-        IDamageReceiver blocker = DamageService.ResolveReceiver(collider);
+        Vector3 hitPoint = hit.TryGetValue("position", out Variant posVar) ? posVar.AsVector3() : targetPoint;
+        IDamageReceiver blocker = DamageService.ResolveReceiver(collider, hitPoint);
         if (blocker == null)
             return true; // world cover
 

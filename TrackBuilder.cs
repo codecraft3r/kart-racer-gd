@@ -84,6 +84,7 @@ public partial class TrackBuilder : Node3D
     private readonly List<Footprint> _repairShopFootprints = new();
     private readonly List<Footprint> _occupiedCurbs = new();
     private bool _buildingCapacityWarningEmitted;
+    private CityBlockDestruction _cityBlockDestruction;
 
     private readonly struct SceneMeshTransform
     {
@@ -179,6 +180,7 @@ public partial class TrackBuilder : Node3D
     public Vector3[] GetIntersectionPositionsArray() => _intersectionPositions.ToArray();
     internal IReadOnlyList<VancouverMap.Road> VancouverRoadsMap => _vancouverMap?.Roads;
     public IReadOnlyList<RepairShop> RepairShops => _repairShops;
+    public CityBlockDestruction CityBlockDestruction => _cityBlockDestruction;
     public float MaxHalfX { get; private set; } = 120.0f;
     public float MaxHalfZ { get; private set; } = 80.0f;
 
@@ -204,6 +206,12 @@ public partial class TrackBuilder : Node3D
 
     public override void _ExitTree()
     {
+        if (_cityBlockDestruction != null && GodotObject.IsInstanceValid(_cityBlockDestruction))
+        {
+            _cityBlockDestruction.QueueFree();
+            _cityBlockDestruction = null;
+        }
+        CityBlockStageKit.ReleaseCaches();
         foreach (MultiMeshInstance3D batchNode in _instancedBatchNodes)
         {
             if (!GodotObject.IsInstanceValid(batchNode))
@@ -356,22 +364,31 @@ public partial class TrackBuilder : Node3D
         // a detailed set and a matching cheap far proxy; the two sets swap at
         // the same distance and no chunk is ever absent from the skyline.
         var buildingGroups = new Dictionary<(int X, int Z, int Model), List<Transform3D>>();
-        foreach (VancouverMap.Building building in _vancouverMap.Buildings)
+        var buildingIndexGroups = new Dictionary<(int X, int Z, int Model), List<int>>();
+        for (int buildingIndex = 0; buildingIndex < _vancouverMap.Buildings.Count; buildingIndex++)
         {
+            VancouverMap.Building building = _vancouverMap.Buildings[buildingIndex];
             int model = Mathf.Clamp(building.Model, 0, _buildingMeshes.Length - 1);
             int cx = Mathf.FloorToInt((building.Position.X + MaxHalfX) / VancouverMap.GridChunkMeters);
             int cz = Mathf.FloorToInt((building.Position.Y + MaxHalfZ) / VancouverMap.GridChunkMeters);
             var key = (cx, cz, model);
             if (!buildingGroups.TryGetValue(key, out List<Transform3D> group))
+            {
                 buildingGroups[key] = group = new List<Transform3D>();
+                buildingIndexGroups[key] = new List<int>();
+            }
             group.Add(new Transform3D(new Basis(Vector3.Up, building.Yaw),
                 new Vector3(building.Position.X, 0f, building.Position.Y)));
+            buildingIndexGroups[key].Add(buildingIndex);
         }
+        var detailedBatches = new Dictionary<(int X, int Z, int Model), MultiMeshInstance3D>();
         foreach (var entry in buildingGroups)
         {
             var key = entry.Key;
             AddOpenWorldBatch($"CityBlock{key.Model:00}_{key.X:00}_{key.Z:00}", entry.Value,
                 _facadeFinish, _buildingMeshes[key.Model], 420f);
+            if (GetChild(GetChildCount() - 1) is MultiMeshInstance3D detailed)
+                detailedBatches[key] = detailed;
         }
 
         // Twelve-triangle distant proxies, one MultiMesh per cell. They carry
@@ -401,6 +418,7 @@ public partial class TrackBuilder : Node3D
             VertexColorUseAsAlbedo = true,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled
         };
+        var proxyBatches = new Dictionary<(int X, int Z), MultiMeshInstance3D>();
         foreach (var entry in proxyGroups)
         {
             var key = entry.Key;
@@ -420,7 +438,7 @@ public partial class TrackBuilder : Node3D
                 proxy.SetInstanceTransform(j, new Transform3D(basis, new Vector3(b.Position.X, height * 0.5f, b.Position.Y)));
                 proxy.SetInstanceColor(j, proxyColours[model]);
             }
-            AddChild(new MultiMeshInstance3D
+            var proxyNode = new MultiMeshInstance3D
             {
                 Name = $"VancouverFarBuildings_{key.X:00}_{key.Z:00}",
                 Multimesh = proxy,
@@ -430,7 +448,9 @@ public partial class TrackBuilder : Node3D
                 VisibilityRangeBeginMargin = 60f,
                 VisibilityRangeEnd = 2800f,
                 VisibilityRangeEndMargin = 260f
-            });
+            };
+            AddChild(proxyNode);
+            proxyBatches[key] = proxyNode;
         }
 
         // Rooftop props are tiny (about 340 instances total), so keep them in
@@ -585,9 +605,11 @@ public partial class TrackBuilder : Node3D
         GenerateVancouverStreetSigns();
 
         var collisionTriangles = new List<Vector3>(_vancouverMap.Buildings.Count * 12 + _vancouverMap.Boundary.Count * 6);
-        _vancouverMap.AppendCollisionTriangles(collisionTriangles);
+        var collisionInfos = new List<VancouverMap.BuildingCollisionInfo>(_vancouverMap.Buildings.Count);
+        _vancouverMap.AppendCollisionTriangles(collisionTriangles, collisionInfos);
         var collisionShape = new ConcavePolygonShape3D { BackfaceCollision = true };
-        collisionShape.SetFaces(collisionTriangles.ToArray());
+        Vector3[] collisionFaces = collisionTriangles.ToArray();
+        collisionShape.SetFaces(collisionFaces);
         var collisionBody = new StaticBody3D
         {
             Name = "VancouverCollision",
@@ -596,6 +618,17 @@ public partial class TrackBuilder : Node3D
         };
         collisionBody.AddChild(new CollisionShape3D { Name = "IslandGeometry", Shape = collisionShape });
         AddChild(collisionBody);
+
+        _cityBlockDestruction?.QueueFree();
+        _cityBlockDestruction = new CityBlockDestruction { Name = "CityBlockDestruction" };
+        AddChild(_cityBlockDestruction);
+        _cityBlockDestruction.Configure(collisionBody, collisionShape, collisionFaces, collisionInfos, _vancouverMap.Buildings, this);
+        _cityBlockDestruction.AssignDamageRootIds(900000); // stable reserved range; no per-building nodes
+        foreach (var entry in detailedBatches)
+            _cityBlockDestruction.RegisterDetailedGroup(entry.Key.Model, entry.Value, buildingIndexGroups[entry.Key]);
+        foreach (var entry in proxyBatches)
+            _cityBlockDestruction.RegisterProxyGroup(entry.Value, proxyGroups[entry.Key]);
+        _cityBlockDestruction.SetStageBatchMaterial(_facadeFinish);
 
         if (GetParent()?.GetNodeOrNull<Node3D>("Kart") is { } kart)
             kart.GlobalTransform = _vancouverMap.GetSpawnTransform();
