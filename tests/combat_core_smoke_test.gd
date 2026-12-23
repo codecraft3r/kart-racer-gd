@@ -50,6 +50,11 @@ func _run() -> void:
 		_failures.append(str(failure))
 		push_error("CITY_STRUCTURE_PROBE_FAIL: %s" % failure)
 
+	var landmark_probe := preload("res://tests/harness/LandmarkDestructionProbe.cs").new()
+	for failure in landmark_probe.call("CheckLandmarkDestruction"):
+		_failures.append(str(failure))
+		push_error("LANDMARK_DESTRUCTION_FAIL: %s" % failure)
+
 	var city_bridge_probe := preload("res://tests/harness/CityCombatBindingProbe.cs").new()
 	for failure in city_bridge_probe.call("CheckCityCombatBinding"):
 		_failures.append(str(failure))
