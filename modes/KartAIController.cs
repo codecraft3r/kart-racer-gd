@@ -66,6 +66,11 @@ public partial class KartAIController : Node
     {
         if (_kart != null && GodotObject.IsInstanceValid(_kart))
             RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
+        // If teardown happens before the deferred attach, queue the orphan for deletion
+        // instead of dropping the reference and leaking the Label3D.
+        if (_rivalLabel != null && GodotObject.IsInstanceValid(_rivalLabel) && !_rivalLabel.IsInsideTree())
+            _rivalLabel.QueueFree();
+        _rivalLabel = null;
         _kart = null;
     }
 
@@ -95,7 +100,14 @@ public partial class KartAIController : Node
 
     private void AttachRivalLabel()
     {
-        if (_kart != null && GodotObject.IsInstanceValid(_kart) && _rivalLabel != null && !_rivalLabel.IsInsideTree())
+        if (_kart == null || !GodotObject.IsInstanceValid(_kart))
+        {
+            if (_rivalLabel != null && GodotObject.IsInstanceValid(_rivalLabel) && !_rivalLabel.IsInsideTree())
+                _rivalLabel.QueueFree();
+            _rivalLabel = null;
+            return;
+        }
+        if (_rivalLabel != null && GodotObject.IsInstanceValid(_rivalLabel) && !_rivalLabel.IsInsideTree())
             _kart.AddChild(_rivalLabel);
     }
 
