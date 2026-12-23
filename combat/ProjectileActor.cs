@@ -179,6 +179,13 @@ public partial class ProjectileActor : Node3D
 
         if (_mode == ProjectileMode.Lobbed && _bounces < _maxBounces && collider != null)
         {
+            // A lob that strikes a combat target detonates on that impact. Only a
+            // world/ground contact bounces once before the next contact detonates.
+            if (_bounces == 0 && DamageService.ResolveReceiver(collider) != null)
+            {
+                Detonate(hitPoint, collider, colliderRootId, wasDirectImpact: true);
+                return;
+            }
             _bounces++;
             _velocity = _velocity.Bounce(normal) * _bounceDamping;
             GlobalPosition = hitPoint + normal * 0.05f;

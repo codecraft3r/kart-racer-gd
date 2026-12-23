@@ -1666,7 +1666,7 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         if (!ControlsEnabled || (UseLocalInput == false && IsLocalPlayer == false && IsOffline() == false))
             return;
 
-        if (!IsConnectedClient() && CombatDirector.Instance != null && CombatDirector.Instance.TryFireDirect(this))
+        if (IsOffline() && !IsConnectedClient() && CombatDirector.Instance != null && CombatDirector.Instance.TryFireDirect(this))
             return;
 
         // A client only signals intent. Ammo, damage, and projectile spawning belong to the
@@ -1724,7 +1724,7 @@ public partial class Kart : RigidBody3D, IDamageReceiver
     {
         if (!ControlsEnabled)
             return;
-        if (CombatDirector.Instance == null || !CombatDirector.Instance.TryFireDirect(this))
+        if (!IsOffline() || CombatDirector.Instance == null || !CombatDirector.Instance.TryFireDirect(this))
             ExecuteShot();
     }
 

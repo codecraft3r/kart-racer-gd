@@ -210,7 +210,9 @@ public partial class CombatDirector : Node
     {
         if (peerId != 1 || _uiBlocking)
             return false;
-        if (Multiplayer.HasMultiplayerPeer() && !Multiplayer.IsServer())
+        // The new projectile/stance presentation has no RPC bridge yet. Keep the
+        // existing networked weapon path intact until that bridge lands.
+        if (HasLiveNetworkPeer())
             return false;
         return _localKart != null && GodotObject.IsInstanceValid(_localKart) && _localKart.OwnerPeerId == peerId;
     }
@@ -295,6 +297,12 @@ public partial class CombatDirector : Node
                     _lastWeaponAutomatic = stats.Automatic;
                     _stance.SetWeapon(weaponId, stats.Automatic);
                 }
+            }
+            else if (!string.IsNullOrEmpty(_lastDisplayedWeaponId))
+            {
+                _lastDisplayedWeaponId = string.Empty;
+                _lastWeaponAutomatic = false;
+                _stance.SetWeapon(string.Empty, false);
             }
 
             Vector3 aimDir = ComputeAimDirection(aimHeld || _stance.CurrentStance != CombatStance.Driving);
@@ -403,8 +411,11 @@ public partial class CombatDirector : Node
             return false;
         if (!_localKart.ControlsEnabled || _localKart.IsAI || !_localKart.IsLocalPlayer)
             return false;
-        return !Multiplayer.HasMultiplayerPeer() || Multiplayer.IsServer();
+        return !HasLiveNetworkPeer();
     }
+
+    private bool HasLiveNetworkPeer()
+        => Multiplayer.HasMultiplayerPeer() && Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer;
 
     private void TickRuntimes(float dt)
     {
@@ -674,26 +685,43 @@ public partial class CombatDirector : Node
         }
         if (_targetCount < _targets.Length && GetTree() != null)
         {
-            Godot.Collections.Array<Node> pickups = GetTree().GetNodesInGroup("weapon_pickups");
+            Godot.Collections.Array<Node> pickups = GetTree().GetNodesInGroup("combat_pickups");
             for (int i = 0; i < pickups.Count && _targetCount < _targets.Length; i++)
             {
-                if (pickups[i] is not WeaponPickup pickup || !GodotObject.IsInstanceValid(pickup)
-                    || !pickup.IsInsideTree() || !pickup.IsAvailableForPickup())
+                Node3D aimNode = null;
+                IDamageReceiver receiver = null;
+                float aimHeight = 0.9f;
+                float radius = 0.9f;
+                if (pickups[i] is WeaponPickup weaponPickup && GodotObject.IsInstanceValid(weaponPickup)
+                    && weaponPickup.IsInsideTree() && weaponPickup.IsAvailableForPickup())
+                {
+                    aimNode = weaponPickup;
+                    receiver = weaponPickup;
+                }
+                else if (pickups[i] is BumperCrate bumper && GodotObject.IsInstanceValid(bumper)
+                    && bumper.IsInsideTree() && bumper.IsAvailable)
+                {
+                    aimNode = bumper;
+                    receiver = bumper;
+                    aimHeight = 1.0f;
+                    radius = 1.0f;
+                }
+                if (aimNode == null || receiver == null)
                     continue;
-                Vector3 delta = pickup.GlobalPosition - _localKart.GlobalPosition;
+                Vector3 delta = aimNode.GlobalPosition - _localKart.GlobalPosition;
                 if (delta.LengthSquared() > 45.0f * 45.0f || delta.LengthSquared() < 1.0f)
                     continue;
-                Vector3 point = pickup.GlobalPosition + Vector3.Up * 0.9f;
+                Vector3 point = aimNode.GlobalPosition + Vector3.Up * aimHeight;
                 _targets[_targetCount++] = new AimTarget(
-                    pickup,
+                    aimNode,
                     point,
                     Vector3.Zero,
-                    pickup.DamageRootId,
+                    receiver.DamageRootId,
                     0,
                     hostile: false,
                     breakable: true,
                     friendly: false,
-                    radius: 0.9f);
+                    radius: radius);
             }
         }
     }
@@ -957,11 +985,32 @@ public partial class CombatDirector : Node
         bool lobbed = stats.FireMode == WeaponFireMode.Lobbed;
         if (lobbed)
         {
-            Vector3 flat = direction;
-            flat.Y = 0.0f;
+            // Solve the low fixed-speed arc to the reticle landing point. This keeps
+            // Pinball's landing preview honest instead of always throwing ~30 m.
+            Vector3 toLanding = aimPoint - muzzle;
+            Vector3 flat = new(toLanding.X, 0.0f, toLanding.Z);
+            float horizontalDistance = flat.Length();
+            if (horizontalDistance < 0.5f)
+            {
+                flat = direction;
+                flat.Y = 0.0f;
+                horizontalDistance = 1.0f;
+            }
             flat = flat.LengthSquared() > 0.001f ? flat.Normalized() : shooter.GlobalTransform.Basis.Z.Normalized();
-            direction = (flat * Mathf.Cos(Mathf.DegToRad(34.0f)) + Vector3.Up * Mathf.Sin(Mathf.DegToRad(34.0f))).Normalized();
-            aimPoint = muzzle + direction * Mathf.Max(8.0f, Mathf.Min(stats.RangeMeters, muzzle.DistanceTo(aimPoint)));
+            float speed = Mathf.Max(4.0f, stats.ProjectileSpeed > 0.0f ? stats.ProjectileSpeed : 24.0f);
+            float gravity = 18.0f;
+            float clampedDistance = Mathf.Clamp(horizontalDistance, 1.0f, Mathf.Max(1.0f, stats.RangeMeters));
+            float dy = Mathf.Clamp(toLanding.Y, -12.0f, 18.0f);
+            float v2 = speed * speed;
+            float discriminant = v2 * v2 - gravity * (gravity * clampedDistance * clampedDistance + 2.0f * dy * v2);
+            float launchRadians = discriminant >= 0.0f
+                ? Mathf.Atan((v2 - Mathf.Sqrt(discriminant)) / (gravity * clampedDistance))
+                : Mathf.DegToRad(42.0f);
+            // Low-speed tactical lobs often need a near-flat or slightly downward
+            // launch from shoulder height when the landing point is close.
+            launchRadians = Mathf.Clamp(launchRadians, Mathf.DegToRad(-15.0f), Mathf.DegToRad(68.0f));
+            direction = (flat * Mathf.Cos(launchRadians) + Vector3.Up * Mathf.Sin(launchRadians)).Normalized();
+            aimPoint = muzzle + direction * Mathf.Max(8.0f, Mathf.Min(stats.RangeMeters, horizontalDistance));
         }
         var request = new FireRequest
         {

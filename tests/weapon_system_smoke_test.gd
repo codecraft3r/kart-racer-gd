@@ -91,6 +91,16 @@ func _run() -> void:
 	var weapon_obs: Dictionary = shell.call("ObserveHarnessState")
 	_check(str(weapon_obs.get("weapon_id", "")) == "rattle_mg" and int(weapon_obs.get("weapon_ammo", 36)) < 36, "Rattle Can magazine was decremented by the runtime")
 
+	# Tapping Fire without Aim performs one quick Gun-Out cycle and ducks back.
+	await _wait_physics_frames(10)
+	var quick_before := int(director.call("GetShotCount"))
+	Input.action_press("fire_weapon")
+	await _wait_physics_frames(2)
+	Input.action_release("fire_weapon")
+	await _wait_physics_frames(22)
+	_check(int(director.call("GetShotCount")) > quick_before, "tapping Fire while driving quick-fires through Gun-Out")
+	_check(int(director.call("GetLocalStanceKind")) == 0, "quick-fire ducks back into Driving")
+
 	# --- Brake, exit, and fire Curbside Special in Street Stance ------------------
 	_check(bool(gm.call("EquipWeapon", 1, "side_flak", 1)), "EquipWeapon grants Curbside Special")
 	await _wait_physics_frames(2)
@@ -185,6 +195,29 @@ func _run() -> void:
 	_check(int(pickup.call("GetPickupHealth")) == 0, "weapon pickup hitbox reaches zero health")
 	pickup.queue_free()
 	await _wait_physics_frames(3)
+
+	# --- Pinball uses a solved fixed-speed lob against a larger prop --------------
+	for rival in [rival_a, rival_b, rival_c]:
+		_park_far(rival)
+	var forward4: Vector3 = player.global_transform.basis.z.normalized()
+	director.call("SetLocalAimYaw", atan2(forward4.x, forward4.z))
+	var table_pos: Vector3 = player.global_position + forward4 * 10.0
+	table_pos.y = 0.08
+	var broken_before_lob := int(director.call("GetBrokenBreakableCount"))
+	director.call("SpawnWorldBreakable", 1, table_pos, 0.0)
+	_check(bool(gm.call("EquipWeapon", 1, "pinball_gl", 1)), "EquipWeapon grants Pinball")
+	await _wait_physics_frames(3)
+	var lob_shots_before := int(director.call("GetShotCount"))
+	Input.action_press("aim_weapon")
+	await _wait_physics_frames(10)
+	Input.action_press("fire_weapon")
+	await _wait_physics_frames(3)
+	Input.action_release("fire_weapon")
+	await _wait_physics_frames(100)
+	Input.action_release("aim_weapon")
+	await _wait_physics_frames(16)
+	_check(int(director.call("GetShotCount")) > lob_shots_before, "Pinball launched a lobbed shell")
+	_check(int(director.call("GetBrokenBreakableCount")) > broken_before_lob, "Pinball blast destroyed the target prop")
 
 	# --- Gun-Out RPG projectile through the pooled ProjectilePool -----------------
 	_check(bool(gm.call("SpawnMetroInterceptor", player.global_position)), "spawns Interceptor target for RPG check")

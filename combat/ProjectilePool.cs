@@ -100,7 +100,7 @@ public partial class ProjectilePool : Node3D
             ? ProjectileActor.ProjectileMode.Lobbed
             : ProjectileActor.ProjectileMode.Ballistic;
         float gravity = mode == ProjectileActor.ProjectileMode.Lobbed ? 18.0f : 0.0f;
-        int maxBounces = mode == ProjectileActor.ProjectileMode.Lobbed ? 2 : 0;
+        int maxBounces = mode == ProjectileActor.ProjectileMode.Lobbed ? 1 : 0;
         float bounceDamping = 0.55f;
         float fuseSeconds = request.Stats.ProjectileLifetimeSeconds > 0.0f ? request.Stats.ProjectileLifetimeSeconds : 3.0f;
 

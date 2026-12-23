@@ -24,7 +24,7 @@ public partial class WeaponPickup : Area3D, IDamageReceiver
 
     public override void _Ready()
     {
-        AddToGroup("weapon_pickups");
+        AddToGroup("combat_pickups");
         Monitoring = true;
         Monitorable = false;
         CollisionLayer = 0;
