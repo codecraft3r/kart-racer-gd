@@ -42,15 +42,53 @@ internal static class BayAirship
     private static readonly Color CabinLit = new(0.38f, 0.18f, 0.34f);
     private static readonly Color Window = new(1.0f, 0.80f, 0.42f);
 
+    private const string ShaderPath = "res://assets/shader/bay_airship.gdshader";
+
+    private static ShaderMaterial _material;
+    private static bool _motionSet;
+    private static bool _reducedMotion;
+
+    // Propeller vertices carry their hub in CUSTOM0.xyz and a phase in .w so
+    // the shader can spin each blade pair without extra surfaces or nodes.
+    private static bool _tagPropeller;
+    private static Color _propellerTag;
+
+    /// <summary>
+    /// Shared hover/roll/propeller material. The old unshaded signal material
+    /// still renders the same silhouette and colours when used instead.
+    /// </summary>
+    internal static ShaderMaterial SharedMaterial => EnsureMaterial();
+
+    /// <summary>Reduced-motion hook; safe to call before the material exists.</summary>
+    internal static void SetMotion(bool reduced)
+    {
+        _motionSet = true;
+        _reducedMotion = reduced;
+        _material?.SetShaderParameter("motion", reduced ? 0f : 1f);
+    }
+
+    private static ShaderMaterial EnsureMaterial()
+    {
+        if (_material != null)
+            return _material;
+        bool reduced = _motionSet ? _reducedMotion : AccessibilitySettings.ReducedMotion;
+        _material = new ShaderMaterial { Shader = GD.Load<Shader>(ShaderPath) };
+        _material.SetShaderParameter("motion", reduced ? 0f : 1f);
+        return _material;
+    }
+
     /// <summary>
     /// Builds the airship as a single vertex-coloured triangle surface. No
-    /// material, normals or UVs are authored; the caller applies the unshaded,
-    /// double-sided signal material.
+    /// material or normals are authored; UV.x marks propeller vertices and
+    /// CUSTOM0 carries their hub and phase for <see cref="SharedMaterial"/>.
+    /// The unshaded, double-sided signal material remains a static fallback.
     /// </summary>
     internal static ArrayMesh Build()
     {
         using var st = new SurfaceTool();
         st.Begin(Mesh.PrimitiveType.Triangles);
+        // CUSTOM0 tags propeller vertices (hub + phase) for the motion shader.
+        st.SetCustomFormat(0, SurfaceTool.CustomFormat.RgbaFloat);
 
         AddHull(st);
         AddFlankStripe(st, 0.075f, Gold, GoldDim, 0.0f);
@@ -183,6 +221,11 @@ internal static class BayAirship
 
     private static void AddPropeller(SurfaceTool st, Vector3 hub)
     {
+        // Tag every blade vertex with its hub so the shader can spin the pair
+        // around Z in place. The two props run slightly out of phase.
+        _tagPropeller = true;
+        _propellerTag = new Color(hub.X, hub.Y, hub.Z, hub.Z > 0f ? 0f : 1.7f);
+
         // Two crossed blades in the plane facing outward along Z.
         Quad(st, hub + new Vector3(-0.05f, -0.52f, 0f), hub + new Vector3(0.05f, -0.52f, 0f),
             hub + new Vector3(0.05f, 0.52f, 0f), hub + new Vector3(-0.05f, 0.52f, 0f),
@@ -190,6 +233,9 @@ internal static class BayAirship
         Quad(st, hub + new Vector3(-0.52f, -0.05f, 0f), hub + new Vector3(0.52f, -0.05f, 0f),
             hub + new Vector3(0.52f, 0.05f, 0f), hub + new Vector3(-0.52f, 0.05f, 0f),
             CreamDim, CabinDark, Gold, Cream);
+
+        _tagPropeller = false;
+        _propellerTag = default;
     }
 
     private static void AddGondola(SurfaceTool st)
@@ -291,19 +337,27 @@ internal static class BayAirship
     private static void Quad(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
         Color ca, Color cb, Color cc, Color cd)
     {
-        st.SetColor(ca); st.AddVertex(a);
-        st.SetColor(cb); st.AddVertex(b);
-        st.SetColor(cc); st.AddVertex(c);
-        st.SetColor(ca); st.AddVertex(a);
-        st.SetColor(cc); st.AddVertex(c);
-        st.SetColor(cd); st.AddVertex(d);
+        TaggedVertex(st, a, ca);
+        TaggedVertex(st, b, cb);
+        TaggedVertex(st, c, cc);
+        TaggedVertex(st, a, ca);
+        TaggedVertex(st, c, cc);
+        TaggedVertex(st, d, cd);
     }
 
     private static void Tri(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c,
         Color ca, Color cb, Color cc)
     {
-        st.SetColor(ca); st.AddVertex(a);
-        st.SetColor(cb); st.AddVertex(b);
-        st.SetColor(cc); st.AddVertex(c);
+        TaggedVertex(st, a, ca);
+        TaggedVertex(st, b, cb);
+        TaggedVertex(st, c, cc);
+    }
+
+    private static void TaggedVertex(SurfaceTool st, Vector3 point, Color color)
+    {
+        st.SetUV(new Vector2(_tagPropeller ? 1f : 0f, 0f));
+        st.SetCustom(0, _propellerTag);
+        st.SetColor(color);
+        st.AddVertex(point);
     }
 }
