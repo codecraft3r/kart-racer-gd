@@ -66,6 +66,10 @@ The final Vancouver scene stays inside the existing structural budgets (visual-w
 - `tools/vancouver_gallery.gd --shift=1` renders the whole island, Burrard spawn, downtown avenue, Canada Place, Harbour Centre, BC Place, Science World and Gastown.
 - `tools/visual_drive_tour.gd --map=vancouver --shift=1` drives the real cab from Burrard spawn through launch/cruise frames; minimap plots real road geometry.
 - Rendered perf: `perf-vancouver7` (59.70 fps, numbers above; the preceding run reached 60.10 fps).
+- Full `tests/*smoke_test.gd` sweep: **37/37 exit 0**, zero FAIL/SCRIPT ERROR lines; the new `vancouver_map_smoke_test.gd` contributes 24 PASS checks.
+- Legacy `tools/city_gallery.gd --shift=2 --pose=all` still renders the 76-building grid city, airship and promenade with no shader warnings.
+
+Final rendered evidence lives under `C:\Users\Windows\Documents\Codex\2026-12-22\pain-taxi-round2\vancouver-shipping\` (Burrard spawn, whole-island proxy overview, sunset overview, Canada Place, Harbour Centre, BC Place, Science World, Gastown Steam Clock, pit bay) and `\van-drive-night\02-cruise.png` (moving night drive). Performance JSON is under `\perf-vancouver7\`; the full test log summary is at `C:\Users\Windows\Documents\Codex\2026-12-21\pain-taxi-round2\suite\summary.txt`.
 
 ## Known gaps / honest boundaries
 
