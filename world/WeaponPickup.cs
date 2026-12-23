@@ -26,7 +26,7 @@ public partial class WeaponPickup : Area3D, IDamageReceiver
     {
         AddToGroup("combat_pickups");
         Monitoring = true;
-        Monitorable = false;
+        SetDeferred(Area3D.PropertyName.Monitorable, false);
         CollisionLayer = 0;
         CollisionMask = 1; // Detect karts
 

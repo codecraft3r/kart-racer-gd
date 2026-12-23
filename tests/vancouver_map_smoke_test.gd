@@ -111,7 +111,7 @@ func _run() -> void:
 		_ok(walked >= diagonal * 0.98, "road route is a real street path rather than a straight-line shortcut")
 	var alloc_probe := preload("res://tests/harness/CombatAllocationProbe.cs").new()
 	var route_alloc := int(alloc_probe.call("MeasureStreetRouteReuse", tb, a, b, 100))
-	_ok(route_alloc == 0, "steady street-route A* allocates 0 B/call after warm capacity (%d)" % route_alloc)
+	_ok(route_alloc == 0, "steady street-route A* allocates 0 B over 100 solves after warm capacity (%d)" % route_alloc)
 	_ok(InputMap != null and roads != null, "Vancouver scene initialised in the live SceneTree")
 	probe.call("ReleaseAudioManagerResources")
 	root.get_node("AudioManager").queue_free()

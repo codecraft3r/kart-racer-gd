@@ -77,7 +77,7 @@ public partial class CombatAllocationProbe : RefCounted
         return failures.ToArray();
     }
 
-    /// <summary>Steady-state bytes/call for the Rival street-route A* solve.</summary>
+    /// <summary>Raw steady-state bytes allocated across the street-route A* solves.</summary>
     public long MeasureStreetRouteReuse(TrackBuilder track, Vector3 from, Vector3 to, int iterations = 100)
     {
         if (track == null || !GodotObject.IsInstanceValid(track) || iterations <= 0)
@@ -88,6 +88,6 @@ public partial class CombatAllocationProbe : RefCounted
         long start = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < iterations; i++)
             track.FillStreetRoute(i % 2 == 0 ? from : to, i % 2 == 0 ? to : from, route);
-        return (GC.GetAllocatedBytesForCurrentThread() - start) / iterations;
+        return GC.GetAllocatedBytesForCurrentThread() - start;
     }
 }

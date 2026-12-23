@@ -56,7 +56,7 @@ public partial class RepairShop : Area3D
     public override void _Ready()
     {
         Monitoring = true;
-        Monitorable = false;
+        SetDeferred(Area3D.PropertyName.Monitorable, false);
         CollisionLayer = 0;
         CollisionMask = 1; // Detect karts (Layer 1, matches PickupZone)
 

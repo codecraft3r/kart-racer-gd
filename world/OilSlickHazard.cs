@@ -26,7 +26,7 @@ public partial class OilSlickHazard : Area3D
     public override void _Ready()
     {
         Monitoring = !VisualOnly;
-        Monitorable = false;
+        SetDeferred(Area3D.PropertyName.Monitorable, false);
         CollisionLayer = 0;
         CollisionMask = VisualOnly ? 0u : 1u;
 
