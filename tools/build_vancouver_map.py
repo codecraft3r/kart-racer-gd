@@ -344,6 +344,29 @@ for r in roads:
                 lights.append({"x": round(x, 2), "z": round(z, 2), "fx": round(-nx, 3), "fz": round(-nz, 3), "color": rng.randrange(3)})
 
 # Land triangles for the ground mesh.
+crowd_candidates = []
+crowd_rng = random.Random(7741)
+for r in roads:
+    if r["class"] not in ("primary", "secondary"):
+        continue
+    line = LineString(r["p"])
+    for j, (px, pz, tx, tz) in enumerate(sample_line(line, 43.0, 6.0)):
+        side = 1.0 if (j + len(r["name"])) % 2 == 0 else -1.0
+        nx, nz = tz * side, -tx * side
+        x, z = px + nx * (r["width"] * 0.5 + 1.24), pz + nz * (r["width"] * 0.5 + 1.24)
+        if not downtown.buffer(-1.0).contains(Point(x, z)):
+            continue
+        crowd_candidates.append((x, z, tx, tz))
+crowd_rng.shuffle(crowd_candidates)
+crowds = []
+for x, z, tx, tz in crowd_candidates:
+    if len(crowds) >= 40:
+        break
+    if any(math.hypot(x - c["x"], z - c["z"]) < 55.0 for c in crowds):
+        continue
+    yaw = math.atan2(tx, tz) + (math.pi if crowd_rng.random() < 0.5 else 0.0)
+    crowds.append({"x": round(x, 2), "z": round(z, 2), "yaw": round(yaw, 4), "v": crowd_rng.randrange(3)})
+
 triangles = []
 for tri in shape(downtown).geoms if hasattr(downtown, "geoms") else [downtown]:
     pass
@@ -373,6 +396,7 @@ payload = {
     "palms": palms,
     "lights": lights,
     "landmarks": landmarks,
+    "crowds": crowds,
     "repair_bays": repair_bays,
     "spawn": {"x": round(spawn_pt.x, 2), "z": round(spawn_pt.y, 2), "yaw": round(spawn_yaw, 4)},
 }

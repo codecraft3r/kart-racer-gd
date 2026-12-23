@@ -47,6 +47,7 @@ func _run() -> void:
 		_ok(min_y > 0.08, "road ribbon vertices sit above the land datum")
 	var kit_count := 0
 	var prop_count := 0
+	var crowd_count := 0
 	var batches := 0
 	for c in tb.get_children():
 		if c is MultiMeshInstance3D and c.multimesh != null:
@@ -55,9 +56,12 @@ func _run() -> void:
 				batches += 1
 			elif String(c.name).begins_with("Roof"):
 				prop_count += c.multimesh.instance_count
+			elif String(c.name).begins_with("VancouverCrowd"):
+				crowd_count += c.multimesh.instance_count
 	_ok(batches >= 12, "twelve native city-kit variants are spatially instanced in streamed chunks")
 	_ok(kit_count == (map_data["buildings"] as Array).size(), "procedural buildings populate Downtown at native scale")
 	_ok(prop_count == (map_data["props"] as Array).size(), "rooftop equipment and lanterns remain batched")
+	_ok(crowd_count == (map_data["crowds"] as Array).size(), "animated promenade crowds walk the real sidewalks")
 	var intersections: Array = tb.call("GetIntersectionPositionsArray")
 	_ok(intersections.size() == (map_data["intersections"] as Array).size(), "real road junctions drive pickups and navigation")
 	var half_x := float(tb.get("MaxHalfX"))

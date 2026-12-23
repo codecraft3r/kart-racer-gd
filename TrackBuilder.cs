@@ -476,6 +476,24 @@ public partial class TrackBuilder : Node3D
             }
         }
 
+        if (_vancouverMap.Crowds.Count > 0)
+        {
+            var crowdGroups = new List<Transform3D>[3];
+            for (int i = 0; i < crowdGroups.Length; i++) crowdGroups[i] = new List<Transform3D>();
+            foreach (VancouverMap.Crowd crowd in _vancouverMap.Crowds)
+            {
+                int variant = Mathf.Clamp(crowd.Variant, 0, 2);
+                crowdGroups[variant].Add(new Transform3D(new Basis(Vector3.Up, crowd.Yaw),
+                    new Vector3(crowd.Position.X, 0.074f, crowd.Position.Y)));
+            }
+            for (int i = 0; i < crowdGroups.Length; i++)
+            {
+                if (crowdGroups[i].Count > 0)
+                    AddInstancedBatch($"VancouverCrowd{i}", crowdGroups[i], PromenadeCrowd.SharedMaterial,
+                        PromenadeCrowd.BuildVariant(i), false);
+            }
+        }
+
         var lighting = new BoulevardLighting(new Vector2(-MaxHalfX, -MaxHalfZ),
             new Vector2(MaxHalfX * 2f, MaxHalfZ * 2f), _vancouverMap.Lights.Count);
         var poleGroups = new Dictionary<(int X, int Z), List<Transform3D>>();
