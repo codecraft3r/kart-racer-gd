@@ -43,7 +43,7 @@ public partial class Kart
         if (_visualContainer == null) return;
         if (_bodywork == null)
         {
-            _bodywork = new MeshInstance3D { Name = "VehicleOptionVisual", ExtraCullMargin = .2f };
+            _bodywork = new MeshInstance3D { Name = "VehicleOptionVisual", ExtraCullMargin = .5f };
             _visualContainer.AddChild(_bodywork);
             _debris = new CabDebris { Name = "CabDebris" };
             AddChild(_debris);
@@ -137,7 +137,7 @@ public partial class Kart
     {
         if (_finish == null) return;
         Vector3 up = chassis.Transposed() * groundNormal;
-        if (up.DistanceSquaredTo(_lastAxleUp) < 0.000001f) return;
+        if (up.DistanceSquaredTo(_lastAxleUp) < 0.0000001f) return;
         _lastAxleUp = up;
         _finish.SetShaderParameter(SuspensionParam, new Basis(new Quaternion(Vector3.Up, up.Normalized())));
     }

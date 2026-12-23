@@ -22,16 +22,16 @@ void vertex() {
 
 void fragment() {
 	vec3 ink = vec3(0.022, 0.026, 0.085);
-	vec3 lamp = vec3(1.15, 1.26, 1.42);
+	vec3 lamp = vec3(1.20, 1.30, 1.48);
 	if (roof > 0.5) {
-		float end = smoothstep(0.55, 0.85, face);
-		float detail = 1.0 - smoothstep(0.10, 0.24, fwidth(panel.x));
-		float stripe = step(0.14, panel.y) * (1.0 - step(0.72, panel.y));
-		float checks = mod(floor(panel.x * 6.0) + floor((panel.y - 0.14) * 3.45), 2.0);
-		float slashes = step(0.46, fract(panel.x * 3.0 - panel.y * 0.67));
+		float end = smoothstep(0.50, 0.82, face);
+		float detail = 1.0 - smoothstep(0.08, 0.20, fwidth(panel.x));
+		float stripe = step(0.12, panel.y) * (1.0 - step(0.74, panel.y));
+		float checks = mod(floor(panel.x * 6.0) + floor((panel.y - 0.12) * 3.6), 2.0);
+		float slashes = step(0.44, fract(panel.x * 3.0 - panel.y * 0.67));
 		float mark = rival ? slashes : checks;
 		vec3 board = mix(sign_color, ink, stripe * mark * end * detail);
-		lamp = mix(board, vec3(1.0, 0.95, 0.79), smoothstep(0.74, 1.0, panel.y) * 0.55);
+		lamp = mix(board, vec3(1.0, 0.96, 0.82), smoothstep(0.72, 1.0, panel.y) * 0.62);
 	}
 	ALBEDO = lamp;
 }
