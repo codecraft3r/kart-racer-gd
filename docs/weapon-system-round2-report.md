@@ -118,7 +118,7 @@ Rendered combat stress (`tools/combat_perf_probe.gd`, shipped Vancouver, 6 Rival
 - `artifacts/visual/landmark-destruction-harbour-v2/` — Harbour Centre intact, pooled sparks on impact, stage 1 concrete stripped shell, stage 2 breached stub, stage 3 rubble/cleared site; all captured at 1280×720 and inspected.
 - `artifacts/visual/vehicle-destruction/` — Rival cab intact → stage 1 → stage 2 → stage 3 under real Rattle Can fire.
 - `artifacts/visual/rival-gunout-v3/` — Rival Gun-Out posture/aim and the shared-AI firing frame (gunner silhouette, muzzle flash/tracer, Rival label).
-- `artifacts/visual/touch-combat-hints/` — rendered 1280×720 proof of the revised touch layout (FIRE clear of the speedometer; CAB/RELOAD/GADGET right of the radar and above the objective pill), the first-touch tutorial bar, and a pressed FIRE frame with hit-confirm brackets, readout, tracer and muzzle effects.
+- `artifacts/visual/touch-combat-hints/` — rendered 1280×720 proof of the revised touch layout (FIRE clear of the speedometer; CAB/RELOAD/GADGET right of the radar and above the objective pill), the first-touch tutorial bar, and a pressed FIRE frame with hit-confirm brackets, readout, tracer and muzzle effects. An additional rendered 800×600 capture in `artifacts/visual/touch-combat-800x600/` confirms the narrow 4:3 layout fits without HUD overlap.
 - `artifacts/visual/weapon-art-final/` — six 1280×720 frames (five Gun-Out weapons + Rattle Can in Street Stance) re-captured after the box-winding fix; zoomed crops were inspected for readable silhouettes, front-facing surfaces and visible barrels/stocks/accents.
 - `artifacts/visual/city-destruction-vfx2/` and `artifacts/visual/weapon-gallery-vfx/` remain the city/weapon reference captures.
 
