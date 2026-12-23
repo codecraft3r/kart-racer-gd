@@ -8,6 +8,8 @@ varying vec3 world_pos;
 varying vec3 world_normal;
 varying float glow_mask;
 varying float glass_mask;
+varying float neon_pulse;
+varying float neon_mask;
 
 void vertex() {
 	vec3 pigment = COLOR.rgb;
@@ -29,6 +31,9 @@ void vertex() {
 	float lit_surface = smoothstep(0.32, 0.50, saturation) * smoothstep(0.78, 0.98, high);
 	glow_mask = clamp(max(pure_neon, lit_surface * 1.7), 0.0, 1.0);
 	glass_mask = (1.0 - smoothstep(0.58, 0.88, high)) * smoothstep(0.12, 0.30, saturation);
+	neon_mask = pure_neon;
+	float building_phase = dot(MODEL_MATRIX[3].xz, vec2(0.37, 0.21));
+	neon_pulse = 0.89 + 0.11 * sin(TIME * 1.6 + building_phase);
 
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
@@ -70,6 +75,7 @@ void fragment() {
 	base += sheen_color * fresnel * wet * glass_mask * 0.25;
 
 	float glow_strength = atmosphere == 0 ? 0.16 : (atmosphere == 3 ? 0.72 : 1.0);
-	base += finish_color * glow_mask * glow_strength * 0.52;
+	float tube_pulse = mix(1.0, neon_pulse, neon_mask);
+	base += finish_color * glow_mask * glow_strength * tube_pulse * 0.52;
 	ALBEDO = base;
 }

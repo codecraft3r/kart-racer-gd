@@ -63,8 +63,9 @@ func _run() -> void:
 		camera.global_position = start + Vector3(-4.0, 1.25, 3.84)
 		camera.look_at(start + Vector3(0,.54,.0))
 		await _shot("front%d" % shift)
-		camera.global_position = start + Vector3(-12, 9, -5)
-		camera.look_at(start + Vector3(0,.4,6))
+		# Elevated view from over the water toward the hotel row and taxi bay.
+		camera.global_position = start + Vector3(28, 15, -8)
+		camera.look_at(start + Vector3(-3, 4.2, 13))
 		await _shot("bay%d" % shift)
 	shell.call("ExitToMainMenu")
 	await process_frame
