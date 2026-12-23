@@ -63,11 +63,11 @@ func _run() -> void:
 		director.call("SetLocalAimYaw", atan2(forward.x, forward.z))
 	var weapons := ["rattle_mg", "side_flak", "problem_rpg"]
 	var weapon_index := 0
-	var next_weapon_ms := 0
-	var start_us := Time.get_ticks_usec()
+	var next_weapon_ms := Time.get_ticks_msec() + 1500
+	var start_us := 0
 	var warmup_us := int(warmup * 1_000_000.0)
 	var total_us := int((warmup + duration) * 1_000_000.0)
-	var last_us := start_us
+	var last_us := 0
 	var samples: Array[float] = []
 	var physics_samples: Array[float] = []
 	var process_samples: Array[float] = []
@@ -75,27 +75,31 @@ func _run() -> void:
 	var node_samples: Array[float] = []
 	var csv_lines: Array[String] = ["t_ms,frame_ms,physics_ms,process_ms,draw_calls,nodes,shots,broken,debris"]
 	var frame_no := 0
-	var fire_active := false
-	var aim_active := false
 	var shots_warm := 0
 	var broken_start := 0
 	_probe.call("SetPerfProbeEnabled", true)
+	# Arm aim and fire before timing starts. The warmup window absorbs cold
+	# shader/C# first-use stalls; gating the trigger on elapsed time let a slow
+	# startup frame skip firing altogether.
+	gm.call("EquipWeapon", 1, "rattle_mg", 1)
+	Input.action_press("aim_weapon")
+	Input.action_press("fire_weapon")
 
-	while Time.get_ticks_usec() - start_us < total_us:
+	while true:
 		await process_frame
 		var now_us := Time.get_ticks_usec()
+		if start_us == 0:
+			# Do not let a cold first-frame stall (shader/asset load) consume the
+			# entire warmup window before the aim/fire trigger is armed.
+			start_us = now_us
+			last_us = now_us
+			continue
+		if now_us - start_us >= total_us:
+			break
 		var frame_ms := float(now_us - last_us) / 1000.0
 		last_us = now_us
 		var elapsed_us := now_us - start_us
 		if elapsed_us < warmup_us:
-			if elapsed_us >= 200_000 and not aim_active:
-				Input.action_press("aim_weapon")
-				aim_active = true
-				gm.call("EquipWeapon", 1, "rattle_mg", 1)
-				next_weapon_ms = Time.get_ticks_msec() + 1500
-				if not fire_active:
-					Input.action_press("fire_weapon")
-					fire_active = true
 			continue
 		if frame_no == 0:
 			shots_warm = int(director.call("GetShotCount"))

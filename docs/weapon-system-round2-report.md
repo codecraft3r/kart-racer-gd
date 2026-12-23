@@ -3,7 +3,7 @@
 Round window: 2026-12-23 18:08–23:07 UTC  
 Branch: `codex/weapon-system-round`  
 Starting commit: `f5863c0` (first-round slice verified and recorded in [`weapon-system-implementation-report.md`](weapon-system-implementation-report.md))
-Final verified code: `33be9fc` (documentation/report commits follow on the same branch)
+Final verified code: `33be9fc` (probe-hardening and documentation/report commits follow on the same branch)
 
 ## Shipped improvements
 
@@ -49,7 +49,7 @@ Final verified code: `33be9fc` (documentation/report commits follow on the same 
 ### Performance telemetry
 
 - Appended `PerfHotspot` entries `CombatTick`, `AimSolve`, `DamageApply`, `BlastResolve`, `DestructionTick`, and `DebrisTick`; instrumented `CombatDirector`, `AimSolver`, `DamageService`, `BlastResolver`, `DestructibleWorld`, `CityBlockDestruction`, `LandmarkDestruction`, and `DebrisPool`.
-- `HarnessProbe` exposes enable/reset/capture helpers; `tools/combat_perf_probe.gd` runs the shipped Vancouver scene, spawns the destructible prop at the **first measured frame** (so warmup fire no longer destroys it before sampling), reports whether city/landmark prewarm is complete, enables hotspots during the measured window, and writes hotspot rows into `combat-summary.json`.
+- `HarnessProbe` exposes enable/reset/capture helpers; `tools/combat_perf_probe.gd` runs the shipped Vancouver scene, spawns the destructible prop at the **first measured frame** (so warmup fire no longer destroys it before sampling), reports whether city/landmark prewarm is complete, enables hotspots during the measured window, and writes hotspot rows into `combat-summary.json`. A late hardening pass arms aim/fire before timing and discards the first loop frame so a cold startup stall cannot skip the fire trigger; `--warmup=1 --duration=4 --ai=3` fired one shot over 678 sampled frames (`artifacts/performance/probe-warmup-selftest/`).
 - `tests/combat_perf_hotspot_smoke_test.gd` verifies counters, zero idle cost when disabled, and GDScript export.
 - The rendered stress probe also caught `BountyCrate._Ready` flipping `Monitorable` immediately inside a Rival-wreck `body_entered` signal, which Godot rejects during in/out signals. The flip is now deferred (`SetDeferred(Area3D.PropertyName.Monitorable, false)`), and the same audit deferred `Monitorable` in `WeaponPickup`, `PickupZone`, `BumperCrate`, `RepairShop`, `OilSlickHazard` and `EndlessRoadHazard`; `progression_bounty_smoke_test.gd`, `hazard_replication_smoke_test.gd` and the final combat stress logs are error-free. The physics-callback cleanup audit also fixed `GameManager.DespawnMetroInterceptor`, which was directly removing a `CollisionObject3D` from the tree during a wreck collision callback instead of using `QueueFree()`.
 
