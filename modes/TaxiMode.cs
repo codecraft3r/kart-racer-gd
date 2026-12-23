@@ -642,41 +642,91 @@ public partial class TaxiMode : Node3D
         {
             if (world.Sky?.SkyMaterial is ShaderMaterial sky)
                 sky.SetShaderParameter("atmosphere", atmosphere);
-            world.FogLightColor = atmosphere switch
-            {
-                1 => new Color(.19f, .21f, .40f),
-                2 => new Color(.22f, .26f, .42f),
-                3 => new Color(.50f, .14f, .28f),
-                _ => new Color(.54f, .27f, .51f)
-            };
+            ApplyAtmosphereLook(world, atmosphere);
         }
+        if (scene?.GetNodeOrNull<Camera3D>("Camera3D")?.GetNodeOrNull<MeshInstance3D>("MeshInstance3D")?.MaterialOverride is ShaderMaterial grade)
+            ApplyAtmosphereGrade(grade, atmosphere);
         var dirLight = FindFirstDirectionalLight(GetTree()?.Root);
         if (dirLight == null) return;
 
         if (shift <= 1)
         {
             // Shift 1: Neon Dusk
-            dirLight.LightColor = new Color(1.0f, 0.75f, 0.55f);
-            dirLight.LightEnergy = 0.85f;
+            dirLight.LightColor = new Color(1.0f, 0.70f, 0.50f);
+            dirLight.LightEnergy = 0.76f;
         }
         else if (shift == 2)
         {
             // Shift 2: Midnight Neon
-            dirLight.LightColor = new Color(0.35f, 0.45f, 0.95f);
-            dirLight.LightEnergy = 0.60f;
+            dirLight.LightColor = new Color(0.36f, 0.48f, 1.0f);
+            dirLight.LightEnergy = 0.56f;
         }
         else if (shift == 3)
         {
             // Shift 3: Midnight Rain
-            dirLight.LightColor = new Color(0.40f, 0.50f, 0.60f);
-            dirLight.LightEnergy = 0.40f;
+            dirLight.LightColor = new Color(0.36f, 0.47f, 0.62f);
+            dirLight.LightEnergy = 0.38f;
         }
         else
         {
             // Shift 4+: Red Alert Lockdown
-            dirLight.LightColor = new Color(1.0f, 0.20f, 0.30f);
-            dirLight.LightEnergy = 0.75f;
+            dirLight.LightColor = new Color(1.0f, 0.18f, 0.27f);
+            dirLight.LightEnergy = 0.70f;
         }
+    }
+
+    private static void ApplyAtmosphereLook(Godot.Environment world, int atmosphere)
+    {
+        // Each shift gets its own exposure and fog palette so the same city reads
+        // as a slow descent from rose dusk into indigo midnight, rain, and alert.
+        world.AmbientLightColor = atmosphere switch
+        {
+            1 => new Color(0.24f, 0.29f, 0.68f),
+            2 => new Color(0.25f, 0.33f, 0.56f),
+            3 => new Color(0.50f, 0.22f, 0.34f),
+            _ => new Color(0.42f, 0.40f, 0.72f),
+        };
+        world.AmbientLightEnergy = atmosphere switch { 1 => 0.50f, 2 => 0.46f, 3 => 0.52f, _ => 0.56f };
+        world.FogLightColor = atmosphere switch
+        {
+            1 => new Color(0.13f, 0.18f, 0.38f),
+            2 => new Color(0.16f, 0.24f, 0.38f),
+            3 => new Color(0.38f, 0.10f, 0.24f),
+            _ => new Color(0.44f, 0.22f, 0.41f),
+        };
+        world.FogDensity = atmosphere switch { 1 => 0.0042f, 2 => 0.0065f, 3 => 0.0048f, _ => 0.0032f };
+        world.FogSkyAffect = atmosphere == 0 ? 0.012f : 0.018f;
+        world.TonemapExposure = atmosphere switch { 1 => 0.98f, 2 => 0.92f, 3 => 1.0f, _ => 1.02f };
+        world.GlowIntensity = atmosphere switch { 1 => 0.88f, 2 => 0.80f, 3 => 0.94f, _ => 0.78f };
+        world.GlowStrength = atmosphere == 2 ? 0.86f : (atmosphere == 3 ? 0.92f : 0.90f);
+        world.GlowBloom = atmosphere switch { 1 => 0.22f, 2 => 0.20f, 3 => 0.24f, _ => 0.18f };
+    }
+
+    private static void ApplyAtmosphereGrade(ShaderMaterial grade, int atmosphere)
+    {
+        grade.SetShaderParameter("saturation", atmosphere switch { 1 => 1.12f, 2 => 1.02f, 3 => 1.12f, _ => 1.10f });
+        grade.SetShaderParameter("contrast", atmosphere == 1 ? 1.06f : (atmosphere == 3 ? 1.07f : 1.045f));
+        grade.SetShaderParameter("shadow_tint", atmosphere switch
+        {
+            1 => new Vector3(0.11f, 0.10f, 0.38f),
+            2 => new Vector3(0.12f, 0.16f, 0.32f),
+            3 => new Vector3(0.26f, 0.08f, 0.25f),
+            _ => new Vector3(0.24f, 0.12f, 0.36f),
+        });
+        grade.SetShaderParameter("shadow_tint_strength", atmosphere is 1 or 3 ? 0.15f : (atmosphere == 2 ? 0.13f : 0.12f));
+        grade.SetShaderParameter("haze_color", atmosphere switch
+        {
+            1 => new Vector3(0.09f, 0.13f, 0.32f),
+            2 => new Vector3(0.14f, 0.19f, 0.31f),
+            3 => new Vector3(0.38f, 0.07f, 0.18f),
+            _ => new Vector3(0.36f, 0.14f, 0.30f),
+        });
+        grade.SetShaderParameter("haze_strength", atmosphere switch { 1 => 0.62f, 2 => 0.68f, 3 => 0.56f, _ => 0.50f });
+        grade.SetShaderParameter("shadow_lift", atmosphere is 1 or 3 ? 0.27f : (atmosphere == 2 ? 0.31f : 0.29f));
+        grade.SetShaderParameter("shadow_lift_color", atmosphere == 3 ? new Vector3(0.09f, 0.045f, 0.15f) : new Vector3(0.06f, 0.055f, 0.19f));
+        grade.SetShaderParameter("highlight_rolloff", atmosphere == 1 ? 0.48f : 0.45f);
+        grade.SetShaderParameter("highlight_desaturate", atmosphere == 2 ? 0.26f : 0.20f);
+        grade.SetShaderParameter("vignette_strength", atmosphere switch { 1 => 0.29f, 2 => 0.30f, 3 => 0.31f, _ => 0.26f });
     }
 
     private static DirectionalLight3D FindFirstDirectionalLight(Node node)

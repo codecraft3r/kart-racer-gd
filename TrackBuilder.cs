@@ -979,6 +979,7 @@ public partial class TrackBuilder : Node3D
         paving.Add(new Transform3D(Basis.FromScale(new Vector3(3.9f, 1f, CityDepth())),
             new Vector3(CityMaxX() + 1.95f, .071f, z)));
         var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/sidewalk.gdshader") };
+        _sidewalkMaterial = material;
         AddInstancedBatch("TerrazzoPaving", paving, material, new PlaneMesh { Size = Vector2.One }, false);
     }
 
@@ -1462,6 +1463,7 @@ public partial class TrackBuilder : Node3D
     }
 
     private ShaderMaterial _facadeFinish;
+    private ShaderMaterial _sidewalkMaterial;
     private ShaderMaterial _foreshore;
     private ShaderMaterial _gullMotion;
 
@@ -1481,6 +1483,7 @@ public partial class TrackBuilder : Node3D
         _intersectionMaterial?.SetShaderParameter("daylight", daylight);
         _roadMaterial?.SetShaderParameter("rainfall", rain);
         _intersectionMaterial?.SetShaderParameter("rainfall", rain);
+        _sidewalkMaterial?.SetShaderParameter("rainfall", rain);
     }
 
     private readonly List<Transform3D>[] _hotelLots = { new(), new(), new(), new(), new() };
