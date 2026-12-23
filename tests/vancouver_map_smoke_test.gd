@@ -86,6 +86,9 @@ func _run() -> void:
 	_ok(beach_bounds.size.x > 2600.0 and beach_bounds.size.y > 2600.0, "open-world minimap bounds resolve without legacy grid arrays")
 	var start: Transform3D = tb.call("GetCoastalStart")
 	_ok(absf(start.origin.x + 40.38) < 2.0 and absf(start.origin.z + 342.51) < 2.0, "cab spawns on real Burrard Street")
+	var grid_left: Transform3D = tb.call("GetSpawnTransform", 0)
+	var grid_right: Transform3D = tb.call("GetSpawnTransform", 6)
+	_ok(absf(grid_left.origin.distance_to(grid_right.origin) - 14.7) < 0.2 and grid_left.basis.z.dot(start.basis.z) > 0.999, "multiplayer grid fans along Burrard within the carriageway")
 	var a: Vector3 = intersections[0]
 	var b: Vector3 = intersections[130]
 	var route: Array = tb.call("GetStreetRoute", a, b)

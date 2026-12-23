@@ -769,6 +769,16 @@ public partial class TrackBuilder : Node3D
 
     public Transform3D GetSpawnTransform(int slot)
     {
+        if (_vancouverMap != null)
+        {
+            // Grid starts fan across Burrard Street at the same real road
+            // heading; 2.45 m lateral spacing keeps seven cabs inside its
+            // 17 m carriageway instead of placing rivals inside shops.
+            Basis heading = new(Vector3.Up, _vancouverMap.SpawnYaw);
+            float lateral = (Mathf.Clamp(slot, 0, 6) - 3) * 2.45f;
+            Vector3 gridPosition = _vancouverMap.Spawn - heading.Z * 6.0f + heading.X * lateral + Vector3.Up * 0.65f;
+            return new Transform3D(heading, gridPosition);
+        }
         Vector3 depot = GetDepotPosition();
         float lateralOffset = (slot - 1) * 3.4f;
         Vector3 position = depot + Vector3.Back * 6.0f + Vector3.Right * lateralOffset + Vector3.Up * 0.65f;
