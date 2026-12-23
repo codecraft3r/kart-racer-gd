@@ -58,8 +58,6 @@ func _run() -> void:
 	var player := gm.call("GetKart", 1) as Node3D
 	var city_field := _scene.find_child("CityBlockDestruction", true, false)
 	var landmark_field := _scene.find_child("LandmarkDestruction", true, false)
-	var city_warmed := city_field == null or bool(city_field.call("IsStageMeshCacheWarmed"))
-	var landmark_warmed := landmark_field == null or bool(landmark_field.call("IsStageMeshCacheWarmed"))
 	if player != null:
 		var forward: Vector3 = player.global_transform.basis.z.normalized()
 		director.call("SetLocalAimYaw", atan2(forward.x, forward.z))
@@ -151,10 +149,10 @@ func _run() -> void:
 		"breakables_total": int(director.call("GetBreakableCount")),
 		"active_debris_remaining": int(director.call("GetActiveDebrisCount")),
 		"prewarm": {
-			"city_warmed": city_warmed,
+			"city_warmed": city_field == null or bool(city_field.call("IsStageMeshCacheWarmed")),
 			"city_meshes": int(city_field.call("WarmedDamageStageMeshCount")) if city_field != null else 0,
 			"city_target": int(city_field.call("DamageStageMeshTargetCount")) if city_field != null else 0,
-			"landmark_warmed": landmark_warmed,
+			"landmark_warmed": landmark_field == null or bool(landmark_field.call("IsStageMeshCacheWarmed")),
 			"landmark_meshes": int(landmark_field.call("WarmedDamageStageMeshCount")) if landmark_field != null else 0,
 			"landmark_target": int(landmark_field.call("DamageStageMeshTargetCount")) if landmark_field != null else 0
 		},
