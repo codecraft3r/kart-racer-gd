@@ -394,11 +394,12 @@ public partial class TrackBuilder : Node3D
                 proxyGroups[key] = group = new List<int>();
             group.Add(i);
         }
-        var proxyBox = new BoxMesh { Size = Vector3.One };
+        Mesh proxyBox = FarBuildingProxyMesh();
         var proxyMaterial = new StandardMaterial3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            VertexColorUseAsAlbedo = true
+            VertexColorUseAsAlbedo = true,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
         };
         foreach (var entry in proxyGroups)
         {
@@ -676,6 +677,39 @@ public partial class TrackBuilder : Node3D
         _decorationMeshes = new ArrayMesh[CityRooftopKit.VariantCount];
         for (int i = 0; i < _decorationMeshes.Length; ++i)
             _decorationMeshes[i] = CityRooftopKit.Build(i);
+    }
+
+    private static ArrayMesh _farProxyMesh;
+    private static ArrayMesh FarBuildingProxyMesh()
+    {
+        if (_farProxyMesh != null) return _farProxyMesh;
+        using var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        Color side = new(0.58f, 0.63f, 0.80f);
+        Color roof = new(1.0f, 0.92f, 0.78f);
+        Color under = new(0.22f, 0.22f, 0.38f);
+        void Face(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color col)
+        {
+            foreach (Vector3 p in new[] { a, b, c, a, c, d })
+            {
+                st.SetColor(col);
+                st.AddVertex(p);
+            }
+        }
+        Vector3 p000 = new(-.5f,-.5f,-.5f), p100 = new(.5f,-.5f,-.5f);
+        Vector3 p110 = new(.5f,.5f,-.5f), p010 = new(-.5f,.5f,-.5f);
+        Vector3 p001 = new(-.5f,-.5f,.5f), p101 = new(.5f,-.5f,.5f);
+        Vector3 p111 = new(.5f,.5f,.5f), p011 = new(-.5f,.5f,.5f);
+        Face(p100,p101,p111,p110,side);
+        Face(p001,p000,p010,p011,side);
+        Face(p010,p110,p111,p011,roof);
+        Face(p001,p101,p100,p000,under);
+        Face(p101,p001,p011,p111,side);
+        Face(p000,p100,p110,p010,side);
+        st.Index();
+        _farProxyMesh = st.Commit();
+        _farProxyMesh.ResourceName = "VancouverFarBuildingProxy";
+        return _farProxyMesh;
     }
 
     private Node3D CreateKitInstance(ArrayMesh mesh)
