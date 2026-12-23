@@ -252,7 +252,7 @@ public partial class DriverActor : CharacterBody3D, IDamageReceiver
         if (!IsActive)
             return;
         GlobalPosition = position;
-        Rotation = new Vector3(0.0f, yaw, 0.0f);
+        GlobalRotation = new Vector3(0.0f, yaw, 0.0f);
         Velocity = Vector3.Zero;
     }
 
@@ -325,8 +325,8 @@ public partial class DriverActor : CharacterBody3D, IDamageReceiver
         Velocity = new Vector3(horizontal.X, Velocity.Y, horizontal.Z);
 
         float targetYaw = Mathf.Atan2(forward.X, forward.Z);
-        float yaw = Mathf.LerpAngle(Rotation.Y, targetYaw, 1.0f - Mathf.Exp(-TurnSpeed * dt));
-        Rotation = new Vector3(0.0f, yaw, 0.0f);
+        float yaw = Mathf.LerpAngle(GlobalRotation.Y, targetYaw, 1.0f - Mathf.Exp(-TurnSpeed * dt));
+        GlobalRotation = new Vector3(0.0f, yaw, 0.0f);
 
         MoveAndSlide();
         ApplyTether();

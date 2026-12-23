@@ -40,6 +40,7 @@ public partial class CombatDirector : Node
     public int GetLocalStanceKind() => _stance != null ? (int)_stance.CurrentStance : (int)CombatStance.Driving;
     public bool HasActiveDriverActor() => _localActor != null && GodotObject.IsInstanceValid(_localActor) && _localActor.IsActive;
     public Vector3 GetActiveDriverPosition() => _localActor != null && GodotObject.IsInstanceValid(_localActor) ? _localActor.GlobalPosition : Vector3.Zero;
+    public float GetActiveDriverYaw() => _localActor != null && GodotObject.IsInstanceValid(_localActor) ? _localActor.GlobalRotation.Y : 0.0f;
     public float GetLocalAimYaw() => _aimYaw;
     public void SetLocalAimYaw(float yaw) { _aimYaw = yaw; _aimPitch = 0.0f; _aimInitialized = true; _aimInput.ClearOverride(); }
     public void SetLocalAimAngles(float yaw, float pitch)
@@ -86,6 +87,25 @@ public partial class CombatDirector : Node
     public float GetPeerAimPitch(int peerId)
         => _peerCombat.TryGetValue(peerId, out PeerCombat pc) ? pc.AimPitch : 0.0f;
     public bool HasPeerCombat(int peerId) => _peerCombat.ContainsKey(peerId);
+    public bool HasPeerDriverActor(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) && pc.Actor != null
+           && GodotObject.IsInstanceValid(pc.Actor) && pc.Actor.IsActive;
+    public Vector3 GetPeerDriverPosition(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) && pc.Actor != null && GodotObject.IsInstanceValid(pc.Actor)
+            ? pc.Actor.GlobalPosition
+            : Vector3.Zero;
+    public float GetPeerDriverYaw(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) && pc.Actor != null && GodotObject.IsInstanceValid(pc.Actor)
+            ? pc.Actor.GlobalRotation.Y
+            : 0.0f;
+    public bool HasPeerDriverTarget(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) && pc.HasReplicatedDriverTarget;
+    public Vector3 GetPeerDriverTarget(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) ? pc.ReplicatedDriverTarget : Vector3.Zero;
+    public float GetPeerDriverTargetYaw(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) ? pc.ReplicatedDriverYaw : 0.0f;
+    public int GetPeerDriverMoveSequence(int peerId)
+        => _peerCombat.TryGetValue(peerId, out PeerCombat pc) ? pc.LastAppliedDriverMoveSequence : -1;
     public int ActiveOilReplicaCount => CountOilHazards(visualOnly: true);
     public int ActiveOilHazardCount => CountOilHazards(visualOnly: false);
     public int GetActiveOilReplicaCount() => ActiveOilReplicaCount;
@@ -766,7 +786,11 @@ public partial class CombatDirector : Node
                 candidate = sceneKart;
         }
         if (candidate == _localKart && candidate != null && GodotObject.IsInstanceValid(candidate))
+        {
+            if (_servicesReady && _stance != null)
+                EnsureSharedLocalPeerCombat(candidate);
             return;
+        }
 
         if (_localKart != null && GodotObject.IsInstanceValid(_localKart))
             _localKart.CombatStance = null;
@@ -779,9 +803,32 @@ public partial class CombatDirector : Node
         if (_localKart == null || !_servicesReady || _stance == null)
             return;
 
+        EnsureSharedLocalPeerCombat(_localKart);
         _localActor.AssignDamageRootId(_localKart.OwnerPeerId + 1000);
         _stance.Configure(_localKart, _localRig, _localActor, null, null);
         _localKart.CombatStance = _stance;
+    }
+
+    /// <summary>
+    /// A network event can arrive between kart spawn and the director's next tick,
+    /// creating a non-shared replica for the local peer. Replace that replica so the
+    /// director, camera and HUD use the same on-foot actor/stance as replication.
+    /// </summary>
+    private void EnsureSharedLocalPeerCombat(Kart localKart)
+    {
+        if (localKart == null || !GodotObject.IsInstanceValid(localKart) || _stance == null)
+            return;
+        int localId = localKart.OwnerPeerId;
+        if (!_peerCombat.TryGetValue(localId, out PeerCombat existing) || existing.SharedLocalStance
+            || existing.Kart != localKart)
+            return;
+        _peerCombat.Remove(localId);
+        if (existing.Actor != null && GodotObject.IsInstanceValid(existing.Actor))
+            existing.Actor.QueueFree();
+        if (existing.Rig != null && GodotObject.IsInstanceValid(existing.Rig))
+            existing.Rig.QueueFree();
+        if (existing.Stance != null && GodotObject.IsInstanceValid(existing.Stance))
+            existing.Stance.QueueFree();
     }
 
     private bool LocalInputAllowed()
@@ -970,7 +1017,7 @@ public partial class CombatDirector : Node
                 pc.LastBroadcastStance = stance;
                 pc.LastBroadcastDriverActive = driverActive;
                 pc.StanceGeneration++;
-                float yaw = driverActive ? pc.Actor.Rotation.Y : pc.AimYaw;
+                float yaw = driverActive ? pc.Actor.GlobalRotation.Y : pc.AimYaw;
                 Vector3 position = driverActive ? pc.Actor.GlobalPosition : Vector3.Zero;
                 _network?.BroadcastStance(id, pc.StanceGeneration, stance, driverActive, yaw, position);
             }
@@ -987,7 +1034,7 @@ public partial class CombatDirector : Node
                 runtime?.Reserve ?? 0,
                 stats?.Id ?? string.Empty,
                 driverActive ? pc.Actor.GlobalPosition : Vector3.Zero,
-                driverActive ? pc.Actor.Rotation.Y : 0.0f,
+                driverActive ? pc.Actor.GlobalRotation.Y : 0.0f,
                 driverActive,
                 dt);
         }
@@ -1103,6 +1150,7 @@ public partial class CombatDirector : Node
     {
         if (Multiplayer.IsServer() || _game == null)
             return;
+        EnsureLocalBinding();
         int[] ids = _game.GetRegisteredPlayerIds();
         for (int i = 0; i < ids.Length; i++)
         {
@@ -1116,7 +1164,7 @@ public partial class CombatDirector : Node
                 continue;
             float blend = 1.0f - Mathf.Exp(-18.0f * Mathf.Max(0.0001f, dt));
             Vector3 position = pc.Actor.GlobalPosition.Lerp(pc.ReplicatedDriverTarget, blend);
-            float yaw = Mathf.LerpAngle(pc.Actor.Rotation.Y, pc.ReplicatedDriverYaw, blend);
+            float yaw = Mathf.LerpAngle(pc.Actor.GlobalRotation.Y, pc.ReplicatedDriverYaw, blend);
             pc.Actor.ApplyReplicatedTransform(position, yaw);
         }
     }
@@ -1151,6 +1199,8 @@ public partial class CombatDirector : Node
 
     private void ApplyReplicatedStance(CombatEventPacket packet)
     {
+        if (!Multiplayer.IsServer() && HasLiveNetworkPeer() && packet.PeerId == Multiplayer.GetUniqueId())
+            EnsureLocalBinding();
         PeerCombat pc = EnsurePeerCombat(packet.PeerId);
         if (pc == null)
             return;
@@ -1362,7 +1412,7 @@ public partial class CombatDirector : Node
             pc.StanceGeneration++;
             _network.SendEventTo(peerId, CombatEventPacket.StanceEvent(
                 pc.PeerId, pc.StanceGeneration, stance, driverActive,
-                driverActive ? pc.Actor.Rotation.Y : pc.AimYaw,
+                driverActive ? pc.Actor.GlobalRotation.Y : pc.AimYaw,
                 driverActive ? pc.Actor.GlobalPosition.X : 0.0f,
                 driverActive ? pc.Actor.GlobalPosition.Y : 0.0f,
                 driverActive ? pc.Actor.GlobalPosition.Z : 0.0f), reliable: true);

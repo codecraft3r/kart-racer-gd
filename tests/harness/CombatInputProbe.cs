@@ -123,6 +123,27 @@ public partial class CombatInputProbe : RefCounted
         Vector2 gadgetPoint = touch.GadgetRect.Position + (touch.GadgetRect.Size * 0.5f);
         Vector2 aimPoint = new Vector2(size.X * 0.75f, size.Y * 0.35f);
 
+        // Landscape layouts stay clear of the fixed left radar and right speedometer,
+        // and the action buttons never overlap each other or leave the viewport.
+        foreach (Vector2 viewport in new[] { new Vector2(1024f, 720f), new Vector2(1280f, 720f), new Vector2(1920f, 1080f) })
+        {
+            touch.EnsureLayout(viewport);
+            Rect2 fire = touch.FireRect;
+            Rect2 cab = touch.ExitRect;
+            Rect2 reload = touch.ReloadRect;
+            Rect2 gadget = touch.GadgetRect;
+            float scale = Mathf.Clamp(Mathf.Min(viewport.X, viewport.Y) / 720f, 0.75f, 1.35f);
+            bool inside = new Rect2(Vector2.Zero, viewport).Encloses(fire) && new Rect2(Vector2.Zero, viewport).Encloses(cab)
+                && new Rect2(Vector2.Zero, viewport).Encloses(reload) && new Rect2(Vector2.Zero, viewport).Encloses(gadget);
+            bool disjoint = !fire.Intersects(cab) && !fire.Intersects(reload) && !fire.Intersects(gadget)
+                && !cab.Intersects(reload) && !cab.Intersects(gadget) && !reload.Intersects(gadget);
+            bool clearHud = cab.Position.X >= 268f && fire.End.X <= viewport.X - (228f * scale) + 0.01f
+                && cab.End.Y <= viewport.Y - (100f * scale) + 0.01f;
+            if (!inside || !disjoint || !clearHud)
+                failures.Add($"touch layout at {viewport.X}x{viewport.Y} overlaps HUD/invalid (inside={inside}, disjoint={disjoint}, clearHud={clearHud})");
+        }
+        touch.EnsureLayout(size);
+
         if (touch.HitTest(firePoint, size) != CombatTouchControls.ControlKind.Fire)
             failures.Add("fire touch did not hit FIRE button");
         if (touch.HitTest(aimPoint, size) != CombatTouchControls.ControlKind.AimZone)

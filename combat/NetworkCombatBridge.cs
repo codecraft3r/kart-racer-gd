@@ -742,6 +742,10 @@ public partial class NetworkCombatBridge : Node
             channel.WeaponGeneration = Math.Max(0, generation);
     }
 
+    /// <summary>Driver-move events actually sent to one peer (0 until the first send).</summary>
+    public int GetPeerDriverSequence(int peerId)
+        => _channels.TryGetValue(peerId, out PeerChannel channel) ? channel.DriverSequence : -1;
+
     /// <summary>Targeted event send used by late-join snapshots.</summary>
     public void SendEventTo(int peerId, in CombatEventPacket packet, bool reliable)
     {

@@ -21,6 +21,12 @@ extends SceneTree
 # client waits for TaxiMode's authoritative Active phase to enable kart controls
 # before driving aim/fire intents.
 #
+# Street walk (-StreetWalk in tools/test_network_combat_local.ps1, or
+# --network-combat-street-walk=yes) drives the client from Driving through the
+# exit/braking handbrake into StreetStance, walks the on-foot driver with real
+# move input, checks the host's authoritative stance/driver movement and the
+# client's presentation of the server-authored pose, then exits back to Driving.
+#
 # The host resolves a client aim/stance/fire intent through the bridge, a Rattle
 # Can damages the host kart, a host-authored prop break reaches the client, and
 # the host fires a real Problem Solver projectile that the client renders as a
@@ -33,10 +39,23 @@ const SETTLE_DELAY := 2.0
 const MATCH_READY_DELAY := 3.6
 const SNAPSHOT_TIMEOUT := 12.0
 const GHOST_POLL_TIMEOUT := 2.0
+const STREET_ENTER_TIMEOUT_MS := 15000
+const STREET_ACTOR_TIMEOUT_MS := 5000
+const STREET_WALK_SECONDS := 1.6
+const STREET_WALK_SETTLE_SECONDS := 0.6
+const STREET_MIN_WALK := 0.6
+const STREET_MAX_WALK := 8.0
+const STREET_PRESENT_POSITION_TOLERANCE := 1.0
+const STREET_PRESENT_YAW_TOLERANCE := 0.6
+const STREET_RETURN_TIMEOUT_MS := 15000
+# Turn the client's cab before the walk so the on-foot driver's world yaw differs
+# from the cab's yaw; the street still runs along Z, so the walk stays clear.
+const STREET_KART_YAW := PI
 
 var _failures: Array[String] = []
 var _role := ""
 var _late_join := false
+var _street_walk := false
 var _port := 17100
 var _scene: Node
 var _peer: ENetMultiplayerPeer
@@ -48,6 +67,7 @@ var _heavy_scene := false
 func _initialize() -> void:
 	_role = _argument_value("--network-combat-role=")
 	_late_join = _argument_value("--network-combat-late-join=") == "yes"
+	_street_walk = _argument_value("--network-combat-street-walk=") == "yes"
 	var port_text := _argument_value("--network-combat-port=")
 	if port_text != "":
 		_port = int(port_text)
@@ -109,7 +129,7 @@ func _run_network() -> void:
 	_heavy_scene = scene_path.ends_with("downtown_vancouver.tscn")
 	print("NETWORK_COMBAT_SCENE %s heavy=%s" % [scene_path, "yes" if _heavy_scene else "no"])
 	# Bounded run: a failed await must never leave a headless instance alive.
-	var watchdog_seconds := 160.0 if _late_join else (140.0 if _heavy_scene else 80.0)
+	var watchdog_seconds := 160.0 if _late_join else (140.0 if _heavy_scene else (120.0 if _street_walk else 80.0))
 	create_timer(watchdog_seconds).timeout.connect(_on_network_watchdog)
 	# A connected client asks MultiplayerManager to load its match scene. Point
 	# that handshake at the scene this runner instantiates, otherwise it replaces
@@ -160,6 +180,14 @@ func _run_network() -> void:
 
 	if _role == "late":
 		await _run_late_client(gm, director, local_id)
+		await _shutdown()
+		return
+
+	if _street_walk:
+		if _role == "host":
+			await _run_street_walk_host(gm, director, local_id, remote_id)
+		else:
+			await _run_street_walk_client(gm, director, local_id)
 		await _shutdown()
 		return
 
@@ -472,6 +500,240 @@ func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_i
 	if _failures.is_empty():
 		print("NETWORK_COMBAT_CLIENT_PASS ammo=%d stance=%d broken=%d city_stage=%d" % [
 			final_ammo, stance, int(director.call("GetBrokenBreakableCount")), city_stage])
+
+
+# --- street walk mode ------------------------------------------------------
+
+func _park_karts(karts: Array) -> void:
+	for entry in karts:
+		var kart := entry as Node3D
+		if kart == null:
+			continue
+		kart.set("freeze", true)
+		kart.set("linear_velocity", Vector3.ZERO)
+		kart.set("angular_velocity", Vector3.ZERO)
+
+
+func _run_street_walk_host(gm: Node, director: Node, local_id: int, remote_id: int) -> void:
+	var local_kart := gm.call("GetKart", local_id) as Node3D
+	var remote_kart := gm.call("GetKart", remote_id) as Node3D
+	if local_kart == null or remote_kart == null:
+		_fail("street walk host is missing a kart")
+		return
+	_park_karts([local_kart, remote_kart])
+	# The client's cab is server-owned: rotate it here and let the snapshot carry
+	# the yaw to the client before it exits.
+	remote_kart.global_rotation = Vector3(0.0, STREET_KART_YAW, 0.0)
+
+	# The client presses exit; the host's peer stance owns the transition and
+	# the on-foot actor simulation for that peer.
+	var braking_seen := false
+	var stance := -1
+	var deadline := Time.get_ticks_msec() + STREET_ENTER_TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		stance = int(director.call("GetPeerStanceKind", remote_id))
+		if stance == 2:
+			braking_seen = true
+		if stance == 3:
+			break
+		await process_frame
+	_check(stance == 3, "host saw the client peer enter Street Stance (%d, braking=%s)" % [stance, "yes" if braking_seen else "no"])
+	if stance != 3:
+		return
+
+	var actor_deadline := Time.get_ticks_msec() + STREET_ACTOR_TIMEOUT_MS
+	while Time.get_ticks_msec() < actor_deadline:
+		if bool(director.call("HasPeerDriverActor", remote_id)):
+			break
+		await process_frame
+	if not bool(director.call("HasPeerDriverActor", remote_id)):
+		_fail("host never activated the client peer's on-foot driver")
+		return
+
+	var bridge := director.get("NetworkBridge") as Node
+	var sequence_before := int(bridge.call("GetPeerDriverSequence", remote_id)) if bridge != null else -1
+	var start: Vector3 = director.call("GetPeerDriverPosition", remote_id)
+	var walked := 0.0
+	var last: Vector3 = start
+	var farthest: Vector3 = start
+	var farthest_yaw := float(director.call("GetPeerDriverYaw", remote_id))
+	var previous: Vector3 = start
+	var last_change_ms := Time.get_ticks_msec()
+	var walk_deadline := Time.get_ticks_msec() + 12000
+	while Time.get_ticks_msec() < walk_deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		last = director.call("GetPeerDriverPosition", remote_id)
+		if _planar_distance(previous, last) > 0.02:
+			previous = last
+			last_change_ms = Time.get_ticks_msec()
+		var travelled := _planar_distance(start, last)
+		if travelled > walked:
+			walked = travelled
+			farthest = last
+			farthest_yaw = float(director.call("GetPeerDriverYaw", remote_id))
+		# Let the actor settle after the client releases move input so the final
+		# yaw is the walked heading instead of a mid-turn sample.
+		if walked >= STREET_MIN_WALK and Time.get_ticks_msec() - last_change_ms > 500:
+			break
+		await process_frame
+	_check(walked >= STREET_MIN_WALK and walked <= STREET_MAX_WALK,
+		"host's authoritative on-foot driver moved %0.2f m with move input" % walked)
+
+	var sequence_after := int(bridge.call("GetPeerDriverSequence", remote_id)) if bridge != null else -1
+	_check(bridge != null and sequence_after - sequence_before >= 5,
+		"host sent DriverMove events to the client (%d -> %d)" % [sequence_before, sequence_after])
+
+	var travel := farthest - start
+	travel.y = 0.0
+	var yaw := farthest_yaw
+	if travel.length() > 0.2:
+		var travel_yaw := atan2(travel.x, travel.z)
+		_check(_angle_difference(travel_yaw, yaw) <= STREET_PRESENT_YAW_TOLERANCE + 0.4,
+			"host driver yaw %0.2f matches travel %0.2f" % [yaw, travel_yaw])
+
+	# The client presses exit again; the host's stance returns the driver to the cab.
+	var returned := false
+	deadline = Time.get_ticks_msec() + STREET_RETURN_TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		if int(director.call("GetPeerStanceKind", remote_id)) == 0 \
+				and not bool(director.call("HasPeerDriverActor", remote_id)):
+			returned = true
+			break
+		await process_frame
+	_check(returned, "host saw the client peer return to Driving and stow the driver")
+	# Keep the session up briefly so the final reliable stance event reaches the
+	# client before the host closes its peer.
+	await create_timer(2.0).timeout
+	if _failures.is_empty():
+		print("NETWORK_COMBAT_STREET_HOST_PASS stance=%d walked=%0.2f moves=%d yaw=%0.2f" % [
+			stance, walked, sequence_after - sequence_before, farthest_yaw])
+
+
+func _run_street_walk_client(gm: Node, director: Node, local_id: int) -> void:
+	var local_kart := gm.call("GetKart", local_id) as Node3D
+	if local_kart == null:
+		_fail("street walk client is missing its kart")
+		return
+	_park_karts([local_kart])
+	# The host turns this cab before the walk; wait for the snapshot yaw so the
+	# on-foot driver's world yaw is meaningfully different from the cab's.
+	var yaw_deadline := Time.get_ticks_msec() + 8000
+	var cab_yaw := local_kart.global_rotation.y
+	while Time.get_ticks_msec() < yaw_deadline:
+		cab_yaw = local_kart.global_rotation.y
+		if _angle_difference(cab_yaw, STREET_KART_YAW) < 0.2:
+			break
+		await process_frame
+	if _angle_difference(cab_yaw, STREET_KART_YAW) >= 0.2:
+		_fail("client cab never received the host yaw (%0.2f)" % cab_yaw)
+		return
+
+	if not await _wait_for_local_controls(gm, local_id, 15000):
+		_fail("street walk client never enabled controls (taxi phase=%d)" % _taxi_phase())
+		return
+
+	# Exit is held through the braking handbrake. The host's peer stance runs the
+	# real BrakingToExit -> StreetStance transition and replicates it back.
+	Input.action_press("leave_vehicle")
+	var braking_seen := false
+	var stance := -1
+	var deadline := Time.get_ticks_msec() + STREET_ENTER_TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		stance = int(director.call("GetPeerStanceKind", local_id))
+		if stance == 2:
+			braking_seen = true
+		if stance == 3:
+			break
+		await process_frame
+	Input.action_release("leave_vehicle")
+	_check(stance == 3, "client presented Street Stance from the server (%d, braking=%s)" % [stance, "yes" if braking_seen else "no"])
+	if stance != 3:
+		return
+
+	var actor_deadline := Time.get_ticks_msec() + STREET_ACTOR_TIMEOUT_MS
+	while Time.get_ticks_msec() < actor_deadline:
+		if bool(director.call("HasActiveDriverActor")):
+			break
+		await process_frame
+	if not bool(director.call("HasActiveDriverActor")):
+		_fail("client never presented the on-foot driver")
+		return
+
+	var start: Vector3 = director.call("GetActiveDriverPosition")
+	Input.action_press("move_forward")
+	await create_timer(STREET_WALK_SECONDS).timeout
+	Input.action_release("move_forward")
+	await create_timer(STREET_WALK_SETTLE_SECONDS).timeout
+	var finish: Vector3 = director.call("GetActiveDriverPosition")
+	var moved := _planar_distance(start, finish)
+	_check(moved >= STREET_MIN_WALK and moved <= STREET_MAX_WALK,
+		"client presented on-foot driver moved %0.2f m from server DriverMove" % moved)
+
+	# The presented pose must track the latest server-authored target (10 Hz
+	# unreliable DriverMove, smoothed by the client).
+	var has_target := bool(director.call("HasPeerDriverTarget", local_id))
+	var target: Vector3 = director.call("GetPeerDriverTarget", local_id)
+	var target_yaw: float = director.call("GetPeerDriverTargetYaw", local_id)
+	var present_yaw := float(director.call("GetActiveDriverYaw"))
+	var position_error := _planar_distance(finish, target)
+	_check(has_target, "client received a server-authored driver target")
+	if has_target:
+		_check(position_error <= STREET_PRESENT_POSITION_TOLERANCE,
+			"client driver position %0.2f m from target (tolerance %0.2f)" % [position_error, STREET_PRESENT_POSITION_TOLERANCE])
+		_check(_angle_difference(present_yaw, target_yaw) <= STREET_PRESENT_YAW_TOLERANCE,
+			"client driver yaw %0.2f tracks target %0.2f" % [present_yaw, target_yaw])
+	var move_sequence := int(director.call("GetPeerDriverMoveSequence", local_id))
+	_check(move_sequence >= 0, "client applied DriverMove events (sequence=%d)" % move_sequence)
+
+	# Exit again: ReturnDash hops the driver back and the stance returns to Driving.
+	Input.action_press("leave_vehicle")
+	await create_timer(0.3).timeout
+	Input.action_release("leave_vehicle")
+	var returned := false
+	var seen_stances: Array[int] = []
+	var return_stance := -1
+	var return_actor := true
+	deadline = Time.get_ticks_msec() + STREET_RETURN_TIMEOUT_MS
+	while Time.get_ticks_msec() < deadline:
+		if not is_instance_valid(_scene) or not is_instance_valid(director):
+			break
+		return_stance = int(director.call("GetPeerStanceKind", local_id))
+		return_actor = bool(director.call("HasActiveDriverActor"))
+		if seen_stances.is_empty() or seen_stances[-1] != return_stance:
+			seen_stances.append(return_stance)
+		if return_stance == 0 and not return_actor:
+			returned = true
+			break
+		await process_frame
+	_check(returned, "client returned to Driving and released the on-foot driver (stance=%d actor=%s seen=%s)" % [
+		return_stance, "active" if return_actor else "stowed", str(seen_stances)])
+	# Hold the session open so the host can finish its own return/DriverMove checks
+	# before this peer tears the connection down.
+	if returned:
+		var hold_deadline := Time.get_ticks_msec() + 10000
+		while Time.get_ticks_msec() < hold_deadline:
+			var peer := root.multiplayer.multiplayer_peer
+			if peer == null or peer is OfflineMultiplayerPeer or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+				break
+			await process_frame
+	if _failures.is_empty():
+		print("NETWORK_COMBAT_STREET_CLIENT_PASS moved=%0.2f position_error=%0.2f moves=%d stance=%d" % [
+			moved, position_error, move_sequence, stance])
+
+
+func _planar_distance(from: Vector3, to: Vector3) -> float:
+	return Vector2(to.x - from.x, to.z - from.z).length()
+
+
+func _angle_difference(a: float, b: float) -> float:
+	return absf(wrapf(a - b, -PI, PI))
 
 
 # --- late-join mode --------------------------------------------------------
@@ -805,6 +1067,10 @@ func _shutdown() -> void:
 	Input.action_release("leave_vehicle")
 	Input.action_release("use_gadget")
 	Input.action_release("reload_weapon")
+	Input.action_release("move_forward")
+	Input.action_release("move_backward")
+	Input.action_release("move_left")
+	Input.action_release("move_right")
 	if root.multiplayer.has_multiplayer_peer():
 		root.multiplayer.multiplayer_peer.close()
 		root.multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
