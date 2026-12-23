@@ -36,6 +36,7 @@ public partial class CombatHudProbe : RefCounted
 
         if (failures.Count == 0)
             GD.Print("PASS: Combat HUD hit confirmation sets lethal/non-lethal state and clears deterministically");
+        draw.Free();
         return failures.ToArray();
     }
 }

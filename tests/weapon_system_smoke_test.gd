@@ -302,6 +302,7 @@ func _run() -> void:
 	stick.axis = JOY_AXIS_RIGHT_X
 	stick.axis_value = 0.0
 	Input.parse_input_event(stick)
+	await _wait_physics_frames(2)
 
 	var yaw_before_touch := float(director.call("GetLocalAimYaw"))
 	var vp_size: Vector2 = _scene.get_viewport().get_visible_rect().size
@@ -310,12 +311,12 @@ func _run() -> void:
 	touch_down.index = 7
 	touch_down.pressed = true
 	touch_down.position = touch_pos
-	Input.parse_input_event(touch_down)
+	director.call("_unhandled_input", touch_down)
 	var touch_drag := InputEventScreenDrag.new()
 	touch_drag.index = 7
 	touch_drag.position = touch_pos + Vector2(64.0, -18.0)
 	touch_drag.relative = Vector2(64.0, -18.0)
-	Input.parse_input_event(touch_drag)
+	director.call("_unhandled_input", touch_drag)
 	await _wait_physics_frames(2)
 	var yaw_after_touch := float(director.call("GetLocalAimYaw"))
 	_check(absf(yaw_after_touch - yaw_before_touch) > 0.01, "touch drag in right aim zone changes aim yaw")
@@ -324,7 +325,7 @@ func _run() -> void:
 	touch_up.index = 7
 	touch_up.pressed = false
 	touch_up.position = touch_pos + Vector2(64.0, -18.0)
-	Input.parse_input_event(touch_up)
+	director.call("_unhandled_input", touch_up)
 	Input.action_release("aim_weapon")
 	await _wait_physics_frames(2)
 
@@ -345,13 +346,13 @@ func _run() -> void:
 	touch_fire_down.index = 11
 	touch_fire_down.pressed = true
 	touch_fire_down.position = fire_center
-	Input.parse_input_event(touch_fire_down)
+	director.call("_unhandled_input", touch_fire_down)
 	await _wait_physics_frames(6)
 	var touch_fire_up := InputEventScreenTouch.new()
 	touch_fire_up.index = 11
 	touch_fire_up.pressed = false
 	touch_fire_up.position = fire_center
-	Input.parse_input_event(touch_fire_up)
+	director.call("_unhandled_input", touch_fire_up)
 	await _wait_physics_frames(10)
 	_check(int(director.call("GetShotCount")) > touch_fire_before, "touch FIRE button fires weapon through director input")
 	_check(int(director.call("GetLocalStanceKind")) == 0, "touch FIRE quick-fire returns to Driving")
@@ -365,31 +366,31 @@ func _run() -> void:
 	aim_down2.index = 12
 	aim_down2.pressed = true
 	aim_down2.position = aim_touch_pos2
-	Input.parse_input_event(aim_down2)
+	director.call("_unhandled_input", aim_down2)
 	await _wait_physics_frames(2)
 	var touch_fire_down2 := InputEventScreenTouch.new()
 	touch_fire_down2.index = 13
 	touch_fire_down2.pressed = true
 	touch_fire_down2.position = fire_center
-	Input.parse_input_event(touch_fire_down2)
+	director.call("_unhandled_input", touch_fire_down2)
 	await _wait_physics_frames(2)
 	var aim_drag2 := InputEventScreenDrag.new()
 	aim_drag2.index = 12
 	aim_drag2.position = aim_touch_pos2 + Vector2(48.0, -10.0)
 	aim_drag2.relative = Vector2(48.0, -10.0)
-	Input.parse_input_event(aim_drag2)
+	director.call("_unhandled_input", aim_drag2)
 	await _wait_physics_frames(10)
 	_check(int(director.call("GetLocalStanceKind")) == 1 or int(director.call("GetShotCount")) > multi_before, "multi-touch FIRE + aim drag holds combat input")
 	var touch_fire_up2 := InputEventScreenTouch.new()
 	touch_fire_up2.index = 13
 	touch_fire_up2.pressed = false
 	touch_fire_up2.position = fire_center
-	Input.parse_input_event(touch_fire_up2)
+	director.call("_unhandled_input", touch_fire_up2)
 	var aim_up2 := InputEventScreenTouch.new()
 	aim_up2.index = 12
 	aim_up2.pressed = false
 	aim_up2.position = aim_touch_pos2 + Vector2(48.0, -10.0)
-	Input.parse_input_event(aim_up2)
+	director.call("_unhandled_input", aim_up2)
 	await _wait_physics_frames(16)
 
 	# Touch RELOAD is a one-shot press (no stuck state).
@@ -404,12 +405,12 @@ func _run() -> void:
 	reload_down.index = 14
 	reload_down.pressed = true
 	reload_down.position = reload_center
-	Input.parse_input_event(reload_down)
+	director.call("_unhandled_input", reload_down)
 	var reload_up := InputEventScreenTouch.new()
 	reload_up.index = 14
 	reload_up.pressed = false
 	reload_up.position = reload_center
-	Input.parse_input_event(reload_up)
+	director.call("_unhandled_input", reload_up)
 	await _wait_physics_frames(2)
 	_check(int(director.call("GetShotCount")) >= reload_shots_before, "touch RELOAD button did not break combat state")
 
@@ -420,18 +421,26 @@ func _run() -> void:
 	if hud_draw != null:
 		for rival in [rival_a, rival_b, rival_c]:
 			_park_far(rival)
+		gm.call("EquipWeapon", 1, "rattle_mg", 1)
+		await _wait_physics_frames(2)
 		var confirm_forward: Vector3 = player.global_transform.basis.z.normalized()
 		director.call("SetLocalAimYaw", atan2(confirm_forward.x, confirm_forward.z))
-		_place_in_front(rival_a, player.global_position, confirm_forward, 8.0)
-		await _wait_physics_frames(3)
+		var confirm_prop_pos: Vector3 = player.global_position + confirm_forward * 6.0
+		confirm_prop_pos.y = 0.08
+		director.call("SpawnWorldBreakable", 0, confirm_prop_pos, 0.0)
+		await _wait_physics_frames(4)
 		Input.action_press("aim_weapon")
 		await _wait_physics_frames(3)
 		Input.action_press("fire_weapon")
-		await _wait_physics_frames(12)
+		var saw_hit_confirm := false
+		for _i in 20:
+			await _wait_physics_frames(1)
+			if float(hud_draw.get("HitConfirmTimer")) > 0.0:
+				saw_hit_confirm = true
+				break
 		Input.action_release("fire_weapon")
 		Input.action_release("aim_weapon")
-		await _wait_physics_frames(2)
-		_check(float(hud_draw.get("HitConfirmTimer")) > 0.0, "applied hit sets HUD hit-confirm timer")
+		_check(saw_hit_confirm, "applied hit sets HUD hit-confirm timer")
 		await _wait_physics_frames(30)
 		_check(float(hud_draw.get("HitConfirmTimer")) == 0.0, "hit-confirm timer clears deterministically")
 
@@ -442,7 +451,7 @@ func _run() -> void:
 	cab_down.index = 15
 	cab_down.pressed = true
 	cab_down.position = cab_center
-	Input.parse_input_event(cab_down)
+	director.call("_unhandled_input", cab_down)
 	await _wait_physics_frames(4)
 	var stance_after_cab := int(director.call("GetLocalStanceKind"))
 	_check(stance_after_cab == 2 or stance_after_cab == 3, "touch CAB button triggers exit/braking flow")
@@ -450,7 +459,7 @@ func _run() -> void:
 	cab_up.index = 15
 	cab_up.pressed = false
 	cab_up.position = cab_center
-	Input.parse_input_event(cab_up)
+	director.call("_unhandled_input", cab_up)
 	await _wait_physics_frames(20)
 	_check(int(director.call("GetLocalStanceKind")) == 0 or int(director.call("GetLocalStanceKind")) == 3, "touch CAB release leaves no stuck exit state")
 

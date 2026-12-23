@@ -317,6 +317,7 @@ public partial class CombatDirector : Node
         // Both peers reset on a new run/shift; untouched buildings keep their
         // original instances and no per-building reset cost is paid.
         TrackBuilder.Instance?.CityBlockDestruction?.ResetAll();
+        TrackBuilder.Instance?.LandmarkDestruction?.ResetAll();
         _currentTargetRoot = -1;
         _currentTargetPart = -1;
         _solution = default;
@@ -437,6 +438,7 @@ public partial class CombatDirector : Node
 
     public override void _PhysicsProcess(double delta)
     {
+        using var perf = PerfProbe.Measure(PerfHotspot.CombatTick);
         if (!_initialized || _game == null)
             return;
         float dt = (float)delta;
@@ -445,7 +447,7 @@ public partial class CombatDirector : Node
         bool networked = bridge != null;
         bool networkServer = !networked || Multiplayer.IsServer();
         if (networked)
-            _cityBridgeBinding.TryBind(bridge, TrackBuilder.Instance?.CityBlockDestruction);
+            _cityBridgeBinding.TryBind(bridge, TrackBuilder.Instance?.CityBlockDestruction, TrackBuilder.Instance?.LandmarkDestruction);
         if (Destructibles != null && GodotObject.IsInstanceValid(Destructibles))
         {
             bool endlessActive = EndlessRoadMode.Instance != null
@@ -480,10 +482,6 @@ public partial class CombatDirector : Node
             EnsureCombatServices();
         }
 
-        // Consume one-shot touch presses only once combat services are ready to process them.
-        _touchFirePressed = false;
-        _touchReloadPressed = false;
-        _touchGadgetPressed = false;
         TickRuntimes(dt);
         if (_stance == null)
             return;
@@ -494,6 +492,10 @@ public partial class CombatDirector : Node
         bool exitHeld = controls && (Input.IsActionPressed("leave_vehicle") || touchExitHeld);
         bool gadgetHeld = controls && (Input.IsActionPressed("use_gadget") || touchGadgetPressed);
         bool reloadPressed = controls && (Input.IsActionJustPressed("reload_weapon") || touchReloadPressed);
+        // One-shot touch edges are consumed after being folded into this tick's inputs.
+        _touchFirePressed = false;
+        _touchReloadPressed = false;
+        _touchGadgetPressed = false;
         Vector2 move = controls
             ? new Vector2(Input.GetAxis("move_left", "move_right"), Input.GetAxis("move_backward", "move_forward"))
             : Vector2.Zero;
@@ -773,7 +775,7 @@ public partial class CombatDirector : Node
         _network = new NetworkCombatBridge { Name = "NetworkCombatBridge" };
         AddChild(_network);
         _network.Initialize(this, _game);
-        _cityBridgeBinding.TryBind(_network, TrackBuilder.Instance?.CityBlockDestruction);
+        _cityBridgeBinding.TryBind(_network, TrackBuilder.Instance?.CityBlockDestruction, TrackBuilder.Instance?.LandmarkDestruction);
         return _network;
     }
 
