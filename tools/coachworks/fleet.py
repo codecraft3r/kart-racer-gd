@@ -322,18 +322,20 @@ def cabriolet(m,v):
         m.box((s*.29,h+.257,-.19),(.232,.079,.095),"914049",INK,BODY,.033)
     m.face([(-.635,h,.603),(.635,h,.603),(.55,H-.034,.269),(-.55,H-.034,.269)],Z,"4b6275",GLASS,SCREEN)
     # Driver in an ivory bowling shirt, dark quiff and wraparound shades.
-    m.box((.29,.919,.006),(.343,.31,.222),"ffe3bf",INK,BODY,.095)
-    m.box((.29,1.073,.012),(.104,.128,.105),"b36645",INK,BODY,.035)
-    m.box((.29,1.177,.034),(.18,.208,.192),"df9868",INK,BODY,.057)
-    m.box((.29,1.222,-.014),(.197,.184,.173),"20162a",INK,BODY,.058)
-    m.box((.292,1.289,.041),(.215,.094,.209),"2d1e30",INK,BODY,.064,pitch=-.127)
-    m.box((.29,1.204,.079),(.197,.055,.12),"1a192b",INK,BODY,.029)
+    # Keep the baked seated driver in its own group so the shader can hide it
+    # while the handheld DriverRig replaces the same person in combat stances.
+    m.box((.29,.919,.006),(.343,.31,.222),"ffe3bf",INK,DRIVER,.095)
+    m.box((.29,1.073,.012),(.104,.128,.105),"b36645",INK,DRIVER,.035)
+    m.box((.29,1.177,.034),(.18,.208,.192),"df9868",INK,DRIVER,.057)
+    m.box((.29,1.222,-.014),(.197,.184,.173),"20162a",INK,DRIVER,.058)
+    m.box((.292,1.289,.041),(.215,.094,.209),"2d1e30",INK,DRIVER,.064,pitch=-.127)
+    m.box((.29,1.204,.079),(.197,.055,.12),"1a192b",INK,DRIVER,.029)
     if not m.coarse:
         m.disk((.29,.935,.324),X,Y,.121,Z,BLACK,INK,BODY,12,.097)
         for s in (-1,1):
-            m.pipe((.29+s*.149,1.005,0),(.29+s*.179,.882,.129),.061,"ffe3bf")
-            m.pipe((.29+s*.179,.882,.129),(.29+s*.107,.946,.317),.042,"d3835d")
-            m.box((.29+s*.102,.951,.319),(.084,.086,.08),"da9160",INK,BODY,.031)
+            m.pipe((.29+s*.149,1.005,0),(.29+s*.179,.882,.129),.061,"ffe3bf",INK,DRIVER)
+            m.pipe((.29+s*.179,.882,.129),(.29+s*.107,.946,.317),.042,"d3835d",INK,DRIVER)
+            m.box((.29+s*.102,.951,.319),(.084,.086,.08),"da9160",INK,DRIVER,.031)
     # Swept tail fins are stamped with the trunk lid.
     for s in (-1,1):
         outer=[(s*.709,y,z) for y,z in ((.665,-1.432),(.904,-1.432),(.715,-.761),(.645,-.712))]

@@ -66,6 +66,7 @@ func _run() -> void:
 		rival.set("Freeze", true)
 		player.set("linear_velocity", Vector3.ZERO)
 	await _wait_physics_frames(2)
+	_check(not bool(player.get("BakedDriverHidden")), "Driving keeps the baked cab driver visible")
 
 	var alloc_probe := preload("res://tests/harness/CombatAllocationProbe.cs").new()
 	for failure in alloc_probe.call("CheckRegisteredIdReuse", gm):
@@ -84,12 +85,14 @@ func _run() -> void:
 	Input.action_press("aim_weapon")
 	await _wait_physics_frames(3)
 	_check(int(director.call("GetLocalStanceKind")) == 1, "holding Aim enters Gun-Out")
+	_check(bool(player.get("BakedDriverHidden")), "Gun-Out hides the baked cab driver while the weapon rig is active")
 	Input.action_press("fire_weapon")
 	await _wait_physics_frames(22)
 	Input.action_release("fire_weapon")
 	Input.action_release("aim_weapon")
 	await _wait_physics_frames(16)
 	_check(int(director.call("GetLocalStanceKind")) == 0, "releasing Aim returns to Driving")
+	_check(not bool(player.get("BakedDriverHidden")), "returning to Driving restores the baked cab driver")
 	_check(int(director.call("GetShotCount")) >= shots_before + 2, "Rattle Can fired through the shared resolver")
 	_check(int(gm.call("GetPlayerHealth", 100)) < rival_a_hp_before, "Rattle Can damaged the Rival through DamageService")
 	var weapon_obs: Dictionary = shell.call("ObserveHarnessState")
@@ -121,6 +124,7 @@ func _run() -> void:
 	_check(entered_street, "holding Exit brakes and enters Street Stance")
 	if entered_street:
 		_check(bool(director.call("HasActiveDriverActor")), "Street Stance activates the visible DriverActor")
+		_check(bool(player.get("BakedDriverHidden")), "Street Stance hides the baked cab driver")
 		var driver_pos: Vector3 = director.call("GetActiveDriverPosition")
 		_check(driver_pos.distance_to(player.global_position) < 4.0 and driver_pos.distance_to(player.global_position) > 0.4, "DriverActor stands beside the cab within the tether")
 		var rival_b_hp_before := int(gm.call("GetPlayerHealth", 101))
@@ -148,6 +152,7 @@ func _run() -> void:
 				break
 		_check(returned, "Enter/Exit returns the driver and Driving stance")
 		_check(not bool(director.call("HasActiveDriverActor")), "returned Street Stance hides the DriverActor")
+		_check(not bool(player.get("BakedDriverHidden")), "return dash restores the baked cab driver")
 
 	# --- Destructible street prop hit by the shared resolver ----------------------
 	_check(int(director.call("GetBreakableCount")) >= 6, "CombatDirector seeds destructible street props")

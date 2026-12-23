@@ -222,6 +222,7 @@ public partial class StanceController : Node
     {
         _kart = kart;
         SetPhysicsProcess(_kart != null);
+        SyncBakedDriverPresentation(_stance);
     }
 
     public void SetDriverRig(DriverRig rig)
@@ -229,6 +230,7 @@ public partial class StanceController : Node
         _driverRig = rig;
         if (_driverRig != null && GodotObject.IsInstanceValid(_driverRig))
             _driverRig.SetStance(_stance);
+        SyncBakedDriverPresentation(_stance);
     }
 
     public void SetDriverActor(DriverActor actor)
@@ -369,6 +371,7 @@ public partial class StanceController : Node
         RefreshAuthorityScales();
         if (_driverRig != null && GodotObject.IsInstanceValid(_driverRig))
             _driverRig.SetStance(stance);
+        SyncBakedDriverPresentation(stance);
         if (stance is not (CombatStance.StreetStance or CombatStance.ReturnDash or CombatStance.KnockedDown)
             && _driverActor != null && GodotObject.IsInstanceValid(_driverActor) && _driverActor.IsActive)
             _driverActor.Deactivate();
@@ -706,7 +709,14 @@ public partial class StanceController : Node
         RefreshAuthorityScales();
         if (_driverRig != null && GodotObject.IsInstanceValid(_driverRig))
             _driverRig.SetStance(next);
+        SyncBakedDriverPresentation(next);
         StanceChanged?.Invoke(next);
+    }
+
+    private void SyncBakedDriverPresentation(CombatStance stance)
+    {
+        if (_kart != null && GodotObject.IsInstanceValid(_kart))
+            _kart.SetBakedDriverHidden(stance != CombatStance.Driving);
     }
 
     private void RefreshAuthorityScales()

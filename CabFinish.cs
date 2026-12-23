@@ -9,6 +9,8 @@ public partial class Kart
     private Vector3 _lastAxleUp = Vector3.Up;
     private static readonly StringName DriveParam = new("drive");
     private static Shader _coachShader;
+    private const int BakedDriverMask = 1 << 25;
+    private bool _bakedDriverHidden;
     private readonly CabDamage _panels = new();
     private MeshInstance3D _bodywork, _roof;
     private CabDebris _debris;
@@ -20,6 +22,7 @@ public partial class Kart
     private int _engine, _tires, _armor;
     private string _paintId = "", _roofId = "", _trailId = "";
     internal int StyleRevision { get; private set; }
+    internal bool BakedDriverHidden => _bakedDriverHidden;
     internal string GlowId { get; private set; } = "";
     internal float DamageScale => 1f - .06f * _armor;
 
@@ -157,12 +160,25 @@ public partial class Kart
     public int GetMissingPanels() => _panels.Missing;
     public Vector4 GetCabDents() => _panels.Dents;
 
-    private int HiddenPanels(int missing)
+    private int HiddenPanels(int missing, bool includeBakedDriver = true)
     {
         int mask = missing | HiddenKits((missing & (1 << 2)) != 0 ? 0 : _engine, _tires,
             (missing & (1 << 1)) != 0 ? 0 : _armor);
         if (!ShowTaxiSign) mask |= 1 << 7;
+        if (includeBakedDriver && _bakedDriverHidden) mask |= BakedDriverMask;
         return mask;
+    }
+
+    /// <summary>
+    /// Hide the neon cabriolet's baked seated driver while the shared DriverRig
+    /// presents that same character in Gun-Out, Street Stance, return or knockdown.
+    /// Other coach meshes have no group-25 vertices, so the flag is inert there.
+    /// </summary>
+    internal void SetBakedDriverHidden(bool hidden)
+    {
+        if (_bakedDriverHidden == hidden) return;
+        _bakedDriverHidden = hidden;
+        RefreshPanels();
     }
 
     internal ShaderMaterial PreviewFinish(bool damaged)
@@ -177,7 +193,7 @@ public partial class Kart
             sample.Hit(new Vector3(.72f, .26f, 0f), 22f);
         }
         copy.SetShaderParameter("dents", sample.Dents);
-        copy.SetShaderParameter("missing", HiddenPanels(sample.Missing));
+        copy.SetShaderParameter("missing", HiddenPanels(sample.Missing, includeBakedDriver: false));
         copy.SetShaderParameter(DriveParam, Vector4.Zero);
         return copy;
     }
