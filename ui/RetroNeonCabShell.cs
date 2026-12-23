@@ -1473,11 +1473,11 @@ public partial class RetroNeonCabShell : CanvasLayer
         _timerLabel = MakeLabel("03:00", _fontBody, 34, Colors.White, HorizontalAlignment.Center);
         hudRow.AddChild(WrapPill("TimerPill", _timerLabel, Hex("79d8e8"), 136.0f, 54.0f));
 
-        _districtHudLabel = MakeLabel("DOWNTOWN CORE", _fontOrbitron, 18, Hex("79f5fa"), HorizontalAlignment.Left);
+        _districtHudLabel = MakeLabel("DOWNTOWN CORE", _fontOrbitron, 22, Hex("79f5fa"), HorizontalAlignment.Left);
         _districtHudLabel.Name = "DistrictHudLabel";
         _districtHudLabel.MouseFilter = Control.MouseFilterEnum.Ignore;
-        _districtHudLabel.AddThemeColorOverride("font_outline_color", Hex("080c20"));
-        _districtHudLabel.AddThemeConstantOverride("outline_size", 5);
+        _districtHudLabel.AddThemeColorOverride("font_outline_color", Hex("05030c"));
+        _districtHudLabel.AddThemeConstantOverride("outline_size", 7);
 
         CenterContainer objectiveCenter = new()
         {
@@ -1634,24 +1634,60 @@ public partial class RetroNeonCabShell : CanvasLayer
         _passengerSpeechPanel.AddChild(_passengerSpeechLabel);
         screen.AddChild(_passengerSpeechPanel);
 
-        Label shiftTag = _shiftTag = MakeLabel("", _fontBody, 30, Hex("fcd34d"), HorizontalAlignment.Left);
+        Label shiftTag = _shiftTag = MakeLabel("", _fontBody, 32, Hex("fcd34d"), HorizontalAlignment.Left);
         shiftTag.Name = "ShiftTag";
-        shiftTag.AddThemeColorOverride("font_outline_color", Hex("090717"));
-        shiftTag.AddThemeConstantOverride("outline_size", 8);
+        shiftTag.AddThemeColorOverride("font_outline_color", Hex("05030c"));
+        shiftTag.AddThemeConstantOverride("outline_size", 10);
         var routeInfo = new VBoxContainer
         {
-            Name = "RouteInfo", OffsetLeft = 32, OffsetTop = 101,
-            OffsetRight = 735, MouseFilter = Control.MouseFilterEnum.Ignore
+            Name = "RouteInfo",
+            MouseFilter = Control.MouseFilterEnum.Ignore
         };
-        routeInfo.AddThemeConstantOverride("separation", 5);
+        routeInfo.AddThemeConstantOverride("separation", 4);
         routeInfo.AddChild(shiftTag);
+        _districtHudLabel.AddThemeFontSizeOverride("font_size", 22);
+        _districtHudLabel.AddThemeColorOverride("font_outline_color", Hex("05030c"));
+        _districtHudLabel.AddThemeConstantOverride("outline_size", 7);
         routeInfo.AddChild(_districtHudLabel);
-        _paceLabel = MakeLabel("", _fontBody, 32, Hex("79f5fa"), HorizontalAlignment.Left);
+        _paceLabel = MakeLabel("", _fontBody, 34, Hex("79f5fa"), HorizontalAlignment.Left);
         _paceLabel.Name = "RoadSplit";
-        _paceLabel.AddThemeColorOverride("font_outline_color", Hex("090717"));
-        _paceLabel.AddThemeConstantOverride("outline_size", 6);
+        _paceLabel.AddThemeColorOverride("font_outline_color", Hex("05030c"));
+        _paceLabel.AddThemeConstantOverride("outline_size", 8);
         routeInfo.AddChild(_paceLabel);
-        screen.AddChild(routeInfo);
+
+        PanelContainer routeInfoPanel = new()
+        {
+            Name = "RouteInfoPanel",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            AnchorLeft = 0.0f,
+            AnchorTop = 0.0f,
+            AnchorRight = 0.0f,
+            AnchorBottom = 0.0f,
+            OffsetLeft = 32.0f,
+            OffsetTop = 101.0f
+        };
+        StyleBoxFlat routeInfoStyle = new()
+        {
+            BgColor = new Color(0.055f, 0.04f, 0.11f, 0.62f),
+            BorderWidthLeft = 0,
+            BorderWidthTop = 0,
+            BorderWidthRight = 0,
+            BorderWidthBottom = 0,
+            CornerRadiusTopLeft = 8,
+            CornerRadiusTopRight = 8,
+            CornerRadiusBottomLeft = 8,
+            CornerRadiusBottomRight = 8,
+            ContentMarginLeft = 14,
+            ContentMarginRight = 16,
+            ContentMarginTop = 8,
+            ContentMarginBottom = 9,
+            ShadowColor = new Color(0.02f, 0.01f, 0.05f, 0.35f),
+            ShadowSize = 2,
+            ShadowOffset = new Vector2(0, 2)
+        };
+        routeInfoPanel.AddThemeStyleboxOverride("panel", routeInfoStyle);
+        routeInfoPanel.AddChild(routeInfo);
+        screen.AddChild(routeInfoPanel);
 
 
         _countdownLabel = MakeLabel("", _fontOrbitron, 112, Hex("fcd34d"), HorizontalAlignment.Center);
