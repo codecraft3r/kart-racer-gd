@@ -23,6 +23,7 @@ public partial class RivalCombatProbe : RefCounted
             CheckAimError(Check);
             CheckCadenceAndReaction(Check);
             CheckTargetRules(Check);
+            CheckBlastSource(Check);
         }
         catch (Exception ex)
         {
@@ -131,6 +132,14 @@ public partial class RivalCombatProbe : RefCounted
         check(ShouldDuck(hasWeapon: true, hasTarget: true, inRange: false, blockedGraceSeconds: 0.5f), "duck when out of range past grace");
         check(ShouldDuck(hasWeapon: true, hasTarget: true, inRange: true, blockedGraceSeconds: 0.5f), "duck when cover blocks past grace");
         check(!ShouldDuck(hasWeapon: true, hasTarget: true, inRange: true, blockedGraceSeconds: 0.2f), "remain in gun-out while blocked briefly");
+    }
+
+    private static void CheckBlastSource(Action<bool, string> check)
+    {
+        check(CombatDirector.IsLocalBlastSource(1, 1), "local blast confirm accepts the local shooter");
+        check(!CombatDirector.IsLocalBlastSource(1, 100), "local blast confirm rejects a Rival shooter");
+        check(!CombatDirector.IsLocalBlastSource(1, 0), "local blast confirm rejects an unknown source");
+        check(!CombatDirector.IsLocalBlastSource(0, 0), "local blast confirm rejects missing local peer");
     }
 
     private static bool IsValidHostileTarget(bool isSelf, bool isAi, int health)

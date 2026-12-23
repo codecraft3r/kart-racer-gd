@@ -80,6 +80,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
     private Node _batchParent;
     private Material _pendingStageMaterial;
     private bool _hiddenByPresentation;
+    private int _prewarmCursor;
 
     public int LandmarkCount => _landmarks.Count;
     public int DamagedCount
@@ -129,6 +130,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
 
     public override void _PhysicsProcess(double delta)
     {
+        using var perf = PerfProbe.Measure(PerfHotspot.DestructionTick);
         int processed = 0;
         while (processed < MaxQueuedVisualUpdatesPerTick && _visualQueue.Count > 0)
         {
@@ -164,6 +166,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         _landmarks.Clear();
         _visualQueue.Clear();
         _queuedVisual.Clear();
+        _prewarmCursor = 0;
         ReleaseBatches();
         _collisionShapeDirty = false;
         SetPhysicsProcess(false);
@@ -296,6 +299,62 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
     public Vector3 GetLandmarkPosition(int index) => index >= 0 && index < _landmarks.Count ? _landmarks[index].WorldPosition : Vector3.Zero;
     public string GetKindForIndex(int index) => index >= 0 && index < _landmarks.Count ? _landmarks[index].Kind : string.Empty;
     public bool IsRegisteredCollisionBody(Node node) => node != null && node == _collisionBody;
+
+    /// <summary>
+    /// Prewarms up to <paramref name="budget"/> damage-stage landmark meshes (stages 1-3)
+    /// for configured landmark kinds into the shared static cache. Returns meshes built.
+    /// Recommended parent call site: after landmarks are configured/added during track setup,
+    /// call repeatedly across setup frames/ticks (budget 1-2) until
+    /// <see cref="IsStageMeshCacheWarmed"/> is true. Do not call from damage resolution.
+    /// </summary>
+    public int PrewarmStageMeshes(int budget = 1)
+    {
+        if (budget <= 0 || _landmarks.Count == 0)
+            return 0;
+
+        int builtNow = 0;
+        int scanned = 0;
+        while (scanned < _landmarks.Count && builtNow < budget)
+        {
+            int idx = _prewarmCursor % _landmarks.Count;
+            _prewarmCursor = (_prewarmCursor + 1) % _landmarks.Count;
+            scanned++;
+            LandmarkRecord l = _landmarks[idx];
+            if (string.IsNullOrEmpty(l.Kind) || LandmarkStageKit.HasAllDamageStages(l.Kind))
+                continue;
+            builtNow += LandmarkStageKit.PrewarmKind(l.Kind, l.SourceBounds, budget - builtNow);
+        }
+
+        return builtNow;
+    }
+
+    /// <summary>True when all damage-stage meshes for configured landmark kinds are cached.</summary>
+    public bool IsStageMeshCacheWarmed()
+    {
+        for (int i = 0; i < _landmarks.Count; i++)
+        {
+            string kind = _landmarks[i].Kind;
+            if (!string.IsNullOrEmpty(kind) && !LandmarkStageKit.HasAllDamageStages(kind))
+                return false;
+        }
+        return _landmarks.Count > 0;
+    }
+
+    /// <summary>Number of cached landmark damage-stage meshes (stages 1-3).</summary>
+    public int WarmedDamageStageMeshCount() => LandmarkStageKit.WarmedDamageStageCount;
+
+    /// <summary>Total landmark damage-stage meshes targeted by prewarm (unique kinds * 3).</summary>
+    public int DamageStageMeshTargetCount()
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < _landmarks.Count; i++)
+            if (!string.IsNullOrEmpty(_landmarks[i].Kind))
+                seen.Add(_landmarks[i].Kind);
+        return seen.Count * (LandmarkStageKit.StageCount - 1);
+    }
+
+    /// <summary>Total cached landmark stage meshes including stage 0 entries built on demand.</summary>
+    public int CachedStageMeshCount() => LandmarkStageKit.CachedMeshCount;
 
     public DamageResult ApplyDamageToIndexForTest(int index, int damage, DamageType type = DamageType.Ballistic, int shotId = 1)
     {

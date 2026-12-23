@@ -69,21 +69,30 @@ public sealed class CombatTouchControls
         float scale = Mathf.Clamp(Mathf.Min(size.X, size.Y) / 720.0f, 0.75f, 1.35f);
         float margin = 28.0f * scale;
 
-        float fireW = 170.0f * scale;
-        float fireH = 170.0f * scale;
-        _fireRect = new Rect2(size.X - margin - fireW, size.Y - margin - fireH, fireW, fireH);
+        // Keep FIRE clear of the retro speedometer in the bottom-right corner.
+        // The gap is in unscaled HUD pixels because the shell's gauge has a fixed
+        // 228 px footprint at the right edge across supported landscape sizes.
+        float fireSide = 162.0f * scale;
+        float rightReserve = 228.0f * scale;
+        float fireLeft = size.X - rightReserve - fireSide;
+        _fireRect = new Rect2(fireLeft, size.Y - margin - fireSide, fireSide, fireSide);
 
-        float cabW = 132.0f * scale;
-        float cabH = 112.0f * scale;
-        _exitRect = new Rect2(margin, size.Y - margin - cabH, cabW, cabH);
+        // The left action row sits just right of the 225 px street radar and
+        // above the centred bottom objective pill, so it never covers either.
+        const float leftX = 268.0f;
+        float available = Mathf.Max(180.0f, fireLeft - leftX - 16.0f);
+        float clusterScale = Mathf.Clamp(available / (396.0f * scale), 0.65f, 1.0f);
+        float cabW = 132.0f * scale * clusterScale;
+        float cabH = 76.0f * scale * clusterScale;
+        float smallW = 118.0f * scale * clusterScale;
+        float smallH = 76.0f * scale * clusterScale;
+        float gap = 14.0f * scale * clusterScale;
+        float rowY = size.Y - margin - (100.0f * scale) - cabH;
+        _exitRect = new Rect2(leftX, rowY, cabW, cabH);
 
-        float smallW = 118.0f * scale;
-        float smallH = 72.0f * scale;
-        float leftX = margin;
-        float gadgetX = leftX + cabW + (18.0f * scale);
-        float bottomY = size.Y - margin - cabH;
-        _reloadRect = new Rect2(leftX, bottomY - (18.0f * scale) - smallH, smallW, smallH);
-        _gadgetRect = new Rect2(gadgetX, bottomY - (18.0f * scale) - smallH, smallW, smallH);
+        float reloadX = leftX + cabW + gap;
+        _reloadRect = new Rect2(reloadX, rowY, smallW, smallH);
+        _gadgetRect = new Rect2(reloadX + smallW + gap, rowY, smallW, smallH);
     }
 
     public bool IsAimZone(Vector2 position, Vector2 size)

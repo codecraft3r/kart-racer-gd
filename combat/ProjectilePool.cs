@@ -39,6 +39,8 @@ public partial class ProjectilePool : Node3D
     public struct BlastResolvedEvent
     {
         public int ShotId;
+        public int SourceActorId;
+        public int SourcePeerId;
         public string WeaponId;
         public Vector3 Origin;
         public int RootsApplied;
@@ -334,6 +336,8 @@ public partial class ProjectilePool : Node3D
         BlastResolved?.Invoke(new BlastResolvedEvent
         {
             ShotId = request.ShotId,
+            SourceActorId = request.ShooterActorId,
+            SourcePeerId = request.ShooterPeerId,
             WeaponId = request.Stats?.Id ?? string.Empty,
             Origin = origin,
             RootsApplied = rootsApplied,

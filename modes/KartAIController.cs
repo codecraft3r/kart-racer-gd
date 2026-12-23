@@ -62,6 +62,13 @@ public partial class KartAIController : Node
         CallDeferred(nameof(AttachRivalLabel));
     }
 
+    public override void _ExitTree()
+    {
+        if (_kart != null && GodotObject.IsInstanceValid(_kart))
+            RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
+        _kart = null;
+    }
+
     public void SyncArchetypeLabel()
     {
         if (_kart == null || _rivalLabel == null)
@@ -570,13 +577,30 @@ public partial class KartAIController : Node
 
     private void BeginGunOutDuck(bool immediate = false)
     {
+        if (_kart == null || !GodotObject.IsInstanceValid(_kart))
+            return;
+        if (immediate)
+        {
+            _gunOutState = RivalGunOutState.Driving;
+            _gunOutTargetPeerId = -1;
+            _gunOutDuckTimer = 0.0f;
+            _gunOutReactionTimer = 0.0f;
+            _gunOutBlockedGrace = 0.0f;
+            _gunOutOutOfRangeGrace = 0.0f;
+            RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
+            return;
+        }
         if (_gunOutState == RivalGunOutState.Driving)
         {
             RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
             return;
         }
+        // Do not restart an in-progress duck while the out-of-range grace keeps
+        // accumulating; the timer must be allowed to finish and return to Driving.
+        if (_gunOutState == RivalGunOutState.Ducking)
+            return;
         _gunOutState = RivalGunOutState.Ducking;
-        _gunOutDuckTimer = immediate ? 0.0f : 0.18f;
+        _gunOutDuckTimer = 0.18f;
         _gunOutReactionTimer = 0.0f;
         _gunOutBlockedGrace = 0.0f;
     }

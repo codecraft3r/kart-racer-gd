@@ -179,6 +179,49 @@ public partial class LandmarkDestructionProbe : RefCounted
         Check(Mathf.Abs(topYReset - 31f) < 0.05f, "ResetAll restores collision shape");
         Check(field.PendingVisualCount == 0, "ResetAll clears visual queue");
 
+        // Stage-mesh prewarm: bounded incremental warm fills cache without creating stage nodes.
+        LandmarkStageKit.ReleaseCaches();
+        Check(LandmarkStageKit.CachedMeshCount == 0, "ReleaseCaches clears landmark stage mesh cache");
+        Aabb measureBounds = new Aabb(new Vector3(-1f, 0f, -1f), new Vector3(2f, 8f, 2f));
+        long coldTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        LandmarkStageKit.GetMesh("steam_clock", 1, measureBounds);
+        coldTicks = System.Diagnostics.Stopwatch.GetTimestamp() - coldTicks;
+        long warmTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        LandmarkStageKit.GetMesh("steam_clock", 1, measureBounds);
+        warmTicks = System.Diagnostics.Stopwatch.GetTimestamp() - warmTicks;
+        double tickMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        GD.Print($"MEASURE: landmark_stage_mesh cold_ms={coldTicks * tickMs:F3} warm_ms={warmTicks * tickMs:F3} cached={LandmarkStageKit.CachedMeshCount}");
+        LandmarkStageKit.ReleaseCaches();
+        int target = field.DamageStageMeshTargetCount();
+        Check(target == 9, "landmark damage-stage prewarm target is 9 (3 kinds * 3 stages)");
+        int totalBuilt = 0;
+        int steps = 0;
+        int safety = 0;
+        while (!field.IsStageMeshCacheWarmed() && safety++ < 200)
+        {
+            int built = field.PrewarmStageMeshes(1);
+            totalBuilt += built;
+            steps++;
+            Check(built <= 1, "landmark prewarm step is bounded");
+            if (built == 0)
+                break;
+        }
+        Check(field.IsStageMeshCacheWarmed(), "landmark prewarm warms all damage-stage meshes");
+        Check(field.WarmedDamageStageMeshCount() == target, "landmark warmed damage-stage count matches target");
+        Check(totalBuilt == target, "landmark prewarm builds exactly target mesh count");
+        Check(steps > 1, "landmark prewarm completes incrementally across multiple steps");
+
+        int cachedBeforeHit = field.CachedStageMeshCount();
+        field.ApplyDamageToIndexForTest(0, 50, DamageType.Explosive, 9000); // 60 dmg -> health 120/180 = stage 1
+        field.DebugForceProcessVisualQueue(4);
+        Check(field.GetStageForIndex(0) == 1, "warmed landmark first hit still reaches stage 1");
+        Check(field.CachedStageMeshCount() == cachedBeforeHit, "warmed landmark hit does not build new stage meshes");
+        field.ResetAll();
+        Check(field.GetStageForIndex(0) == 0 && field.DamagedCount == 0, "ResetAll clears landmark damage state after warmed hit");
+        Check(field.IsStageMeshCacheWarmed(), "ResetAll keeps warmed landmark mesh cache");
+        LandmarkStageKit.ReleaseCaches();
+        Check(LandmarkStageKit.CachedMeshCount == 0, "ReleaseCaches clears landmark stage mesh cache after warm");
+
         DamageService.UnregisterPointResolver(field);
         DamageService.UnregisterPointResolver(field2);
 

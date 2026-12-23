@@ -212,6 +212,49 @@ public partial class CityStructureProbe : RefCounted
             "client replica application does not echo a server stage event");
         field.ResetAll();
 
+        // Stage-mesh prewarm: bounded incremental warm fills cache without creating stage nodes.
+        CityBlockStageKit.ReleaseCaches();
+        Check(CityBlockStageKit.CachedMeshCount == 0, "ReleaseCaches clears city stage mesh cache");
+        long coldTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        CityBlockStageKit.GetMesh(0, 1);
+        coldTicks = System.Diagnostics.Stopwatch.GetTimestamp() - coldTicks;
+        long warmTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        CityBlockStageKit.GetMesh(0, 1);
+        warmTicks = System.Diagnostics.Stopwatch.GetTimestamp() - warmTicks;
+        double tickMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        GD.Print($"MEASURE: city_stage_mesh cold_ms={coldTicks * tickMs:F3} warm_ms={warmTicks * tickMs:F3} cached={CityBlockStageKit.CachedMeshCount}");
+        CityBlockStageKit.ReleaseCaches();
+        int target = field.DamageStageMeshTargetCount();
+        Check(target == 36, "city damage-stage prewarm target is 36 (12 variants * 3 stages)");
+        int totalBuilt = 0;
+        int steps = 0;
+        int safety = 0;
+        while (!field.IsStageMeshCacheWarmed() && safety++ < 200)
+        {
+            int built = field.PrewarmStageMeshes(2);
+            totalBuilt += built;
+            steps++;
+            Check(built <= 2, "city prewarm step is bounded");
+            if (built == 0)
+                break;
+        }
+        Check(field.IsStageMeshCacheWarmed(), "city prewarm warms all damage-stage meshes");
+        Check(field.WarmedDamageStageMeshCount() == target, "city warmed damage-stage count matches target");
+        Check(totalBuilt == target, "city prewarm builds exactly target mesh count");
+        Check(steps > 1, "city prewarm completes incrementally across multiple steps");
+
+        // Warmed first-hit path: no new mesh builds when damage triggers stage batch.
+        int cachedBeforeHit = field.CachedStageMeshCount();
+        field.ApplyDamageToIndexForTest(0, 50, DamageType.Explosive, 9000); // 60 dmg -> health 160/220 = stage 1
+        field.DebugForceProcessVisualQueue(4);
+        Check(field.GetStageForIndex(0) == 1, "warmed city first hit still reaches stage 1");
+        Check(field.CachedStageMeshCount() == cachedBeforeHit, "warmed city hit does not build new stage meshes");
+        field.ResetAll();
+        Check(field.GetStageForIndex(0) == 0 && field.DamagedCount == 0, "ResetAll clears city damage state after warmed hit");
+        Check(field.IsStageMeshCacheWarmed(), "ResetAll keeps warmed city mesh cache");
+        CityBlockStageKit.ReleaseCaches();
+        Check(CityBlockStageKit.CachedMeshCount == 0, "ReleaseCaches clears city stage mesh cache after warm");
+
         DamageService.UnregisterPointResolver(field);
         DamageService.UnregisterPointResolver(field2);
         DamageService.UnregisterPointResolver(blastField);

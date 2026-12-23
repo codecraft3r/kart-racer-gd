@@ -14,6 +14,7 @@ internal static class CityBlockStageKit
     private static readonly ArrayMesh[] Cache = new ArrayMesh[CityBlockKit.VariantCount * StageCount];
     private static readonly bool[] Built = new bool[CityBlockKit.VariantCount * StageCount];
     private static readonly object Lock = new();
+    private static int _prewarmCursor;
 
     internal static ArrayMesh GetMesh(int variant, int stage)
     {
@@ -31,12 +32,85 @@ internal static class CityBlockStageKit
         }
     }
 
+    /// <summary>
+    /// Builds up to <paramref name="budget"/> uncached damage-stage meshes (stages 1-3 for
+    /// all variants). Returns the number of meshes built this call. Call repeatedly (e.g. once
+    /// per frame during setup) to avoid a single-frame stall; safe to call after full warm.
+    /// </summary>
+    internal static int PrewarmStep(int budget = 1)
+    {
+        int builtNow = 0;
+        int total = CityBlockKit.VariantCount * (StageCount - 1);
+        if (budget <= 0 || total <= 0)
+            return 0;
+
+        for (int scanned = 0; scanned < total && builtNow < budget; scanned++)
+        {
+            int cursor = _prewarmCursor % total;
+            _prewarmCursor = (cursor + 1) % total;
+            int variant = cursor / (StageCount - 1);
+            int stage = 1 + (cursor % (StageCount - 1)); // stages 1-3 only
+            int key = variant * StageCount + stage;
+
+            bool needsBuild = false;
+            lock (Lock)
+                needsBuild = !Built[key];
+            if (!needsBuild)
+                continue;
+
+            // Build outside lock? Build() is pure; store under lock.
+            ArrayMesh mesh = Build(variant, stage);
+            lock (Lock)
+            {
+                if (!Built[key])
+                {
+                    Cache[key] = mesh;
+                    Built[key] = true;
+                    builtNow++;
+                }
+            }
+        }
+
+        return builtNow;
+    }
+
+    internal static bool IsWarmed()
+    {
+        lock (Lock)
+        {
+            for (int variant = 0; variant < CityBlockKit.VariantCount; variant++)
+                for (int stage = 1; stage < StageCount; stage++)
+                    if (!Built[variant * StageCount + stage])
+                        return false;
+        }
+        return true;
+    }
+
+    internal static int WarmedDamageStageCount
+    {
+        get
+        {
+            int count = 0;
+            lock (Lock)
+            {
+                for (int variant = 0; variant < CityBlockKit.VariantCount; variant++)
+                    for (int stage = 1; stage < StageCount; stage++)
+                        if (Built[variant * StageCount + stage] && Cache[variant * StageCount + stage] != null)
+                            count++;
+            }
+            return count;
+        }
+    }
+
+    internal static int DamageStageMeshCount => CityBlockKit.VariantCount * (StageCount - 1);
+
     internal static void ReleaseCaches()
     {
         lock (Lock)
         {
             Array.Clear(Cache, 0, Cache.Length);
             Array.Clear(Built, 0, Built.Length);
+            _prewarmCursor = 0;
         }
     }
 

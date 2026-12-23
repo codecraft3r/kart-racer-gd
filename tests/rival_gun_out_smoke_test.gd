@@ -131,6 +131,37 @@ func _run() -> void:
 	_check(saw_second_shot, "rival fired a second shot through shared AI cadence")
 	_check(nodes_after_second - nodes_after_first <= 4, "no unbounded per-shot node growth after lazy setup (%d -> %d, initial lazy %d -> %d)" % [nodes_after_first, nodes_after_second, nodes_before, nodes_after_first])
 
+	# Semi-auto weapons need a fresh trigger edge for every AI shot; otherwise the
+	# first shell succeeds and every later retry is declined as consume_failed.
+	gm.call("TryPurchaseRepair", 1, 0)
+	_check(bool(gm.call("EquipWeapon", 100, "side_flak", 1)), "EquipWeapon grants rival semi-auto side_flak")
+	await _wait_physics_frames(2)
+	var semi_before := int(director.call("GetAiShotCount"))
+	var semi_first := false
+	for _i in 150:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
+		if int(director.call("GetAiShotCount")) > semi_before:
+			semi_first = true
+			break
+	_check(semi_first, "semi-auto rival fired its first Curbside Special shot")
+	var semi_second := false
+	for _i in 210:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
+		if int(director.call("GetAiShotCount")) > semi_before + 1:
+			semi_second = true
+			break
+	_check(semi_second, "semi-auto rival fired a second Curbside Special shot")
+	var semi_weapon: Dictionary = _probe.call("ObservePeerWeapon", _scene, 100)
+	_check(int(semi_weapon.get("weapon_ammo", 999)) <= 4, "semi-auto rival consumed two shells from the real runtime")
+	gm.call("TryPurchaseRepair", 1, 0)
+	await _wait_physics_frames(2)
+
 	# Out of range causes duck/return.
 	player.global_position = Vector3(-6.0, 0.5, 120.0)
 	for _i in 60:
@@ -139,7 +170,7 @@ func _run() -> void:
 		rival.set("linear_velocity", Vector3.ZERO)
 		await _wait_physics_frames(1)
 	var state_out_of_range := int(ai_controller.call("GetGunOutState"))
-	_check(state_out_of_range == 0 or state_out_of_range == 3, "out of range causes duck/return to driving (state=%d)" % state_out_of_range)
+	_check(state_out_of_range == 0, "out of range finishes duck and returns to driving (state=%d)" % state_out_of_range)
 
 	# Stunned rival ducks.
 	player.global_position = player_home
@@ -160,7 +191,7 @@ func _run() -> void:
 		rival.rotation = Vector3.ZERO
 		rival.set("linear_velocity", Vector3.ZERO)
 		await _wait_physics_frames(1)
-	_check(int(ai_controller.call("GetGunOutState")) == 0 or int(ai_controller.call("GetGunOutState")) == 3, "stunned rival ducks/does not fire")
+	_check(int(ai_controller.call("GetGunOutState")) == 0, "stunned rival clears Gun-Out immediately and does not fire")
 
 	# Depleted weapon causes duck/return without legacy fallback.
 	rival.call("ApplyStun", 0.0)
@@ -184,7 +215,7 @@ func _run() -> void:
 	var ai_shots_after_deplete := int(director.call("GetAiShotCount"))
 	await _wait_physics_frames(30)
 	_check(int(director.call("GetAiShotCount")) == ai_shots_after_deplete, "depleted rival does not keep firing")
-	_check(int(ai_controller.call("GetGunOutState")) == 0 or int(ai_controller.call("GetGunOutState")) == 3, "depleted rival ducks/returns")
+	_check(int(ai_controller.call("GetGunOutState")) == 0, "depleted rival clears Gun-Out immediately")
 
 	await _finish()
 

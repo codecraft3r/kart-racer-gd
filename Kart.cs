@@ -191,10 +191,13 @@ public partial class Kart : RigidBody3D, IDamageReceiver
     {
         get
         {
-            if (!_destructionHullKnown || _destructionHullCeiling <= 0)
+            int ceiling = Mathf.Max(
+                _destructionHullCeiling,
+                GameManager.Instance?.GetPlayerMaxHealth(OwnerPeerId) ?? 100);
+            if (ceiling <= 0)
                 return 1.0f;
-            int health = GameManager.Instance?.GetPlayerHealth(OwnerPeerId) ?? _destructionHullCeiling;
-            return Mathf.Clamp(health / (float)_destructionHullCeiling, 0.0f, 1.0f);
+            int health = GameManager.Instance?.GetPlayerHealth(OwnerPeerId) ?? ceiling;
+            return Mathf.Clamp(health / (float)ceiling, 0.0f, 1.0f);
         }
     }
 
@@ -1752,7 +1755,10 @@ public partial class Kart : RigidBody3D, IDamageReceiver
             return DamageResult.Rejected(DamageRootId, hit.PartId, CombatSurface.VehicleHull);
         }
 
-        _destructionHullCeiling = Mathf.Max(_destructionHullCeiling, before);
+        // Use the authored hull maximum (not the first weapon-damaged sample) so
+        // ram/fall damage taken earlier never shrinks the staged-destruction scale.
+        _destructionHullCeiling = Mathf.Max(Mathf.Max(_destructionHullCeiling, before),
+            GameManager.Instance.GetPlayerMaxHealth(OwnerPeerId));
         _destructionHullKnown = true;
         int cabGeneration = _panels.Generation;
         GameManager.Instance.ApplyVehicleDamageFrom(OwnerPeerId, hit.Damage, attackerId);
@@ -1790,7 +1796,13 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         if (_finish == null)
             return;
 
-        Vector3 contact = ToLocal(hit.ImpactPoint);
+        // Blast hits report the target origin as ImpactPoint; project the contact
+        // back along the blast direction to the hull side facing the explosion so
+        // rear/side/roof hits localize like direct hits.
+        Vector3 contactWorld = hit.ImpactPoint;
+        if (hit.FromBlast && hit.Direction.LengthSquared() > 0.0001f)
+            contactWorld -= hit.Direction.Normalized() * 1.35f;
+        Vector3 contact = ToLocal(contactWorld);
         VehicleDamageEvent damage = _panels.Destruction.Apply(new VehicleDamageInput
         {
             LocalImpactPoint = contact,

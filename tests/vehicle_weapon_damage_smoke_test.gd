@@ -172,6 +172,26 @@ func _run() -> void:
 	_check(int(player.call("GetMissingPanels")) == 0, "ResetForRun restores every panel")
 	_check(player.call("GetCabDents") == Vector4.ZERO, "ResetForRun clears cab dents")
 
+	# --- Blast contacts localize to the side facing the explosion ----------------
+	var rear_blast: Dictionary = _destruction_probe.call("ApplyBlastWeaponHit", player, 20, Vector3(0.0, 0.2, -7.0))
+	var rear_dents: Vector4 = player.call("GetCabDents")
+	_check(bool(rear_blast.get("applied", false)), "rear blast hit applies through DamageService")
+	_check(int(rear_blast.get("zone", -1)) == 1, "rear blast localizes to rear zone (got %d)" % int(rear_blast.get("zone", -1)))
+	_check(rear_dents.y > 0.0 and rear_dents.x == 0.0, "rear blast dents only the rear slot, dents=%s" % rear_dents)
+	player.call("RestoreCab")
+	gm.call("TryPurchaseRepair", 1, 0)
+	await _wait_frames(1)
+
+	# --- Ram damage before the first weapon hit keeps the authored hull ceiling ---
+	gm.call("ApplyVehicleDamageFrom", 1, 60, 0)
+	_check(int(gm.call("GetPlayerHealth", 1)) == 40, "ram damage reduced hull to 40 before weapon hit")
+	var after_ram_hit: Dictionary = _destruction_probe.call("ApplyWeaponHit", player, 5, DAMAGE_BALLISTIC, Vector3(0.0, 0.25, 1.4), 999)
+	_check(bool(after_ram_hit.get("applied", false)), "weapon hit after ram damage applies")
+	_check(int(player.call("GetVehicleDestructionStage")) >= 2, "weapon hit after ram uses full-hull staging, stage=%d" % int(player.call("GetVehicleDestructionStage")))
+	_check(absf(float(player.call("GetHullFraction")) - 0.35) < 0.01, "hull fraction stays relative to authored max hull, got %.2f" % float(player.call("GetHullFraction")))
+	gm.call("TryPurchaseRepair", 1, 0)
+	await _wait_frames(1)
+
 	# --- Crown Victoria GLB receiver -------------------------------------------
 	var crown: Dictionary = _destruction_probe.call("ApplyCrownWeaponHit", player, 95, DAMAGE_EXPLOSIVE, Vector3(0.0, 0.35, 1.2))
 	_check(not crown.has("error"), "Crown Victoria GLB receiver ran: %s" % crown.get("error", "ok"))

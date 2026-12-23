@@ -422,6 +422,27 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
 
     public float GetBuildingHeight(int index) => index >= 0 && index < _buildings.Count ? _buildings[index].FullHeight : 0.0f;
 
+    /// <summary>
+    /// Prewarms up to <paramref name="budget"/> damage-stage city block meshes (stages 1-3,
+    /// all variants) into the shared static cache. Returns meshes built this call.
+    /// Recommended parent call site: after city destruction is configured/registered during
+    /// track setup, call repeatedly across setup frames/ticks (budget 1-4) until
+    /// <see cref="IsStageMeshCacheWarmed"/> is true. Do not call from damage resolution.
+    /// </summary>
+    public int PrewarmStageMeshes(int budget = 1) => CityBlockStageKit.PrewarmStep(budget);
+
+    /// <summary>True when all damage-stage city meshes (stages 1-3, all variants) are cached.</summary>
+    public bool IsStageMeshCacheWarmed() => CityBlockStageKit.IsWarmed();
+
+    /// <summary>Number of cached damage-stage city meshes (stages 1-3, all variants).</summary>
+    public int WarmedDamageStageMeshCount() => CityBlockStageKit.WarmedDamageStageCount;
+
+    /// <summary>Total damage-stage city meshes targeted by prewarm (stages 1-3, all variants).</summary>
+    public int DamageStageMeshTargetCount() => CityBlockStageKit.DamageStageMeshCount;
+
+    /// <summary>Total cached city stage meshes including stage 0 entries built on demand.</summary>
+    public int CachedStageMeshCount() => CityBlockStageKit.CachedMeshCount;
+
     public int FindNearestBuildingIndex(Vector3 point)
     {
         int best = -1;

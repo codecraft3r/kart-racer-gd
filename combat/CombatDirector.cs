@@ -51,6 +51,21 @@ public partial class CombatDirector : Node
         _aimInput.SuspendAssist(2.0f);
     }
     public int GetAimInputMode() => (int)_aimInput.Mode;
+    /// <summary>GDScript-callable control centre for input tests and rendered galleries.</summary>
+    public Vector2 GetTouchControlCenter(int kind)
+    {
+        Vector2 size = GetViewport()?.GetVisibleRect().Size ?? Vector2.Zero;
+        _touchControls.EnsureLayout(size);
+        Rect2 rect = (CombatTouchControls.ControlKind)kind switch
+        {
+            CombatTouchControls.ControlKind.Fire => _touchControls.FireRect,
+            CombatTouchControls.ControlKind.ExitCab => _touchControls.ExitRect,
+            CombatTouchControls.ControlKind.Reload => _touchControls.ReloadRect,
+            CombatTouchControls.ControlKind.Gadget => _touchControls.GadgetRect,
+            _ => default,
+        };
+        return rect.GetCenter();
+    }
     public int GetBreakableCount() => Destructibles != null ? Destructibles.RegisteredPropCount : 0;
     public int GetBrokenBreakableCount() => Destructibles != null ? Destructibles.BrokenPropCount : 0;
     public int GetActiveDebrisCount() => Destructibles != null ? Destructibles.ActiveDebrisCount : 0;
@@ -2065,6 +2080,10 @@ public partial class CombatDirector : Node
             return false;
         }
 
+        // AI attempts are fresh trigger pulls; cadence is enforced by the controller
+        // and weapon cooldown. Without clearing the held edge, non-automatic weapons
+        // consume once and every later retry reports consume_failed.
+        runtime.UpdateHeldState(false);
         if (!runtime.TryConsumeShot(true, true))
         {
             LastAiDeclineReason = "consume_failed";
@@ -2544,26 +2563,26 @@ public partial class CombatDirector : Node
     private void OnBlastResolved(ProjectilePool.BlastResolvedEvent evt)
     {
         AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, evt.Origin, 1.2f, (float)GD.RandRange(0.93, 1.07), 120.0f);
-        if (_localKart != null && GodotObject.IsInstanceValid(_localKart) && _localKart.GlobalPosition.DistanceSquaredTo(evt.Origin) < 28.0f * 28.0f)
+        bool hasLocalKart = _localKart != null && GodotObject.IsInstanceValid(_localKart);
+        if (hasLocalKart && _localKart.GlobalPosition.DistanceSquaredTo(evt.Origin) < 28.0f * 28.0f)
         {
             (GetViewport()?.GetCamera3D() as TrackCamera)?.AddTrauma(0.45f);
         }
-        bool localBlast = _localKart != null && GodotObject.IsInstanceValid(_localKart);
-        if (_network != null && Multiplayer.IsServer())
+        int sourcePeer = evt.SourcePeerId;
+        if (_network != null && Multiplayer.IsServer() && sourcePeer <= 0)
+            sourcePeer = _network.SourcePeerForShot(evt.ShotId);
+        bool localBlast = hasLocalKart && IsLocalBlastSource(_localKart.OwnerPeerId, sourcePeer);
+        if (_network != null && Multiplayer.IsServer() && _game?.GetKart(sourcePeer) is { IsAI: false })
         {
-            int sourcePeer = _network.SourcePeerForShot(evt.ShotId);
-            localBlast = sourcePeer > 0 && sourcePeer == _localKart.OwnerPeerId;
-            if (sourcePeer > 0 && _game?.GetKart(sourcePeer) is { IsAI: false })
-                _network.BroadcastBlast(sourcePeer, evt.ShotId, evt.WeaponId, evt.Origin, evt.RootsApplied, evt.TotalDamageApplied);
-        }
-        else if (_network != null)
-        {
-            // Clients get blast replay visuals; no authoritative source mapping here.
-            localBlast = false;
+            _network.BroadcastBlast(sourcePeer, evt.ShotId, evt.WeaponId, evt.Origin, evt.RootsApplied, evt.TotalDamageApplied);
         }
         if (localBlast && evt.RootsApplied > 0)
             _hud?.ConfirmHit(false);
     }
+
+    /// <summary>Pure source filter for blast hit confirmation (player vs Rival/unknown).</summary>
+    public static bool IsLocalBlastSource(int localPeerId, int sourcePeerId)
+        => localPeerId > 0 && sourcePeerId > 0 && localPeerId == sourcePeerId;
 
     private void UpdatePointerCapture(bool controls, bool aimHeld)
     {

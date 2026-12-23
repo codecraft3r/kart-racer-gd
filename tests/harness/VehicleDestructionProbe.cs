@@ -107,6 +107,68 @@ public partial class VehicleDestructionProbe : RefCounted
         return result;
     }
 
+    /// <summary>Applies a real explosive blast hit whose reported point is the target origin.</summary>
+    public Godot.Collections.Dictionary ApplyBlastWeaponHit(Kart target, int damage, Vector3 localBlastOrigin)
+    {
+        var result = new Godot.Collections.Dictionary();
+        if (target == null || !GodotObject.IsInstanceValid(target))
+        {
+            result["error"] = "invalid target";
+            return result;
+        }
+
+        DamageService service = CombatDirector.Instance?.Damage;
+        bool ownsService = false;
+        if (service == null)
+        {
+            service = new DamageService { Name = "ProbeBlastDamageService" };
+            service.Initialize();
+            ownsService = true;
+        }
+        try
+        {
+            Vector3 worldOrigin = target.ToGlobal(localBlastOrigin);
+            Vector3 direction = target.GlobalPosition - worldOrigin;
+            if (direction.LengthSquared() < 0.0001f)
+                direction = Vector3.Down;
+            else
+                direction = direction.Normalized();
+
+            var hit = new HitInfo
+            {
+                Origin = worldOrigin,
+                ImpactPoint = target.GlobalPosition,
+                Normal = -direction,
+                Direction = direction,
+                TargetVelocity = target.LinearVelocity,
+                Impulse = 0.0f,
+                SelfDamageScale = 1.0f,
+                Damage = damage,
+                Type = DamageType.Explosive,
+                SourceActorId = 999,
+                SourcePeerId = 999,
+                WeaponId = WeaponCatalog.ProblemRpg,
+                ShotId = ++_nextShotId,
+                DamageRootId = target.DamageRootId,
+                PartId = -1,
+                FromBlast = true
+            };
+
+            DamageResult applied = service.ApplyHit(target, in hit, -1, dedupe: false);
+            result["applied"] = applied.Applied;
+            result["stage"] = (int)target.VehicleDestructionStage;
+            result["zone"] = (int)target.LastVehicleDamageEvent.Zone;
+            result["dents"] = target.GetCabDents();
+            result["remaining_health"] = applied.RemainingHealth;
+        }
+        finally
+        {
+            if (ownsService)
+                service.Free();
+        }
+        return result;
+    }
+
     /// <summary>
     /// Binds a real Crown Victoria GLB receiver to <paramref name="host"/>, applies one
     /// weapon hit, then restores it through ResetDamage.
@@ -199,6 +261,12 @@ public partial class VehicleDestructionProbe : RefCounted
             "positive X classifies as right");
         Check(VehicleDestruction.ClassifyLocalPoint(new Vector3(0f, 1.05f, 0.2f)) == VehicleImpactZone.Roof,
             "high centered point classifies as roof");
+        Check(VehicleDestruction.ClassifyLocalPoint(-new Vector3(0f, 0f, 1f) * 1.35f) == VehicleImpactZone.Rear,
+            "blast contact projection from behind classifies as rear");
+        Check(VehicleDestruction.ClassifyLocalPoint(-new Vector3(1f, 0f, 0f) * 1.35f) == VehicleImpactZone.Left,
+            "blast contact projection from the left classifies as left");
+        Check(VehicleDestruction.ClassifyLocalPoint(-new Vector3(0f, -1f, 0f) * 1.35f) == VehicleImpactZone.Roof,
+            "blast contact projection from above classifies as roof");
 
         var front = new VehicleDestruction();
         VehicleDamageEvent frontEvent = front.Apply(MakeInput(new Vector3(0f, 0.25f, 1.4f), DamageType.Ballistic, 30));

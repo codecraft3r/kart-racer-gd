@@ -86,6 +86,9 @@ public partial class TrackBuilder : Node3D
     private bool _buildingCapacityWarningEmitted;
     private CityBlockDestruction _cityBlockDestruction;
     private LandmarkDestruction _landmarkDestruction;
+    private const int CityStagePrewarmPerTick = 2;
+    private const int LandmarkStagePrewarmPerTick = 1;
+    private bool _stagePrewarmPending;
 
     private readonly struct SceneMeshTransform
     {
@@ -219,6 +222,8 @@ public partial class TrackBuilder : Node3D
             _landmarkDestruction.QueueFree();
             _landmarkDestruction = null;
         }
+        _stagePrewarmPending = false;
+        SetPhysicsProcess(false);
         CityBlockStageKit.ReleaseCaches();
         LandmarkStageKit.ReleaseCaches();
         foreach (MultiMeshInstance3D batchNode in _instancedBatchNodes)
@@ -682,6 +687,11 @@ public partial class TrackBuilder : Node3D
         }
         _landmarkDestruction.AssignDamageRootIds(950000);
         _landmarkDestruction.SetStageBatchMaterial(_landmarkMaterial);
+        _stagePrewarmPending = true;
+        // The main menu pauses the world; run the bounded setup warm while paused
+        // so it finishes before the player starts a run.
+        ProcessMode = ProcessModeEnum.Always;
+        SetPhysicsProcess(true);
 
         if (GetParent()?.GetNodeOrNull<Node3D>("Kart") is { } kart)
             kart.GlobalTransform = _vancouverMap.GetSpawnTransform();
@@ -689,6 +699,40 @@ public partial class TrackBuilder : Node3D
             $"{_vancouverMap.Buildings.Count} procedural buildings, {_vancouverMap.Props.Count} roof props, " +
             $"{_vancouverMap.Palms.Count} palms, {_vancouverMap.Lights.Count} lamps, " +
             $"{_intersectionPositions.Count} intersections, {collisionTriangles.Count / 3} collision triangles, {_vancouverMap.Landmarks.Count} landmarks.");
+    }
+
+    /// <summary>
+    /// Builds the staged destruction mesh cache a little at a time during initial
+    /// scene setup/countdown so the first real blast does not pay the full ~8 ms
+    /// one-time generation cost inside gameplay. Only cache entries are warmed;
+    /// MultiMesh stage batches and nodes stay lazy.
+    /// </summary>
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!_stagePrewarmPending)
+        {
+            SetPhysicsProcess(false);
+            ProcessMode = ProcessModeEnum.Inherit;
+            return;
+        }
+
+        bool cityDone = _cityBlockDestruction == null || !GodotObject.IsInstanceValid(_cityBlockDestruction)
+            || _cityBlockDestruction.IsStageMeshCacheWarmed();
+        bool landmarkDone = _landmarkDestruction == null || !GodotObject.IsInstanceValid(_landmarkDestruction)
+            || _landmarkDestruction.IsStageMeshCacheWarmed();
+
+        if (!cityDone)
+            _cityBlockDestruction.PrewarmStageMeshes(CityStagePrewarmPerTick);
+        if (!landmarkDone)
+            _landmarkDestruction.PrewarmStageMeshes(LandmarkStagePrewarmPerTick);
+
+        if ((cityDone || _cityBlockDestruction.IsStageMeshCacheWarmed())
+            && (landmarkDone || _landmarkDestruction.IsStageMeshCacheWarmed()))
+        {
+            _stagePrewarmPending = false;
+            SetPhysicsProcess(false);
+            ProcessMode = ProcessModeEnum.Inherit;
+        }
     }
 
     /// <summary>

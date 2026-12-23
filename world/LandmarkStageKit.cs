@@ -30,6 +30,81 @@ internal static class LandmarkStageKit
         }
     }
 
+    /// <summary>
+    /// Builds up to <paramref name="budget"/> uncached damage-stage meshes (stages 1-3) for
+    /// <paramref name="kind"/>. Returns meshes built this call. Bounded so callers can spread
+    /// warmup across frames/setup steps without a single-frame stall.
+    /// </summary>
+    internal static int PrewarmKind(string kind, Aabb sourceBounds, int budget = 1)
+    {
+        kind ??= string.Empty;
+        int builtNow = 0;
+        if (budget <= 0)
+            return 0;
+
+        for (int stage = 1; stage < StageCount && builtNow < budget; stage++)
+        {
+            bool needsBuild = false;
+            lock (Lock)
+            {
+                if (!Cache.TryGetValue(kind, out ArrayMesh[] stages))
+                {
+                    stages = new ArrayMesh[StageCount];
+                    Cache[kind] = stages;
+                }
+                needsBuild = stages[stage] == null;
+            }
+            if (!needsBuild)
+                continue;
+
+            ArrayMesh mesh = Build(kind, stage, sourceBounds);
+            lock (Lock)
+            {
+                if (!Cache.TryGetValue(kind, out ArrayMesh[] stages))
+                {
+                    stages = new ArrayMesh[StageCount];
+                    Cache[kind] = stages;
+                }
+                if (stages[stage] == null)
+                {
+                    stages[stage] = mesh;
+                    builtNow++;
+                }
+            }
+        }
+
+        return builtNow;
+    }
+
+    internal static bool HasAllDamageStages(string kind)
+    {
+        kind ??= string.Empty;
+        lock (Lock)
+        {
+            if (!Cache.TryGetValue(kind, out ArrayMesh[] stages))
+                return false;
+            for (int stage = 1; stage < StageCount; stage++)
+                if (stages[stage] == null)
+                    return false;
+            return true;
+        }
+    }
+
+    internal static int WarmedDamageStageCount
+    {
+        get
+        {
+            int count = 0;
+            lock (Lock)
+            {
+                foreach (ArrayMesh[] stages in Cache.Values)
+                    for (int stage = 1; stage < stages.Length; stage++)
+                        if (stages[stage] != null) count++;
+            }
+            return count;
+        }
+    }
+
     internal static void ReleaseCaches()
     {
         lock (Lock)

@@ -56,14 +56,9 @@ func _run() -> void:
 		await process_frame
 
 	var player := gm.call("GetKart", 1) as Node3D
-	# Put one pooled-debris target on the firing line so destruction/debris hotspots
-	# are exercised in the timed window as well as the city structure field.
 	if player != null:
 		var forward: Vector3 = player.global_transform.basis.z.normalized()
 		director.call("SetLocalAimYaw", atan2(forward.x, forward.z))
-		var prop_pos: Vector3 = player.global_position + forward * 8.0
-		prop_pos.y = 0.08
-		director.call("SpawnWorldBreakable", 0, prop_pos, 0.0)
 	var weapons := ["rattle_mg", "side_flak", "problem_rpg"]
 	var weapon_index := 0
 	var next_weapon_ms := 0
@@ -104,6 +99,13 @@ func _run() -> void:
 			shots_warm = int(director.call("GetShotCount"))
 			broken_start = int(director.call("GetBrokenBreakableCount"))
 			_probe.call("ResetPerfProbe")
+			# Spawn the pooled-debris target at the start of the measured window;
+			# spawning before warmup let it die before any timed destruction sample.
+			if player != null:
+				var prop_forward: Vector3 = player.global_transform.basis.z.normalized()
+				var prop_pos: Vector3 = player.global_position + prop_forward * 8.0
+				prop_pos.y = 0.08
+				director.call("SpawnWorldBreakable", 0, prop_pos, 0.0)
 		if Time.get_ticks_msec() >= next_weapon_ms:
 			weapon_index = (weapon_index + 1) % weapons.size()
 			gm.call("EquipWeapon", 1, weapons[weapon_index], 1)

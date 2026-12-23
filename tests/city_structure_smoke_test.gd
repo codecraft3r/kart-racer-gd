@@ -45,6 +45,13 @@ func _run() -> void:
 
 	var building_count := int(field.get("BuildingCount"))
 	_check(building_count > 0, "all original city buildings are registered (%d)" % building_count)
+	for _i in 60:
+		if bool(field.call("IsStageMeshCacheWarmed")):
+			break
+		await _wait_physics_frames(1)
+	_check(bool(field.call("IsStageMeshCacheWarmed")), "TrackBuilder prewarms city damage-stage meshes during setup")
+	_check(int(field.call("WarmedDamageStageMeshCount")) == int(field.call("DamageStageMeshTargetCount")),
+		"city prewarm reaches the full damage-stage mesh target (%d/%d)" % [int(field.call("WarmedDamageStageMeshCount")), int(field.call("DamageStageMeshTargetCount"))])
 
 	# At least one real ray/physics hit reaches a building stage.
 	# Pick building 0 world position and cast a short ray downward/into it through the VancouverCollision body.

@@ -76,15 +76,15 @@ public partial class CombatHudDraw : Control
     private static readonly Color PanelEdge = new Color(0.96f, 0.90f, 0.72f, 0.52f);
     private static readonly Color TextMain = new Color(0.97f, 0.95f, 0.88f, 0.96f);
     private static readonly Color TextDim = new Color(0.97f, 0.95f, 0.88f, 0.62f);
-    private static readonly Color TouchBg = new Color(0.06f, 0.05f, 0.10f, 0.34f);
-    private static readonly Color TouchBgPressed = new Color(1.0f, 0.74f, 0.24f, 0.22f);
-    private static readonly Color TouchEdge = new Color(0.97f, 0.95f, 0.88f, 0.55f);
+    private static readonly Color TouchBg = new Color(0.06f, 0.05f, 0.10f, 0.58f);
+    private static readonly Color TouchBgPressed = new Color(0.28f, 0.16f, 0.04f, 0.72f);
+    private static readonly Color TouchEdge = new Color(0.97f, 0.95f, 0.88f, 0.82f);
     private static readonly Color TouchEdgePressed = new Color(1.0f, 0.84f, 0.36f, 0.96f);
     private static readonly Color TouchText = new Color(0.97f, 0.95f, 0.88f, 0.90f);
     private static readonly Color TouchTextPressed = new Color(1.0f, 0.92f, 0.68f, 0.98f);
-    private static readonly Color FireBg = new Color(0.28f, 0.06f, 0.05f, 0.30f);
-    private static readonly Color FireBgPressed = new Color(1.0f, 0.42f, 0.36f, 0.26f);
-    private static readonly Color FireEdge = new Color(1.0f, 0.42f, 0.36f, 0.72f);
+    private static readonly Color FireBg = new Color(0.28f, 0.06f, 0.05f, 0.44f);
+    private static readonly Color FireBgPressed = new Color(0.64f, 0.14f, 0.10f, 0.62f);
+    private static readonly Color FireEdge = new Color(1.0f, 0.42f, 0.36f, 0.90f);
     private static readonly Color FireEdgePressed = new Color(1.0f, 0.60f, 0.52f, 0.98f);
 
     private Font _font;
@@ -510,8 +510,8 @@ public partial class CombatHudDraw : Control
         DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f + notch, 6.0f), notchColor, 1.4f, true);
         DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f, 6.0f + notch), notchColor, 1.4f, true);
 
-        int fontSize = fire ? 18 : 14;
-        float textY = rect.Position.Y + (rect.Size.Y * 0.56f);
+        int fontSize = Mathf.Clamp(Mathf.RoundToInt(rect.Size.Y * (fire ? 0.27f : 0.25f)), 14, 26);
+        float textY = rect.GetCenter().Y + (fontSize * 0.34f);
         DrawString(font, new Vector2(rect.Position.X, textY), label, HorizontalAlignment.Center, rect.Size.X, fontSize, text);
 
         if (pressed)

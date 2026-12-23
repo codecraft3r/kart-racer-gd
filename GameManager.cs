@@ -791,6 +791,11 @@ public partial class GameManager : Node
         return _playerStates.TryGetValue(id, out var state) ? state.Health : 100;
     }
 
+    public int GetPlayerMaxHealth(int id)
+    {
+        return _playerStates.TryGetValue(id, out var state) ? state.MaxHealth : 100;
+    }
+
     public int GetPlayerScore(int id)
     {
         return _playerStates.TryGetValue(id, out var state) ? state.Score : 0;

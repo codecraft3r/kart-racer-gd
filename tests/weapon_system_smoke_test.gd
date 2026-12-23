@@ -330,12 +330,10 @@ func _run() -> void:
 	await _wait_physics_frames(2)
 
 	# --- Touch combat controls (simulated screen touches, no physical device) ----
-	var tc_scale: float = clampf(minf(vp_size.x, vp_size.y) / 720.0, 0.75, 1.35)
-	var tc_margin: float = 28.0 * tc_scale
-	var fire_center := Vector2(vp_size.x - tc_margin - (170.0 * tc_scale * 0.5), vp_size.y - tc_margin - (170.0 * tc_scale * 0.5))
-	var cab_center := Vector2(tc_margin + (132.0 * tc_scale * 0.5), vp_size.y - tc_margin - (112.0 * tc_scale * 0.5))
-	var reload_center := Vector2(tc_margin + (118.0 * tc_scale * 0.5), vp_size.y - tc_margin - (112.0 * tc_scale) - (18.0 * tc_scale) - (72.0 * tc_scale * 0.5))
-	var gadget_center := Vector2(tc_margin + (132.0 * tc_scale) + (18.0 * tc_scale) + (118.0 * tc_scale * 0.5), vp_size.y - tc_margin - (112.0 * tc_scale) - (18.0 * tc_scale) - (72.0 * tc_scale * 0.5))
+	var fire_center: Vector2 = director.call("GetTouchControlCenter", 1)
+	var cab_center: Vector2 = director.call("GetTouchControlCenter", 2)
+	var reload_center: Vector2 = director.call("GetTouchControlCenter", 3)
+	var gadget_center: Vector2 = director.call("GetTouchControlCenter", 4)
 
 	_check(bool(gm.call("EquipWeapon", 1, "rattle_mg", 1)), "EquipWeapon grants Rattle Can for touch control check")
 	await _wait_physics_frames(2)

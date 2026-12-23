@@ -45,6 +45,13 @@ func _run() -> void:
 
 	var landmark_count := int(field.get("LandmarkCount"))
 	_check(landmark_count == 9, "all 9 Vancouver landmarks are registered (%d)" % landmark_count)
+	for _i in 60:
+		if bool(field.call("IsStageMeshCacheWarmed")):
+			break
+		await _wait_physics_frames(1)
+	_check(bool(field.call("IsStageMeshCacheWarmed")), "TrackBuilder prewarms landmark damage-stage meshes during setup")
+	_check(int(field.call("WarmedDamageStageMeshCount")) == int(field.call("DamageStageMeshTargetCount")),
+		"landmark prewarm reaches the full damage-stage mesh target (%d/%d)" % [int(field.call("WarmedDamageStageMeshCount")), int(field.call("DamageStageMeshTargetCount"))])
 
 	var world_3d: World3D = null
 	var track_3d := track as Node3D
