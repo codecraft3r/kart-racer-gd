@@ -3,7 +3,7 @@
 Round window: 2026-12-23 18:08–23:07 UTC  
 Branch: `codex/weapon-system-round`  
 Starting commit: `f5863c0` (first-round slice verified and recorded in [`weapon-system-implementation-report.md`](weapon-system-implementation-report.md))
-Final verified code: `4007e73` (documentation/report commits follow on the same branch)
+Final verified code: `b06490e` (documentation/report commits follow on the same branch)
 
 ## Shipped improvements
 
@@ -81,7 +81,7 @@ Final verified code: `4007e73` (documentation/report commits follow on the same 
 All runs used Godot 4.6.3 Mono and .NET SDK 8.0.422 in the integration worktree.
 
 - `dotnet build kart_racer.sln --nologo --warnaserror` → **0 warnings, 0 errors**.
-- Full sweep `pwsh -NoProfile -File ./tools/dev.ps1 test -GodotPath godot.cmd` (no skips) exited 0 (`SMOKE_EXIT=0` in runner output); the final log is `artifacts/full-smoke-round2-final5-complete.log` (earlier checkpoints `full-smoke-round2-final4-complete.log`, `full-smoke-round2-final-complete.log`, `full-smoke-round2-final.log` and `full-smoke-round2-final2.log`). The log records Godot import, all **46** discovered smoke scripts, and the 180-frame boot; all passed (repo-wide pre-existing audio exit note only). The weapon smoke's allocation guard reported `COMBAT_TICK_ALLOC bytes=89088 calls=240 per_tick=371.2`.
+- Full sweep `pwsh -NoProfile -File ./tools/dev.ps1 test -GodotPath godot.cmd` (no skips) exited 0 (`SMOKE_EXIT=0` in runner output); the final log is `artifacts/full-smoke-round2-final6-complete.log` (earlier checkpoints `full-smoke-round2-final5-complete.log`, `full-smoke-round2-final4-complete.log`, `full-smoke-round2-final-complete.log`, `full-smoke-round2-final.log` and `full-smoke-round2-final2.log`). The log records Godot import, all **46** discovered smoke scripts, and the 180-frame boot; all passed (repo-wide pre-existing audio exit note only). The weapon smoke's allocation guard reported `COMBAT_TICK_ALLOC bytes=89088 calls=240 per_tick=371.2`.
 - `tests/rival_gun_out_smoke_test.gd` → `PASS: rival gun-out smoke`: 63 pure/live checks covering arc/lead/error/cadence/target rules, automatic second shot, two semi-auto Curbside Special shells, bounded nodes, out-of-range duck completing to Driving, immediate stun/deplete cleanup, and blast-confirm source filtering.
 - `tests/landmark_destruction_smoke_test.gd` / `tests/city_structure_smoke_test.gd` → `LANDMARK_DESTRUCTION_SMOKE_PASS` / `CITY_STRUCTURE_SMOKE_PASS`: real physics rays/indices, staged damage, reset, and wired setup prewarm reaching **27/27 landmark** and **36/36 city** meshes. The pure `combat_core` probes also verify bounded incremental steps, `ResetAll` cache retention, `ReleaseCaches`, empty-set completion, and the 1024×720/1280×720/1920×1080 touch layouts.
 - `tests/vehicle_weapon_damage_smoke_test.gd` → `VEHICLE_WEAPON_DAMAGE_SUCCESS` (58 PASS checks: live player/Rival/restore, blast rear-zone projection, ram-then-weapon full-hull ceiling, repair/reset, Crown GLB receiver).
