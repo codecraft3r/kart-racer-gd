@@ -89,9 +89,9 @@ public partial class RivalGunOutBatch : Node3D
         flatRight = flatRight.Normalized();
 
         // Clamp to gunner window arc (left side, front/side through ±60°).
-        float angle = Mathf.Atan2(-forward.Dot(flatRight), forward.Dot(flatForward));
+        float angle = Mathf.Atan2(forward.Dot(flatRight), forward.Dot(flatForward));
         const float arc = Mathf.Pi / 3.0f;
-        angle = Mathf.Clamp(angle, -arc, 0.18f);
+        angle = Mathf.Clamp(angle, -arc, 0f);
         Basis aimYaw = new(Vector3.Up, angle);
         Vector3 clampedForward = (aimYaw * flatForward).Normalized();
 

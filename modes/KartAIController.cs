@@ -161,6 +161,10 @@ public partial class KartAIController : Node
         if (_kart.StunTimer > 0.0f)
         {
             _kart.SetAIInput(0.0f, 0.0f);
+            if (_gunOutState != RivalGunOutState.Driving)
+                BeginGunOutDuck(immediate: true);
+            else
+                RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
             return;
         }
 
@@ -433,7 +437,6 @@ public partial class KartAIController : Node
             return;
         }
 
-        _gunOutOutOfRangeGrace = 0.0f;
         _gunOutTargetPeerId = target.OwnerPeerId;
         _gunOutAimPoint = target.GlobalPosition + Vector3.Up * 0.35f;
         _gunOutAimVelocity = target.LinearVelocity;
@@ -452,6 +455,8 @@ public partial class KartAIController : Node
             TickGunOutDuck(dt);
             return;
         }
+
+        _gunOutOutOfRangeGrace = 0.0f;
 
         if (_gunOutState == RivalGunOutState.Driving)
         {

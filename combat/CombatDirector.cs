@@ -1984,7 +1984,7 @@ public partial class CombatDirector : Node
             return false;
         }
 
-        if (IsAIMuzzleBlocked(shooter, muzzle, muzzle + erroredDir * Mathf.Min(distance, stats.RangeMeters)))
+        if (IsAIMuzzleBlocked(shooter, muzzle, muzzle + erroredDir * Mathf.Min(distance, stats.RangeMeters), targetPeerId))
         {
             LastAiDeclineReason = "muzzle_blocked";
             LastAiAimPoint = muzzle + erroredDir * distance;
@@ -2079,13 +2079,15 @@ public partial class CombatDirector : Node
         flatRight = flatRight.Normalized();
 
         // angleFromForward: negative = left (gunner side), positive = right (through cab).
-        float angleFromForward = Mathf.Atan2(-dir.Dot(flatRight), dir.Dot(flatForward));
+        float angleFromForward = Mathf.Atan2(dir.Dot(flatRight), dir.Dot(flatForward));
         const float arc = Mathf.Pi / 3.0f; // 60 degrees
         bool inArc = angleFromForward >= -arc && angleFromForward <= arc;
         bool pointsIntoCab = angleFromForward > 0.18f; // right side beyond small tolerance
         if (!inArc || pointsIntoCab)
         {
-            float clampedAngle = Mathf.Clamp(angleFromForward, -arc, 0.18f);
+            // Never clamp a rejected cab-side shot back toward the cab; straight
+            // ahead or the left/gunner side are the safe edges of the window arc.
+            float clampedAngle = Mathf.Clamp(angleFromForward, -arc, 0f);
             Basis yaw = new(Vector3.Up, clampedAngle);
             clampedDirection = (yaw * flatForward).Normalized();
             clampedDirection.Y = Mathf.Clamp(originalY, -0.35f, 0.45f);
@@ -2128,7 +2130,7 @@ public partial class CombatDirector : Node
         return (x & 0x00FFFFFFu) / 16777215.0f;
     }
 
-    private bool IsAIMuzzleBlocked(Kart shooter, Vector3 muzzle, Vector3 targetPoint)
+    private bool IsAIMuzzleBlocked(Kart shooter, Vector3 muzzle, Vector3 targetPoint, int targetRootId = -1)
     {
         PhysicsDirectSpaceState3D space = shooter?.GetWorld3D()?.DirectSpaceState;
         if (space == null)
@@ -2152,6 +2154,8 @@ public partial class CombatDirector : Node
             if (shooter != null && (node == shooter || shooter.IsAncestorOf(node)))
                 return false;
             if (node is IDamageReceiver dr && shooter != null && dr.DamageRootId == shooter.DamageRootId)
+                return false;
+            if (targetRootId >= 0 && node is IDamageReceiver targetReceiver && targetReceiver.DamageRootId == targetRootId)
                 return false;
         }
         // Any other hit between muzzle and target point means cover blocks the shot.

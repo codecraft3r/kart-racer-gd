@@ -56,7 +56,7 @@ public partial class RivalCombatProbe : RefCounted
         check(!farLeftRear, "arc rejects far rear-left outside 60deg front arc");
 
         CombatDirector.IsWithinGunOutArc(forward, right, new Vector3(1f, 0f, 0.5f).Normalized(), out Vector3 clamped);
-        float clampedAngle = Mathf.Atan2(-clamped.Dot(right), clamped.Dot(forward));
+        float clampedAngle = Mathf.Atan2(clamped.Dot(right), clamped.Dot(forward));
         check(clampedAngle <= Mathf.DegToRad(1f) && clampedAngle >= -Mathf.DegToRad(61f), "rejected cab-side direction clamps away from right side");
     }
 

@@ -89,11 +89,16 @@ func _run() -> void:
 	var nodes_before := _scene.get_tree().get_node_count()
 	var ai_shots_before := int(director.call("GetAiShotCount"))
 	var player_hp_before := int(gm.call("GetPlayerHealth", 1))
+	var rival_home := Vector3(0.0, 0.5, 0.0)
+	var player_home := Vector3(-6.0, 0.5, 10.0)
 
 	# Advance through reaction delay and into firing.
 	var saw_aiming := false
 	var saw_shot := false
 	for _i in 120:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
 		await _wait_physics_frames(1)
 		var state := int(ai_controller.call("GetGunOutState"))
 		if state == 1 or state == 2:
@@ -101,49 +106,81 @@ func _run() -> void:
 		if int(director.call("GetAiShotCount")) > ai_shots_before:
 			saw_shot = true
 			break
-
 	_check(saw_aiming, "rival entered Gun-Out acquire/aim state")
 	_check(saw_shot, "rival fired through shared AI path")
 	_check(bool(director.call("GetLastAiShotHandledBySharedPath")), "director marked last AI shot as shared-path handled")
 	_check(int(director.call("GetAiShotCount")) > ai_shots_before, "AI shot count increased")
 	_check(int(gm.call("GetPlayerHealth", 1)) < player_hp_before, "shared AI shot damaged player")
-	var rival_weapon: Dictionary = _weapon_state(gm, 100)
-	_check(int(rival_weapon.get("ammo", 999)) < 36, "real runtime ammo was consumed by rival shot")
+	var rival_weapon: Dictionary = _probe.call("ObservePeerWeapon", _scene, 100)
+	_check(int(rival_weapon.get("weapon_ammo", 999)) < 36, "real runtime ammo was consumed by rival shot")
 	_check(int(ai_controller.call("GetGunOutTargetPeerId")) == 1, "rival aimed at local player")
 
-	var nodes_after_shots := _scene.get_tree().get_node_count()
-	_check(nodes_after_shots - nodes_before <= 4, "no per-shot node growth beyond lazy batch (%d -> %d)" % [nodes_before, nodes_after_shots])
+	var nodes_after_first := _scene.get_tree().get_node_count()
+	# Allow the one-time lazy combat-service creation, then verify a second real shot
+	# adds no nodes. Rivals keep their normal steering input, so pin the test cab.
+	var saw_second_shot := false
+	for _i in 90:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
+		if int(director.call("GetAiShotCount")) > ai_shots_before + 1:
+			saw_second_shot = true
+			break
+	var nodes_after_second := _scene.get_tree().get_node_count()
+	_check(saw_second_shot, "rival fired a second shot through shared AI cadence")
+	_check(nodes_after_second - nodes_after_first <= 4, "no unbounded per-shot node growth after lazy setup (%d -> %d, initial lazy %d -> %d)" % [nodes_after_first, nodes_after_second, nodes_before, nodes_after_first])
 
 	# Out of range causes duck/return.
 	player.global_position = Vector3(-6.0, 0.5, 120.0)
-	await _wait_physics_frames(60)
+	for _i in 60:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
 	var state_out_of_range := int(ai_controller.call("GetGunOutState"))
 	_check(state_out_of_range == 0 or state_out_of_range == 3, "out of range causes duck/return to driving (state=%d)" % state_out_of_range)
 
 	# Stunned rival ducks.
-	player.global_position = Vector3(-6.0, 0.5, 10.0)
-	rival.global_position = Vector3(0.0, 0.5, 0.0)
+	player.global_position = player_home
+	rival.global_position = rival_home
 	rival.rotation = Vector3(0.0, 0.0, 0.0)
 	player.set("linear_velocity", Vector3.ZERO)
 	rival.set("linear_velocity", Vector3.ZERO)
 	# Re-arm to ensure it can aim again.
 	gm.call("EquipWeapon", 100, "rattle_mg", 1)
-	await _wait_physics_frames(30)
+	for _i in 30:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
 	rival.call("ApplyStun", 1.0)
-	await _wait_physics_frames(10)
+	for _i in 10:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
 	_check(int(ai_controller.call("GetGunOutState")) == 0 or int(ai_controller.call("GetGunOutState")) == 3, "stunned rival ducks/does not fire")
 
 	# Depleted weapon causes duck/return without legacy fallback.
 	rival.call("ApplyStun", 0.0)
-	player.global_position = Vector3(-6.0, 0.5, 10.0)
-	rival.global_position = Vector3(0.0, 0.5, 0.0)
+	player.global_position = player_home
+	rival.global_position = rival_home
 	player.set("linear_velocity", Vector3.ZERO)
 	rival.set("linear_velocity", Vector3.ZERO)
-	# Equip weapon then remove it to simulate depletion/no usable weapon.
+	# Swap to a cab gadget so the Rival no longer has a gun-out handheld weapon.
 	gm.call("EquipWeapon", 100, "rattle_mg", 1)
-	await _wait_physics_frames(20)
-	gm.call("SetPlayerWeapon", 100, null)
-	await _wait_physics_frames(30)
+	for _i in 20:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
+	gm.call("EquipWeapon", 100, "emp_shunt", 1)
+	for _i in 30:
+		rival.global_position = rival_home
+		rival.rotation = Vector3.ZERO
+		rival.set("linear_velocity", Vector3.ZERO)
+		await _wait_physics_frames(1)
 	var ai_shots_after_deplete := int(director.call("GetAiShotCount"))
 	await _wait_physics_frames(30)
 	_check(int(director.call("GetAiShotCount")) == ai_shots_after_deplete, "depleted rival does not keep firing")
@@ -157,13 +194,6 @@ func _find_ai_controller(rival: Node) -> Node:
 		if child.has_method("GetGunOutState"):
 			return child
 	return null
-
-
-func _weapon_state(gm: Node, peer_id: int) -> Dictionary:
-	var w = gm.call("GetPlayerWeapon", peer_id)
-	if w == null:
-		return {}
-	return {"ammo": int(w.get("Ammo")), "reserve": int(w.get("Reserve")), "id": str(w.get("WeaponId"))}
 
 
 func _wait_frames(count: int) -> void:
@@ -185,11 +215,21 @@ func _check(condition: bool, label: String) -> void:
 
 
 func _finish() -> void:
-	if _scene != null:
+	if is_instance_valid(_scene):
+		var shell := _scene.find_child("RetroNeonCabShell", true, false) as Node
+		if shell != null and shell.has_method("ExitToMainMenu"):
+			shell.call("ExitToMainMenu")
 		_scene.queue_free()
-	if _probe != null:
-		_probe.queue_free()
-	await process_frame
+	current_scene = null
+	if is_instance_valid(_probe):
+		_probe.call("ReleaseAudioManagerResources")
+	var audio_manager := root.get_node_or_null("AudioManager") as Node
+	if audio_manager != null:
+		audio_manager.queue_free()
+	await preload("res://tests/harness/audio_drain.gd").wait_for_release(self)
+	if is_instance_valid(_probe):
+		_probe.call("CollectManagedResources")
+		_probe.free()
 	for failure in _failures:
 		print("FAIL: %s" % failure)
 	if _failures.is_empty():
