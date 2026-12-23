@@ -79,18 +79,26 @@ public sealed class CombatTouchControls
 
         // The left action row sits just right of the 225 px street radar and
         // above the centred bottom objective pill, so it never covers either.
+        // On narrow windows where that gap cannot hold a readable row, move the
+        // row above the radar instead of shrinking or overlapping FIRE.
         const float leftX = 268.0f;
-        float available = Mathf.Max(180.0f, fireLeft - leftX - 16.0f);
-        float clusterScale = Mathf.Clamp(available / (396.0f * scale), 0.45f, 1.0f);
+        float rawAvailable = fireLeft - leftX - 16.0f;
+        float available = Mathf.Max(0.0f, rawAvailable);
+        bool compactRow = rawAvailable < (396.0f * scale * 0.55f);
+        float fitScale = Mathf.Clamp((size.X - (margin * 2.0f)) / (396.0f * scale), 0.35f, 1.0f);
+        float clusterScale = compactRow ? fitScale : Mathf.Clamp(available / (396.0f * scale), 0.55f, 1.0f);
         float cabW = 132.0f * scale * clusterScale;
         float cabH = 76.0f * scale * clusterScale;
         float smallW = 118.0f * scale * clusterScale;
         float smallH = 76.0f * scale * clusterScale;
         float gap = 14.0f * scale * clusterScale;
-        float rowY = size.Y - margin - (100.0f * scale) - cabH;
-        _exitRect = new Rect2(leftX, rowY, cabW, cabH);
+        float rowX = compactRow ? margin : leftX;
+        float rowY = compactRow
+            ? Mathf.Max(margin, size.Y - 264.0f - (10.0f * scale) - cabH)
+            : size.Y - margin - (100.0f * scale) - cabH;
+        _exitRect = new Rect2(rowX, rowY, cabW, cabH);
 
-        float reloadX = leftX + cabW + gap;
+        float reloadX = rowX + cabW + gap;
         _reloadRect = new Rect2(reloadX, rowY, smallW, smallH);
         _gadgetRect = new Rect2(reloadX + smallW + gap, rowY, smallW, smallH);
     }

@@ -125,7 +125,7 @@ public partial class CombatInputProbe : RefCounted
 
         // Landscape layouts stay clear of the fixed left radar and right speedometer,
         // and the action buttons never overlap each other or leave the viewport.
-        foreach (Vector2 viewport in new[] { new Vector2(800f, 600f), new Vector2(1024f, 720f), new Vector2(1024f, 768f), new Vector2(1280f, 720f), new Vector2(1920f, 1080f) })
+        foreach (Vector2 viewport in new[] { new Vector2(640f, 480f), new Vector2(720f, 480f), new Vector2(800f, 600f), new Vector2(1024f, 720f), new Vector2(1024f, 768f), new Vector2(1280f, 720f), new Vector2(1920f, 1080f) })
         {
             touch.EnsureLayout(viewport);
             Rect2 fire = touch.FireRect;
@@ -137,8 +137,11 @@ public partial class CombatInputProbe : RefCounted
                 && new Rect2(Vector2.Zero, viewport).Encloses(reload) && new Rect2(Vector2.Zero, viewport).Encloses(gadget);
             bool disjoint = !fire.Intersects(cab) && !fire.Intersects(reload) && !fire.Intersects(gadget)
                 && !cab.Intersects(reload) && !cab.Intersects(gadget) && !reload.Intersects(gadget);
-            bool clearHud = cab.Position.X >= 268f && fire.End.X <= viewport.X - (228f * scale) + 0.01f
-                && cab.End.Y <= viewport.Y - (100f * scale) + 0.01f;
+            bool besideRadar = cab.Position.X >= 268f && cab.End.Y <= viewport.Y - (100f * scale) + 0.01f;
+            bool aboveRadar = cab.Position.X >= (28f * scale) - 0.01f
+                && cab.End.Y <= viewport.Y - 264f + 0.01f;
+            bool clearHud = fire.End.X <= viewport.X - (228f * scale) + 0.01f
+                && (besideRadar || aboveRadar);
             if (!inside || !disjoint || !clearHud)
                 failures.Add($"touch layout at {viewport.X}x{viewport.Y} overlaps HUD/invalid (inside={inside}, disjoint={disjoint}, clearHud={clearHud})");
         }
