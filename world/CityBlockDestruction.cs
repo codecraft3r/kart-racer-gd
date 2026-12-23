@@ -70,6 +70,9 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
     private readonly HashSet<int> _queuedVisual = new();
     private readonly List<BlastTarget> _blastScratch = new();
 
+    /// <summary>Raised once per authoritative stage change (building index, new stage).</summary>
+    public event Action<int, int> StageChanged;
+
     private StaticBody3D _collisionBody;
     private ConcavePolygonShape3D _collisionShape;
     private Vector3[] _collisionFaces = Array.Empty<Vector3>();
@@ -343,6 +346,42 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         return _buildings[index].MaxHealth;
     }
 
+    public int GetHealthBucketForIndex(int index)
+    {
+        if (index < 0 || index >= _buildings.Count) return 0;
+        BuildingRecord b = _buildings[index];
+        if (b.MaxHealth <= 0) return 0;
+        return Mathf.Clamp(Mathf.RoundToInt(b.Health * 255.0f / b.MaxHealth), 0, 255);
+    }
+
+    /// <summary>
+    /// Applies an authority-confirmed stage/health bucket to this peer without running
+    /// damage, material multipliers or dedupe. Used by NetworkCombatBridge clients.
+    /// Returns true when authoritative state changed.
+    /// </summary>
+    public bool ApplyReplicaStage(int index, int stage, int healthBucket)
+    {
+        if (index < 0 || index >= _buildings.Count) return false;
+        BuildingRecord b = _buildings[index];
+        int clampedStage = Mathf.Clamp(stage, 0, 3);
+        int bucket = Mathf.Clamp(healthBucket, 0, 255);
+        int health = Mathf.Clamp(Mathf.RoundToInt(b.MaxHealth * bucket / 255.0f), 0, b.MaxHealth);
+        if (clampedStage >= 3 && health <= 0) health = 1; // rubble keeps a nonzero visual threshold
+        if (b.Stage == clampedStage && b.Health == health) return false;
+        bool stageChanged = b.Stage != clampedStage;
+        b.Stage = clampedStage;
+        b.Health = health;
+        if (stageChanged)
+        {
+            b.VisualDirty = true;
+            QueueVisual(b.Index);
+            UpdateCollisionForBuilding(b);
+            _collisionShapeDirty = true;
+            SetPhysicsProcess(true);
+        }
+        return true;
+    }
+
     public int GetDamageRootIdForIndex(int index)
     {
         if (index < 0 || index >= _buildings.Count) return -1;
@@ -437,6 +476,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
             UpdateCollisionForBuilding(b);
             _collisionShapeDirty = true;
             SetPhysicsProcess(true);
+            StageChanged?.Invoke(b.Index, b.Stage);
         }
 
         return new DamageResult(true, false, destroyed, applied, b.Health, b.DamageRootId, hit.PartId, CombatSurface.Concrete);

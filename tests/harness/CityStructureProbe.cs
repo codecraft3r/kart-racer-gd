@@ -197,6 +197,21 @@ public partial class CityStructureProbe : RefCounted
         Check(field.GetStageForIndex(2) == 0 && field.GetHealthForIndex(2) == 560, "ResetAll restores damaged building state");
         Check(field.PendingVisualCount == 0, "ResetAll clears visual queue");
 
+        // Client replica application changes stage/health without resolving damage and is idempotent.
+        int replicatedStage = -1;
+        int replicatedIndex = -1;
+        Action<int, int> onStage = (index, stage) => { replicatedIndex = index; replicatedStage = stage; };
+        field.StageChanged += onStage;
+        bool replicaChanged = field.ApplyReplicaStage(0, 1, 153);
+        bool replicaRepeat = field.ApplyReplicaStage(0, 1, 153);
+        field.StageChanged -= onStage;
+        Check(replicaChanged && !replicaRepeat, "replica stage apply is idempotent");
+        Check(field.GetStageForIndex(0) == 1 && field.GetHealthForIndex(0) == 132,
+            "replica stage sets health bucket without material damage");
+        Check(replicatedIndex == -1 && replicatedStage == -1,
+            "client replica application does not echo a server stage event");
+        field.ResetAll();
+
         DamageService.UnregisterPointResolver(field);
         DamageService.UnregisterPointResolver(field2);
         DamageService.UnregisterPointResolver(blastField);

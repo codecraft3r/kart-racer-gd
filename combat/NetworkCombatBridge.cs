@@ -570,6 +570,19 @@ public partial class NetworkCombatBridge : Node
             RpcId(peerId, nameof(BreakSnapshotRpc), CombatBreakCodec.EncodeBatch(entries));
     }
 
+    /// <summary>Sends sparse snapshot entries for an external receiver namespace (e.g. city blocks).</summary>
+    public void SendExternalBreakSnapshotTo(int peerId, List<CombatBreakEntry> entries)
+    {
+        if (!Multiplayer.IsServer() || _game == null || peerId <= 1 || !_game.IsReadyPeer(peerId) || entries == null)
+            return;
+        for (int start = 0; start < entries.Count; start += CombatBreakCodec.MaxEntries)
+        {
+            byte[] payload = CombatBreakCodec.EncodeBatch(entries, start);
+            if (payload.Length > MaxBreakBytes) continue;
+            RpcId(peerId, nameof(BreakSnapshotRpc), payload);
+        }
+    }
+
     public void SendCombatSnapshotTo(int peerId)
     {
         if (!Multiplayer.IsServer() || peerId <= 1)
