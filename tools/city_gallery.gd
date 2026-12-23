@@ -73,6 +73,12 @@ func _run() -> void:
 		var start: Transform3D = tb.call("GetCoastalStart")
 		var chase := Transform3D(Basis(), start.origin + Vector3(0.0, 2.3, -6.4)).looking_at(start.origin + Vector3(0.0, 0.9, 10.0))
 		await _pose_xf(camera, chase, 68.0, "chase")
+	if pose == "all" or pose == "airship":
+		# Bay airship seen from the east promenade, with the hotel row in frame.
+		await _pose(camera, Vector3(137.0, 14.0, 10.0), Vector3(164.0, 37.0, 82.0), 48.0, "airship")
+	if pose == "all" or pose == "promenade":
+		# Pedestrian-scale view along the animated crowd and beach furniture.
+		await _pose(camera, Vector3(136.2, 1.9, -53.0), Vector3(136.6, 1.25, -26.0), 56.0, "promenade")
 
 	shell.call("ExitToMainMenu")
 	await process_frame

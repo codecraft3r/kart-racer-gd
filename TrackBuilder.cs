@@ -1472,6 +1472,9 @@ public partial class TrackBuilder : Node3D
         float motion = reduced ? 0f : 1f;
         _foreshore?.SetShaderParameter("motion", motion);
         _gullMotion?.SetShaderParameter("motion", motion);
+        PromenadeCrowd.SetMotion(reduced);
+        BayAirship.SetMotion(reduced);
+        DistantSkyline.SetPalmMotion(reduced);
     }
 
     internal void SetFacadeAtmosphere(int atmosphere)
@@ -1537,7 +1540,7 @@ public partial class TrackBuilder : Node3D
         {
             Name = "BayAirship",
             Mesh = BayAirship.Build(),
-            MaterialOverride = paint,
+            MaterialOverride = BayAirship.SharedMaterial,
             Position = new Vector3(CityMaxX() + 36f, 38f, CityCenterZ() + 84f),
             RotationDegrees = new Vector3(0, 18, -9),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
@@ -1626,7 +1629,7 @@ public partial class TrackBuilder : Node3D
         AddInstancedBatch("Sunbeds", chairs, paint, BeachClub.Build(), false);
         AddInstancedBatch("WatchStations", stands, paint, LifeguardTower.Build(), false);
         for (int i = 0; i < people.Length; i++)
-            AddInstancedBatch(i == 0 ? "Promenade" : $"Promenade{i}", people[i], paint,
+            AddInstancedBatch(i == 0 ? "Promenade" : $"Promenade{i}", people[i], PromenadeCrowd.SharedMaterial,
                 PromenadeCrowd.BuildVariant(i), false);
         foreach (var pose in palms) lighting.Palm(pose);
         DistantSkyline.AddPalmBand(this, "CoastalPalms", palms,
