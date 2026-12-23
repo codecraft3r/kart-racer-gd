@@ -300,7 +300,10 @@ public partial class CombatDirector : Node
             bool triggerDown = fireHeld || gadgetHeld;
             if (controls && hasGadgetWeapon && triggerDown && !_wasGadgetDown)
             {
-                gadgetUsedThisTick = TryFireDirect(_localKart);
+                // EMP Horn and Oil Slick remain in the legacy craftable path; FireWeapon
+                // routes EMP Shunt through TryFireDirect and falls through for those two.
+                _localKart.FireWeapon();
+                gadgetUsedThisTick = true;
                 _gadgetPressedForRuntime = true;
             }
             _wasGadgetDown = triggerDown;
@@ -1209,6 +1212,26 @@ public partial class CombatDirector : Node
     {
         if (evt.DamageResult.Applied && evt.SourcePeerId > 0)
             _game?.GetKart(evt.SourcePeerId)?.RecordBrawlEvent();
+        if (evt.DamageResult.Applied && evt.WeaponId == WeaponCatalog.MagnetHarpoon
+            && evt.SourcePeerId > 0 && evt.Collider is Kart target && target.OwnerPeerId != evt.SourcePeerId)
+        {
+            Kart source = _game?.GetKart(evt.SourcePeerId);
+            if (source != null && GodotObject.IsInstanceValid(source))
+            {
+                Vector3 pull = source.GlobalPosition - target.GlobalPosition;
+                pull.Y = 0.0f;
+                if (pull.LengthSquared() > 0.01f)
+                    target.ApplyCentralImpulse(pull.Normalized() * 2.0f * target.Mass);
+                target.ApplyEmpSlow(2.0f);
+                GameManager.Weapon sourceWeapon = _game.GetPlayerWeapon(evt.SourcePeerId);
+                int tier = sourceWeapon?.Tier ?? 1;
+                int bounty = tier >= 2 ? WeaponCatalog.HarpoonCashBountyMk2 : WeaponCatalog.HarpoonCashBountyMk1;
+                _game.AwardPayout(evt.SourcePeerId, bounty);
+                TaxiMode.Instance?.AddCashScore(evt.SourcePeerId, bounty);
+                RunRecordManager.AwardResources(WeaponCatalog.HarpoonScrapBounty, 0, 0);
+                source.TriggerSpeechBubble($"HARPOON +${bounty}!");
+            }
+        }
         _ = evt.ShotId;
     }
 
