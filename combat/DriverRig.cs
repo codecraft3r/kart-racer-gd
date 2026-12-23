@@ -48,7 +48,6 @@ public partial class DriverRig : Node3D
 
     // Shared primitive meshes and materials. Every DriverRig draws from these caches.
     private static BoxMesh _unitBox;
-    private static CylinderMesh _unitCylinder;
     private static StandardMaterial3D _skin;
     private static StandardMaterial3D _jacket;
     private static StandardMaterial3D _shirt;
@@ -479,14 +478,6 @@ public partial class DriverRig : Node3D
         });
     }
 
-    private void AddWeapon(string id, WeaponPose pose, Vector3 muzzle, Action<Node3D> build)
-    {
-        var root = new Node3D { Name = $"Weapon_{id}", Visible = false };
-        _weaponSocket.AddChild(root);
-        build(root);
-        _weapons[id] = new WeaponModel { Root = root, Muzzle = muzzle, Pose = pose };
-    }
-
     /// <summary>
     /// Builds a weapon as a single merged MeshInstance3D (one node) so extra silhouette
     /// detail does not grow the rig's node count. Parts are batched by material into
@@ -535,9 +526,6 @@ public partial class DriverRig : Node3D
 
     private static void AddCylinderPart(List<PartSpec> parts, Vector3 center, float radius, float length, StandardMaterial3D material)
         => parts.Add(new PartSpec(false, center, new Vector3(radius * 2.0f, length, radius * 2.0f), new Vector3(Mathf.Pi * 0.5f, 0, 0), material));
-
-    private static void AddBoxPartRot(List<PartSpec> parts, Vector3 center, Vector3 size, Vector3 rotation, StandardMaterial3D material)
-        => parts.Add(new PartSpec(true, center, size, rotation, material));
 
     private static List<StandardMaterial3D> CollectSurfaceMaterials(List<PartSpec> parts)
     {
@@ -798,32 +786,7 @@ public partial class DriverRig : Node3D
         return part;
     }
 
-    private static MeshInstance3D AddCylinder(Node3D parent, Vector3 center, float radius, float length, Material material)
-    {
-        var part = new MeshInstance3D
-        {
-            Mesh = UnitCylinder,
-            MaterialOverride = material,
-            Position = center,
-            Scale = new Vector3(radius * 2.0f, length, radius * 2.0f),
-            // The shared cylinder is built along +Y; rotate it onto the project's +Z barrel axis.
-            Rotation = new Vector3(Mathf.Pi * 0.5f, 0, 0),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-        parent.AddChild(part);
-        return part;
-    }
-
     private static BoxMesh UnitBox => _unitBox ??= new BoxMesh { Size = Vector3.One };
-
-    private static CylinderMesh UnitCylinder => _unitCylinder ??= new CylinderMesh
-    {
-        TopRadius = 0.5f,
-        BottomRadius = 0.5f,
-        Height = 1.0f,
-        RadialSegments = 8,
-        Rings = 1
-    };
 
     private static StandardMaterial3D Skin => _skin ??= Lit(new Color(0.86f, 0.62f, 0.48f));
     private static StandardMaterial3D Jacket => _jacket ??= Lit(new Color(0.98f, 0.78f, 0.15f), 0.05f);
