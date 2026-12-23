@@ -262,16 +262,27 @@ internal static class CityBlockKit
         Palette p = s.Pal;
         float half = s.Hd - 1.15f;
         float winY = 0.95f, winH = 2.15f;
+        float doorTop = BaseHeight + 2.48f;
 
         // One door toward the back, two stepped display windows toward the street corner.
         float doorU = half * 0.58f;
         b.Panel(side, doorU, BaseHeight - 0.02f, 1.24f, 2.60f, 0.02f, p.TrimDark, p.TrimLight);
         b.Panel(side, doorU, BaseHeight, 1.04f, 2.48f, 0.045f, p.DoorDark, p.Door);
         b.Panel(side, doorU, BaseHeight, 0.07f, 2.48f, 0.06f, p.Ink, p.Ink);
+        // Glazed transom and a warm lamp keep the side entrance reading as
+        // architecture rather than a blank service door.
+        b.Panel(side, doorU, doorTop + 0.06f, 1.10f, 0.30f, 0.05f, p.GlassDark, p.Glass);
+        b.Panel(side, doorU, doorTop + 0.44f, 0.30f, 0.16f, 0.06f, p.GlassDark, p.Glass);
 
         float left = -half, right = doorU - 0.85f;
         float w = right - left;
         if (w < 1.0f) return;
+
+        // Continuous shopfront frame: recessed fascia and trim head.
+        float mid = (left + right) * 0.5f;
+        b.Panel(side, mid, winY + winH + 0.16f, w + 0.18f, 0.34f, 0.015f, p.WallDark, p.WallShade);
+        b.Panel(side, mid, winY + winH + 0.24f, w + 0.10f, 0.10f, 0.035f, p.TrimDark, p.Trim);
+
         int panes = Mathf.Max(1, Mathf.RoundToInt(w / 2.2f));
         float pw = w / panes;
         for (int i = 0; i < panes; i++)
@@ -279,9 +290,41 @@ internal static class CityBlockKit
             float u = left + pw * (i + 0.5f);
             b.Panel(side, u, winY - 0.12f, pw - 0.20f, winH + 0.24f, 0.02f, p.TrimDark, p.TrimLight);
             b.Panel(side, u, winY, pw - 0.36f, winH, 0.045f, p.ShopGlassDark, p.ShopGlass);
+            // Centre stile, transom bar and a lit strip under the head.
             b.Panel(side, u, winY, 0.085f, winH, 0.06f, p.Trim, p.TrimLight);
+            b.Panel(side, u, winY + winH - 0.34f, pw - 0.36f, 0.075f, 0.06f, p.Trim, p.TrimDark);
+            b.Panel(side, u, winY + winH - 0.14f, pw - 0.50f, 0.08f, 0.055f, p.Glass, p.Glass);
             b.Panel(side, u, BaseHeight, pw - 0.24f, 0.32f, 0.035f, p.Base, p.Base);
+            // Shadow reveal just outside the street edge of every bay.
+            b.Panel(side, u - (pw - 0.20f) * 0.5f - 0.05f, winY, 0.08f, winH, 0.012f, p.WallDark, p.WallDark);
         }
+
+        // Narrow rear display bay fills the run behind the side door.
+        float rear = half - doorU;
+        if (rear > 0.9f)
+        {
+            float u = doorU + rear * 0.5f + 0.10f;
+            float bw = rear - 0.30f;
+            b.Panel(side, u, winY - 0.10f, bw + 0.18f, 1.55f, 0.02f, p.TrimDark, p.TrimLight);
+            b.Panel(side, u, winY, bw, 1.42f, 0.045f, p.ShopGlassDark, p.ShopGlass);
+            b.Panel(side, u, winY, 0.07f, 1.42f, 0.06f, p.Trim, p.TrimLight);
+            b.Panel(side, u, winY + 1.10f, bw - 0.10f, 0.08f, 0.055f, p.Glass, p.Glass);
+            b.Panel(side, u, BaseHeight, bw + 0.10f, 0.30f, 0.035f, p.Base, p.Base);
+        }
+
+        // Continuous fascia cornice over the whole flank.
+        b.Panel(side, 0f, s.Ground - 0.60f, half * 2f, 0.16f, 0.02f, p.AccentDark, p.Accent);
+        b.Panel(side, 0f, s.Ground - 0.44f, half * 2f, 0.06f, 0.03f, p.TrimDark, p.Trim);
+
+        // Small sloped awning over the display run, echoing the main storefront.
+        // Depth stays inside the existing fin/eyebrow envelope so the mesh AABB
+        // (and therefore the auto-scaled footprint and roof anchors) is unchanged.
+        if (w > 1.7f)
+            AddAwning(b, s, side, left + 0.10f, right - 0.10f, 3.50f, 3.20f, 0.24f);
+
+        // Corner board ties the shopfront into the upper-wall rhythm.
+        b.Pier(side, -half - 0.45f, BaseHeight, s.Ground - 0.32f, 0.34f, 0.10f,
+            p.AccentDark, p.Accent, p.AccentDark);
     }
 
     private static void AddBackService(KitBrush b, Spec s)
@@ -298,6 +341,9 @@ internal static class CityBlockKit
         b.Panel(Side.Back, half * 0.35f, BaseHeight + 0.08f, 2.10f, 2.29f, 0.045f, p.Base, p.InkLight);
         for (int i = 1; i < 4; i++)
             b.Panel(Side.Back, half * 0.35f, BaseHeight + 0.08f + i * 0.57f, 2.10f, 0.05f, 0.055f, p.Ink, p.Ink);
+        // Canopy over the loading bay and a corner downpipe.
+        b.Pier(Side.Back, half * 0.35f, 3.16f, 3.28f, 2.48f, 0.20f, p.TrimDark, p.TrimLight, p.TrimDark);
+        b.Pier(Side.Back, -half + 0.18f, BaseHeight, s.Ground - 0.34f, 0.16f, 0.08f, p.TrimDark, p.Trim, p.TrimDark);
     }
 
     private static void AddUpperFloors(KitBrush b, Spec s)
@@ -316,6 +362,7 @@ internal static class CityBlockKit
             Side side = faces[sideIndex];
             bool front = side == Side.Front;
             bool back = side == Side.Back;
+            bool flank = !front && !back;
             float half = (side is Side.Front or Side.Back) ? s.Hw : s.Hd;
             int cols = front ? s.WinCols : (back ? Mathf.Max(2, s.WinCols - 1) : s.SideCols);
             float usable = Mathf.Max(1f, half - 1.18f);
@@ -325,6 +372,7 @@ internal static class CityBlockKit
             for (int f = 0; f < s.Floors; f++)
             {
                 float floorBase = s.Ground + f * s.FloorH;
+                if (flank) AddSideFloorBand(b, s, side, floorBase, usable, f);
                 if (s.Ribbon)
                 {
                     AddRibbonBand(b, s, side, -usable, usable, floorBase + 0.92f, 1.70f, f, sideIndex);
@@ -338,10 +386,90 @@ internal static class CityBlockKit
                     if (s.CenterFin && front && cols % 2 == 1 && c == cols / 2) continue;
                     bool lit = IsLit(s.Id, f, c, sideIndex);
                     AddWindow(b, s, side, u, sill, ww, wh, lit);
+                    if (flank && !s.Eyebrows)
+                        b.Panel(side, u, sill + wh + 0.02f, ww + 0.34f, 0.10f, 0.03f, p.TrimDark, p.Trim);
                     if (s.Eyebrows && !back)
                         AddEyebrow(b, s, side, u, sill + wh + 0.14f, ww + 0.62f, front ? 0.58f : 0.32f, lit && (c + f) % 2 == 0);
                 }
             }
+            if (flank) AddSideWallRhythm(b, s, side, usable, cols);
+        }
+    }
+
+    /// <summary>
+    /// Horizontal side-wall rhythm between window rows: a recessed spandrel,
+    /// a trim course under the sills and an accent reveal on alternate floors.
+    /// Kept flat so it reads at chase distance without adding draw cost.
+    /// </summary>
+    private static void AddSideFloorBand(KitBrush b, Spec s, Side side, float floorBase, float usable, int floor)
+    {
+        Palette p = s.Pal;
+        b.Panel(side, 0f, floorBase + 0.26f, usable * 2f + 0.56f, 0.40f, 0.012f, p.WallDark, p.WallShade);
+        b.Panel(side, 0f, floorBase + 0.66f, usable * 2f + 0.76f, 0.075f, 0.035f, p.TrimDark, p.Trim);
+        if (floor % 2 == 0)
+            b.Panel(side, 0f, floorBase + 0.80f, usable * 2f + 0.40f, 0.05f, 0.04f, p.AccentDark, p.Accent);
+    }
+
+    /// <summary>
+    /// Vertical side-wall rhythm: a pilaster at every bay boundary with paired
+    /// shadow reveals. On a few variants one boundary becomes a painted or neon
+    /// mural column, so the long flank is not an empty slab at street level.
+    /// </summary>
+    private static void AddSideWallRhythm(KitBrush b, Spec s, Side side, float usable, int cols)
+    {
+        Palette p = s.Pal;
+        float y0 = s.Ground + 0.08f, y1 = s.Top - 0.12f;
+        if (y1 - y0 < 0.5f) return;
+        bool groundTier = s.Ground < 6.5f;
+        bool artSide = s.Id % 2 == 0 ? side == Side.Right : side == Side.Left;
+        int mood = s.Id % 3;
+        int artBay = Mathf.Max(1, cols / 2);
+        for (int c = 1; c < cols; c++)
+        {
+            float u = -usable + 2f * usable * c / (cols - 1);
+            if (groundTier && artSide && mood != 2 && c == artBay)
+            {
+                AddSideMuralColumn(b, s, side, u, y0, y1, mood);
+                continue;
+            }
+            b.Pier(side, u, y0, y1, 0.30f, 0.13f, p.Accent, p.AccentLight, p.AccentDark);
+            b.Panel(side, u + 0.20f, y0 + 0.10f, 0.06f, y1 - y0 - 0.20f, 0.012f, p.WallDark, p.WallDark);
+            b.Panel(side, u - 0.20f, y0 + 0.10f, 0.06f, y1 - y0 - 0.20f, 0.012f, p.WallShade, p.WallShade);
+            if (groundTier)
+                b.Panel(side, u, y0 + 0.24f, 0.055f, y1 - y0 - 0.48f, 0.14f,
+                    c % 2 == 0 ? p.NeonA : p.NeonB, c % 2 == 0 ? p.NeonA : p.NeonB);
+        }
+    }
+
+    /// <summary>Small painted sunrise or neon ladder filling one bay boundary.</summary>
+    private static void AddSideMuralColumn(KitBrush b, Spec s, Side side, float u, float y0, float y1, int mood)
+    {
+        Palette p = s.Pal;
+        float h = Mathf.Min(y1 - y0 - 0.20f, s.FloorH * 2.2f);
+        float start = y0 + 0.16f;
+        if (h < 1.0f) return;
+        if (mood == 0)
+        {
+            b.Panel(side, u, start, 0.48f, h, 0.015f, p.AccentDark, p.Accent);
+            b.Panel(side, u, start + 0.07f, 0.36f, h - 0.14f, 0.024f, p.Ink, p.InkLight);
+            int bars = Mathf.Max(3, Mathf.FloorToInt((h - 0.42f) / 0.25f));
+            for (int i = 0; i < bars; i++)
+            {
+                float bw = 0.28f - 0.18f * i / Mathf.Max(1, bars - 1);
+                Color c = i % 2 == 0 ? p.SignLit : p.NeonB;
+                b.Panel(side, u, start + 0.18f + i * 0.23f, bw, 0.08f, 0.032f, c, c);
+            }
+            b.Panel(side, u, start + 0.10f, 0.32f, 0.05f, 0.032f, p.NeonA, p.NeonA);
+        }
+        else
+        {
+            int rungs = Mathf.Max(3, Mathf.FloorToInt(h / 0.44f));
+            for (int i = 0; i < rungs; i++)
+            {
+                Color c = i % 2 == 0 ? p.NeonA : p.NeonB;
+                b.Panel(side, u, start + i * 0.42f, i % 2 == 0 ? 0.16f : 0.10f, 0.30f, 0.03f, c, c);
+            }
+            b.Panel(side, u, start + rungs * 0.42f, 0.06f, 0.10f, 0.03f, p.SignLit, p.SignLit);
         }
     }
 
@@ -411,6 +539,12 @@ internal static class CityBlockKit
                 float su = sign * (s.Hd - 0.42f);
                 b.Pier(side, su, bottom, topY, 0.62f, 0.22f, p.Fin, p.FinLight, p.Fin);
                 b.Pier(side, su, topY - 0.12f, topY + 0.07f, 0.70f, 0.27f, p.NeonA, p.NeonA, p.NeonB);
+                // Slim companion fin closes the other end of the flank so both
+                // side elevations terminate in a vertical accent.
+                b.Pier(side, -su, bottom, topY - 0.06f, 0.44f, 0.16f, p.FinDark, p.Fin, p.FinDark);
+                b.Panel(side, -su, topY - 0.30f, 0.50f, 0.085f, 0.17f, p.NeonB, p.NeonB);
+                if (bottom < 2f)
+                    b.Panel(side, -su, bottom + 0.40f, 0.065f, topY - bottom - 0.70f, 0.175f, p.NeonA, p.NeonA);
             }
         }
         if (s.CenterFin)
