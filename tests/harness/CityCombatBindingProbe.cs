@@ -47,6 +47,40 @@ public partial class CityCombatBindingProbe : RefCounted
         clientBridge.InvokeExternalStageDeltaForTest(2, 0, 3, 0);
         Check(clientField.GetStageForIndex(0) == 2, "unrelated receiver namespace is ignored");
 
+        // Landmark receiver namespace uses the same sparse stream and snapshot builder.
+        LandmarkDestruction serverLandmarks = BuildLandmarkField(950000, out Node landmarksServerRoot, out ConcavePolygonShape3D landmarksServerShape);
+        LandmarkDestruction clientLandmarks = BuildLandmarkField(960000, out Node landmarksClientRoot, out ConcavePolygonShape3D landmarksClientShape);
+        var landmarkServerBridge = new NetworkCombatBridge { Name = "LandmarkServerBridgeProbe" };
+        var landmarkClientBridge = new NetworkCombatBridge { Name = "LandmarkClientBridgeProbe" };
+        var landmarkServerBinding = new CityCombatBridgeBinding();
+        var landmarkClientBinding = new CityCombatBridgeBinding();
+        Check(landmarkServerBinding.TryBind(landmarkServerBridge, null, serverLandmarks), "binding accepts landmark-only field");
+        Check(landmarkClientBinding.TryBind(landmarkClientBridge, null, clientLandmarks), "client binding subscribes to landmark field");
+        int landmarkDealt = serverLandmarks.DamageForTest(0, 300, 0, 1001); // 180 HP, ballistic 0.5 -> 150 => stage 3
+        Check(landmarkDealt == 150 && serverLandmarks.GetStageForIndex(0) == 3,
+            "server landmark stage change fires through receiver path");
+        Check(landmarkServerBridge.PendingBreakCount == 1, "server landmark stage change queues one external delta");
+        var landmarkSnapshot = landmarkServerBinding.BuildSnapshotEntries();
+        Check(landmarkSnapshot.Count == 1 && landmarkSnapshot[0].ReceiverId == CityCombatBridgeBinding.LandmarkReceiverNamespace
+            && landmarkSnapshot[0].Index == 0 && landmarkSnapshot[0].Stage == 3 && landmarkSnapshot[0].Broken,
+            "snapshot carries landmark namespace/index/stage");
+        CombatBreakEntry landmarkEntry = landmarkSnapshot[0];
+        landmarkClientBridge.InvokeExternalStageDeltaForTest(landmarkEntry.ReceiverId, landmarkEntry.Index,
+            landmarkEntry.Stage, landmarkEntry.HealthBucket);
+        Check(clientLandmarks.GetStageForIndex(0) == 3
+            && clientLandmarks.GetHealthForIndex(0) == serverLandmarks.GetHealthForIndex(0),
+            "client applies replicated landmark stage without local damage");
+
+        landmarkServerBinding.Dispose();
+        landmarkClientBinding.Dispose();
+        landmarkServerBridge.Free();
+        landmarkClientBridge.Free();
+        LandmarkStageKit.ReleaseCaches();
+        landmarksServerShape.Dispose();
+        landmarksClientShape.Dispose();
+        landmarksServerRoot.Free();
+        landmarksClientRoot.Free();
+
         serverBinding.Dispose();
         clientBinding.Dispose();
         serverBridge.Free();
@@ -93,6 +127,26 @@ public partial class CityCombatBindingProbe : RefCounted
         root.AddChild(field);
         ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
         field.Configure(body, shape, faceArray, infos, buildings, root);
+        field.AssignDamageRootIds(firstRootId);
+        return field;
+    }
+
+    private static LandmarkDestruction BuildLandmarkField(int firstRootId, out Node root, out ConcavePolygonShape3D shape)
+    {
+        const float hx = 2.0f, hz = 2.0f, height = 8.0f;
+        var faces = new Vector3[LandmarkDestruction.CollisionVertexCount];
+        LandmarkDestruction.BuildBoxWalls(faces, 0, Vector3.Zero, 0f, hx, hz, height);
+        shape = new ConcavePolygonShape3D { BackfaceCollision = true };
+        shape.SetFaces(faces);
+        var body = new StaticBody3D { Name = "LandmarkProbeCollision" };
+        body.AddChild(new CollisionShape3D { Name = "LandmarkGeometry", Shape = shape });
+        root = new Node3D { Name = $"LandmarkBindingProbe_{firstRootId}" };
+        root.AddChild(body);
+        var field = new LandmarkDestruction { Name = "LandmarkDestruction" };
+        root.AddChild(field);
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        field.Configure(body, shape, faces, root);
+        field.AddLandmark(0, "steam_clock", Vector3.Zero, 0f, new Aabb(-hx, 0f, -hz, hx * 2f, height, hz * 2f), null);
         field.AssignDamageRootIds(firstRootId);
         return field;
     }

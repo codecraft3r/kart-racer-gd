@@ -347,7 +347,6 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
             UpdateCollisionForLandmark(l);
             _collisionShapeDirty = true;
             SetPhysicsProcess(true);
-            StageChanged?.Invoke(l.Index, l.Stage);
         }
         return true;
     }
@@ -407,6 +406,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
             UpdateCollisionForLandmark(l);
             _collisionShapeDirty = true;
             SetPhysicsProcess(true);
+            StageChanged?.Invoke(l.Index, l.Stage);
         }
 
         return new DamageResult(true, false, destroyed, applied, l.Health, l.DamageRootId, hit.PartId, CombatSurface.Concrete);
