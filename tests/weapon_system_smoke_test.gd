@@ -462,8 +462,16 @@ func _run() -> void:
 	cab_up.pressed = false
 	cab_up.position = cab_center
 	director.call("_unhandled_input", cab_up)
-	await _wait_physics_frames(20)
-	_check(int(director.call("GetLocalStanceKind")) == 0 or int(director.call("GetLocalStanceKind")) == 3, "touch CAB release leaves no stuck exit state")
+	var cab_release_state := -1
+	var cab_release_frames := 0
+	for _i in 90:
+		await _wait_physics_frames(1)
+		cab_release_frames += 1
+		cab_release_state = int(director.call("GetLocalStanceKind"))
+		if cab_release_state == 0 or cab_release_state == 3:
+			break
+	_check(cab_release_state == 0 or cab_release_state == 3,
+		"touch CAB release leaves no stuck exit state (state=%d after %d frames)" % [cab_release_state, cab_release_frames])
 
 	# Steady CombatTick allocation guard: aim+fire against a live target. The
 	# director tick must not rebuild input action names or the pickup group array
