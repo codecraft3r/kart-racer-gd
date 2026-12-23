@@ -35,6 +35,16 @@ func _run() -> void:
 		_failures.append(str(failure))
 		push_error("STOREFRONT_DESTRUCTION_FAIL: %s" % failure)
 
+	var vfx_probe := preload("res://tests/harness/CombatVfxProbe.cs").new()
+	for failure in vfx_probe.call("CheckCombatVfx", host):
+		_failures.append(str(failure))
+		push_error("COMBAT_VFX_FAIL: %s" % failure)
+
+	var input_probe := preload("res://tests/harness/CombatInputProbe.cs").new()
+	for failure in input_probe.call("CheckCombatInput"):
+		_failures.append(str(failure))
+		push_error("COMBAT_INPUT_FAIL: %s" % failure)
+
 	await physics_frame
 	current_scene = null
 	host.queue_free()

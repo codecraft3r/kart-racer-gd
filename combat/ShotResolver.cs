@@ -16,11 +16,31 @@ public sealed class ShotResolver : IDisposable
         public int DamageApplied;
     }
 
+    /// <summary>Value-type hit report emitted after each pellet's damage pass.</summary>
+    public struct ShotImpactEvent
+    {
+        public Vector3 Origin;
+        public Vector3 Point;
+        public Vector3 Normal;
+        public Vector3 Direction;
+        public int ShotId;
+        public int PelletIndex;
+        public int PelletCount;
+        public bool DidHit;
+        public bool Applied;
+        public int AppliedDamage;
+        public bool Destroyed;
+        public DamageType DamageType;
+        public CombatSurface Surface;
+        public string WeaponId;
+    }
+
     private readonly PhysicsRayQueryParameters3D _rayQuery = new();
     private readonly RandomNumberGenerator _rng = new();
     private readonly Godot.Collections.Array<Rid> _excludeRids = new();
 
     public event Action<Vector3, Vector3, bool> TracerResolved;
+    public event Action<ShotImpactEvent> ImpactResolved;
 
     public ShotResolver()
     {
@@ -77,7 +97,23 @@ public sealed class ShotResolver : IDisposable
             TracerResolved?.Invoke(origin, hitPoint, didHit);
 
             if (!didHit || collider == null)
+            {
+                ImpactResolved?.Invoke(new ShotImpactEvent
+                {
+                    Origin = origin,
+                    Point = hitPoint,
+                    Normal = normal,
+                    Direction = direction,
+                    ShotId = request.ShotId,
+                    PelletIndex = i,
+                    PelletCount = pellets,
+                    DidHit = didHit,
+                    DamageType = request.Stats.PelletCount > 1 ? DamageType.Pellet : request.Stats.DamageType,
+                    Surface = CombatSurface.Generic,
+                    WeaponId = request.Stats.Id ?? string.Empty
+                });
                 continue;
+            }
 
             if (request.IgnoreRootId >= 0)
             {
@@ -117,6 +153,23 @@ public sealed class ShotResolver : IDisposable
             // one shell must be allowed to stack on the same root; per-root dedupe is for
             // direct-plus-blast pairs, not a shotgun spread.
             DamageResult applied = damageService.ApplyHit(collider, in hitInfo, request.IgnoreRootId, dedupe: false);
+            ImpactResolved?.Invoke(new ShotImpactEvent
+            {
+                Origin = origin,
+                Point = hitPoint,
+                Normal = normal,
+                Direction = direction,
+                ShotId = request.ShotId,
+                PelletIndex = i,
+                PelletCount = pellets,
+                DidHit = true,
+                Applied = applied.Applied,
+                AppliedDamage = applied.AppliedDamage,
+                Destroyed = applied.Destroyed,
+                DamageType = hitInfo.Type,
+                Surface = applied.Applied ? applied.Surface : CombatSurface.Generic,
+                WeaponId = request.Stats.Id ?? string.Empty
+            });
             if (applied.Applied || (applied.Blocked && applied.DamageRootId >= 0))
             {
                 // One shell has at most eight pellets; blocked receivers still consumed aim.
