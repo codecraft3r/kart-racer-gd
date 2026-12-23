@@ -76,4 +76,18 @@ public partial class CombatAllocationProbe : RefCounted
         Check(bytes == 0, $"fill iteration steady reuse allocates 0 bytes (actual {bytes})");
         return failures.ToArray();
     }
+
+    /// <summary>Steady-state bytes/call for the Rival street-route A* solve.</summary>
+    public long MeasureStreetRouteReuse(TrackBuilder track, Vector3 from, Vector3 to, int iterations = 100)
+    {
+        if (track == null || !GodotObject.IsInstanceValid(track) || iterations <= 0)
+            return -1;
+        var route = new List<Vector3>(64);
+        track.FillStreetRoute(from, to, route); // warm scratch capacities and JIT
+        track.FillStreetRoute(to, from, route);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < iterations; i++)
+            track.FillStreetRoute(i % 2 == 0 ? from : to, i % 2 == 0 ? to : from, route);
+        return (GC.GetAllocatedBytesForCurrentThread() - start) / iterations;
+    }
 }

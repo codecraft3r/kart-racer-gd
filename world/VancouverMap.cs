@@ -128,6 +128,13 @@ internal sealed class VancouverMap
     internal readonly List<Vector3> Nodes = new();
     internal readonly List<int> Intersections = new();
     private (int To, float Length)[][] _adjacency = Array.Empty<(int, float)[]>();
+    // Reused across per-tick Rival route solves so A* does not allocate arrays,
+    // a priority queue and a reversed path list for every moving objective.
+    private float[] _routeCost = Array.Empty<float>();
+    private int[] _routeParent = Array.Empty<int>();
+    private bool[] _routeSeeded = Array.Empty<bool>();
+    private readonly PriorityQueue<int, float> _routeOpen = new();
+    private readonly List<Vector3> _routeReversed = new(64);
 
     internal float Width { get; private set; }
     internal float Depth { get; private set; }
@@ -311,12 +318,20 @@ internal sealed class VancouverMap
             if (ds < bestStart) bestStart = ds;
         }
         float maxSeedDistanceSq = Mathf.Max(bestStart + 0.01f, 32f * 32f);
-        float[] cost = new float[count];
-        int[] parent = new int[count];
-        bool[] seeded = new bool[count];
-        Array.Fill(cost, float.PositiveInfinity);
-        Array.Fill(parent, -1);
-        var open = new PriorityQueue<int, float>();
+        if (_routeCost.Length < count)
+        {
+            _routeCost = new float[count];
+            _routeParent = new int[count];
+            _routeSeeded = new bool[count];
+        }
+        float[] cost = _routeCost;
+        int[] parent = _routeParent;
+        bool[] seeded = _routeSeeded;
+        Array.Fill(cost, float.PositiveInfinity, 0, count);
+        Array.Fill(parent, -1, 0, count);
+        Array.Clear(seeded, 0, count);
+        PriorityQueue<int, float> open = _routeOpen;
+        open.Clear();
         for (int i = 0; i < count; i++)
         {
             float ds = Nodes[i].DistanceSquaredTo(from);
@@ -354,7 +369,8 @@ internal sealed class VancouverMap
             route.Add(new Vector3(to.X, 0.1f, to.Z));
             return;
         }
-        var reversed = new List<Vector3>();
+        List<Vector3> reversed = _routeReversed;
+        reversed.Clear();
         for (int n = goal; n != -1; n = parent[n])
         {
             reversed.Add(Nodes[n]);
