@@ -369,6 +369,8 @@ public readonly struct CombatEventPacket
         if (!IsFinite(packetValue.X) || !IsFinite(packetValue.Y) || !IsFinite(packetValue.Z)
             || !IsFinite(packetValue.AimX) || !IsFinite(packetValue.AimY) || !IsFinite(packetValue.AimZ))
             return false;
+        if (kind == CombatEventKind.Gadget && !IsValidGadgetPayload(packetValue.X, packetValue.Y, packetValue.Z, packetValue.AimX))
+            return false;
         packet = packetValue;
         return true;
     }
@@ -422,6 +424,39 @@ public readonly struct CombatEventPacket
             Z = z,
             AimX = yaw
         };
+
+    /// <summary>
+    /// Gadget event. For deployables (oil slick) X/Y/Z carry the authoritative spawn
+    /// origin and AimX carries radius; non-deployables leave them at zero.
+    /// </summary>
+    public static CombatEventPacket GadgetEvent(int peerId, string weaponId, bool fired, float originX = 0.0f, float originY = 0.0f, float originZ = 0.0f, float radius = 0.0f)
+    {
+        bool hasOrigin = radius > 0.0f;
+        return new()
+        {
+            Kind = CombatEventKind.Gadget,
+            PeerId = peerId,
+            ValueA = fired ? 1 : 0,
+            WeaponCode = CombatWeaponCodec.CodeOf(weaponId),
+            Flags = (byte)(hasOrigin ? 1 : 0),
+            X = hasOrigin ? originX : 0.0f,
+            Y = hasOrigin ? originY : 0.0f,
+            Z = hasOrigin ? originZ : 0.0f,
+            AimX = hasOrigin ? radius : 0.0f
+        };
+    }
+
+    public static bool IsValidGadgetPayload(float x, float y, float z, float radius)
+    {
+        if (!IsFinite(x) || !IsFinite(y) || !IsFinite(z) || !IsFinite(radius))
+            return false;
+        if (radius < 0.0f || radius > 64.0f)
+            return false;
+        // Origin must be within a sensible world bound when a radius is carried.
+        if (radius > 0.0f && (MathF.Abs(x) > 100000.0f || MathF.Abs(y) > 10000.0f || MathF.Abs(z) > 100000.0f))
+            return false;
+        return true;
+    }
 }
 
 /// <summary>One sparse breakable-stage delta shared by deltas and snapshots.</summary>

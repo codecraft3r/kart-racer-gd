@@ -406,17 +406,11 @@ public partial class NetworkCombatBridge : Node
         SendEvent(packet, reliable: false);
     }
 
-    public void BroadcastGadget(int peerId, string weaponId, bool fired)
+    public void BroadcastGadget(int peerId, string weaponId, bool fired, Vector3 origin = default, float radius = 0.0f)
     {
         if (!Multiplayer.IsServer())
             return;
-        var packet = new CombatEventPacket
-        {
-            Kind = CombatEventKind.Gadget,
-            PeerId = peerId,
-            ValueA = fired ? 1 : 0,
-            WeaponCode = CombatWeaponCodec.CodeOf(weaponId)
-        };
+        CombatEventPacket packet = CombatEventPacket.GadgetEvent(peerId, weaponId, fired, origin.X, origin.Y, origin.Z, radius);
         SendEvent(packet, reliable: true);
     }
 
