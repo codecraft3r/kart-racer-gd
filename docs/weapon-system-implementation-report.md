@@ -52,7 +52,7 @@ Focused commands run in the integration worktree:
 - `tests/chop_shop_weapons_smoke_test.gd` — `CHOP_SHOP_SMOKE_PASS` (craft/equip/observe API preserved).
 - `tests/combat_core_smoke_test.gd` and `tests/weapon_system_smoke_test.gd` both exit without leak diagnostics.
 
-The full final smoke sweep result is recorded at the end of this round in `artifacts/full-smoke-final2.log`; see the latest build/session log for the final exit code.
+The final clean sweep `pwsh -NoProfile -File ./tools/dev.ps1 test -GodotPath godot.cmd -SkipWorldGenerationSmoke` exited `0` (`SMOKE_EXIT=0`) on commit `d00976d`; its full log is `artifacts/full-smoke-final3.log`. All discovered `*smoke_test.gd` scripts passed with diagnostic checking; the separate non-gating 180-frame boot printed its existing audio-resource exit note.
 
 ## Performance evidence
 
@@ -67,10 +67,10 @@ All measurements below are rendered OpenGL Compatibility runs at 1280×720, VSyn
 | `solo-default` city, 12 s | node count p99 | 1,441 | 1,557 | 1,600 (raised from 1,400; baseline already exceeded old cap) |
 | `endless-road`, 12 s | node count p99 | 1,430 | 1,439 | 1,450, passes |
 | `endless-road` | p95 frame ms | 5.02 | 4.22 | under 16.67 |
-| `combat-six` stress, 3 s warmup + 20 s | p95 / p99 / mean frame ms | — | 6.55 / 7.71 / 4.75 | under 16.67 |
-| `combat-six` stress | shots / broken props | — | 48 / 2 | — |
+| `combat-six` stress, 3 s warmup + 20 s | p95 / p99 / mean frame ms | — | 6.90 / 8.69 / 4.89 | under 16.67 |
+| `combat-six` stress | shots / broken props | — | 45 / 2 | — |
 
-Changes to `perf/budgets.json` are limited to the two city structural ceilings (`solo-default` 1,400 → 1,600; `visual-worst` 1,650 → 1,750) with the measured baseline and post counts documented in the file. Endless Road and Endless Six ceilings were not raised. The combat stress run (`tools/combat_perf_probe.gd`) cycles Rattle Can, Curbside Special, and Problem Solver with six live Rivals and reports `COMBAT_PERF_SUMMARY` in `artifacts/performance/combat-six/combat-summary.json`.
+Changes to `perf/budgets.json` are limited to the two city structural ceilings (`solo-default` 1,400 → 1,600; `visual-worst` 1,650 → 1,750) with the measured baseline and post counts documented in the file. Endless Road and Endless Six ceilings were not raised. The combat stress run (`tools/combat_perf_probe.gd`) cycles Rattle Can, Curbside Special, and Problem Solver with six live Rivals and reports `COMBAT_PERF_SUMMARY` in `artifacts/performance/combat-six-final/combat-summary.json`.
 
 Visual review captures are in `artifacts/visual/weapon-gallery/` inside the integration worktree:
 
