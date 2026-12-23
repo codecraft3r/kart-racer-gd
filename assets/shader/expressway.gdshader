@@ -28,8 +28,7 @@ void fragment() {
 	vec3 bounce = neon * glow * .82 + vec3(1., .38, .06) * lamp * glow * .30;
 	vec3 reflected = wet_surface(road, road - CAMERA_POSITION_WORLD, bounce, 0., polish);
 	vec3 markings = neon * (stripe * .72 + glow * .085);
-	float asphalt_var = texture(road_grain, road.xz * .09 + vec2(.02, .11)).g;
-	vec3 base = vec3(.041, .053, .106) * (.94 + (asphalt_var - .5) * .10);
+	vec3 base = vec3(.041, .053, .106);
 	base *= mix(1.0, .86, wear);
 
 	EMISSION = min(reflected + markings, vec3(2.0));

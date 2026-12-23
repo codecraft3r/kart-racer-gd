@@ -46,8 +46,9 @@ void fragment() {
 
 	vec3 bounce = neon * curb * .92 + pools.rgb * .40;
 	float shade = pools.a * top;
-	float asphalt_var = texture(road_grain, world_pos.xz * .11 + vec2(.03, .07)).g;
-	vec3 base = vec3(.060, .064, .118) * (.94 + (asphalt_var - .5) * .10);
+	// One aggregate sample in wet_surface already drives the grain; keep the
+	// tarmac base analytic so this pass adds only the basin lookup.
+	vec3 base = vec3(.057, .061, .113);
 	base *= 1.0 - shade * .50;
 	// Tire rubber darkens the surface slightly; puddles remain in wet_surface.
 	base *= mix(1.0, .86, wear);
