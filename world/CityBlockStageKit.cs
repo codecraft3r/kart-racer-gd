@@ -136,6 +136,7 @@ internal static class CityBlockStageKit
         // Base
         b.Box(new Vector3(-s.Hw - 0.07f, 0f, -s.Hd - 0.07f), new Vector3(s.Hw + 0.07f, 0.52f, s.Hd + 0.07f), p.Base, p.Base, p.Base);
         // Broken window voids / scorch marks on front and sides.
+        AddWindowGrid(b, s, h - 0.35f, 0f);
         AddDamageMarks(b, s, 0.35f, 0.55f);
         // Exposed floor slabs
         for (int f = 1; f <= s.Floors; f++)
@@ -167,6 +168,7 @@ internal static class CityBlockStageKit
         // Rubble pile at front
         b.Box(new Vector3(-gap - 0.8f, 0f, -s.Hd - 0.9f), new Vector3(gap + 0.8f, 1.4f, -s.Hd + 0.5f), p.RubbleDark, p.Rubble, p.RubbleLight);
         b.Box(new Vector3(-1.2f, 0f, -s.Hd - 0.3f), new Vector3(1.4f, 2.1f, s.Hd * 0.1f), p.Rubble, p.RubbleLight, p.RubbleDark);
+        AddWindowGrid(b, s, h * 0.82f, gap + 0.45f);
         AddDamageMarks(b, s, 0.55f, 0.7f);
         b.Box(new Vector3(-s.Hw - 0.07f, 0f, -s.Hd - 0.07f), new Vector3(s.Hw + 0.07f, 0.52f, s.Hd + 0.07f), p.Base, p.Base, p.Base);
     }
@@ -206,6 +208,42 @@ internal static class CityBlockStageKit
         b.Panel(Side.Front, 0f, 0.8f, s.Hw * 1.2f, 0.45f * scorch + 0.2f, 0.03f, p.RubbleDark, p.RubbleDark);
     }
 
+    /// <summary>
+    /// Boards and exposed frames keep the staged shells reading as damaged
+    /// architecture at street distance instead of blank boxes. Panels are
+    /// vertex-coloured quads on the existing shared facade material.
+    /// </summary>
+    private static void AddWindowGrid(KitBrush b, Spec s, float maxHeight, float frontGap)
+    {
+        Palette p = s.Pal;
+        int cols = 3;
+        for (int floor = 0; floor < s.Floors; floor++)
+        {
+            float y = s.Ground + floor * s.FloorH + 0.85f;
+            if (y + 1.5f > maxHeight)
+                break;
+            for (int col = 0; col < cols; col++)
+            {
+                float u = Mathf.Lerp(-s.Hw + 1.15f, s.Hw - 1.15f, col / (float)(cols - 1));
+                if (Mathf.Abs(u) < frontGap)
+                    continue;
+                Color paneA = (floor + col) % 3 == 0 ? p.Ink : p.GlassDark;
+                Color paneB = (floor + col) % 3 == 0 ? p.InkLight : p.AccentDark;
+                b.Panel(Side.Front, u, y, 1.08f, 1.38f, 0.04f, paneA, paneB);
+                b.Panel(Side.Front, u, y - 0.14f, 1.30f, 0.13f, 0.065f, p.TrimDark, p.Trim);
+                b.Panel(Side.Front, u, y + 1.38f, 1.32f, 0.12f, 0.065f, p.AccentDark, p.Accent);
+            }
+            for (int col = 0; col < 2; col++)
+            {
+                float u = Mathf.Lerp(-s.Hd + 1.05f, s.Hd - 1.05f, col);
+                b.Panel(Side.Left, u, y, 1.02f, 1.34f, 0.04f, p.Ink, p.GlassDark);
+                b.Panel(Side.Left, u, y - 0.14f, 1.22f, 0.12f, 0.065f, p.TrimDark, p.Trim);
+                b.Panel(Side.Right, u, y, 1.02f, 1.34f, 0.04f, p.Ink, p.GlassDark);
+                b.Panel(Side.Right, u, y - 0.14f, 1.22f, 0.12f, 0.065f, p.TrimDark, p.Trim);
+            }
+        }
+    }
+
     private static Palette PalPink() => MakePal(new Color(0.96f, 0.72f, 0.78f), new Color(1.00f, 0.82f, 0.86f), new Color(0.78f, 0.52f, 0.60f), new Color(0.86f, 0.62f, 0.69f), new Color(0.93f, 0.52f, 0.58f), new Color(0.72f, 0.36f, 0.44f), new Color(0.74f, 0.50f, 0.58f), new Color(0.58f, 0.38f, 0.46f), new Color(0.56f, 0.36f, 0.42f));
     private static Palette PalMint() => MakePal(new Color(0.72f, 0.92f, 0.86f), new Color(0.84f, 0.98f, 0.94f), new Color(0.52f, 0.74f, 0.70f), new Color(0.62f, 0.82f, 0.78f), new Color(0.46f, 0.80f, 0.76f), new Color(0.30f, 0.60f, 0.58f), new Color(0.54f, 0.72f, 0.70f), new Color(0.40f, 0.56f, 0.56f), new Color(0.36f, 0.54f, 0.54f));
     private static Palette PalPeach() => MakePal(new Color(0.98f, 0.78f, 0.64f), new Color(1.00f, 0.88f, 0.76f), new Color(0.82f, 0.58f, 0.46f), new Color(0.90f, 0.68f, 0.56f), new Color(0.92f, 0.60f, 0.42f), new Color(0.72f, 0.42f, 0.30f), new Color(0.78f, 0.56f, 0.46f), new Color(0.60f, 0.42f, 0.34f), new Color(0.58f, 0.40f, 0.32f));
@@ -221,7 +259,7 @@ internal static class CityBlockStageKit
             Roof = roof, RoofDark = roofDark,
             Ink = new Color(0.10f, 0.08f, 0.12f), InkLight = new Color(0.22f, 0.18f, 0.24f),
             Base = baseColor,
-            Rubble = new Color(0.45f, 0.40f, 0.38f), RubbleDark = new Color(0.28f, 0.24f, 0.23f), RubbleLight = new Color(0.62f, 0.56f, 0.52f),
+            Rubble = new Color(0.56f, 0.49f, 0.45f), RubbleDark = new Color(0.36f, 0.31f, 0.29f), RubbleLight = new Color(0.74f, 0.66f, 0.59f),
             GlassDark = new Color(0.18f, 0.18f, 0.26f, 0.9f)
         };
     }

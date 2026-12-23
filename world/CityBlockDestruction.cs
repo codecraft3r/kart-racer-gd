@@ -94,7 +94,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         {
             int count = 0;
             for (int i = 0; i < _buildings.Count; i++)
-                if (_buildings[i].Health <= 0) count++;
+                if (_buildings[i].Stage >= 3) count++;
             return count;
         }
     }
@@ -370,6 +370,29 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         return _buildings[index].Position;
     }
 
+    public float GetBuildingYaw(int index) => index >= 0 && index < _buildings.Count ? _buildings[index].Yaw : 0.0f;
+
+    public float GetBuildingHeight(int index) => index >= 0 && index < _buildings.Count ? _buildings[index].FullHeight : 0.0f;
+
+    public int FindNearestBuildingIndex(Vector3 point)
+    {
+        int best = -1;
+        float bestSq = float.MaxValue;
+        for (int i = 0; i < _buildings.Count; i++)
+        {
+            BuildingRecord b = _buildings[i];
+            float dx = b.Position.X - point.X;
+            float dz = b.Position.Z - point.Z;
+            float sq = dx * dx + dz * dz;
+            if (sq < bestSq)
+            {
+                bestSq = sq;
+                best = i;
+            }
+        }
+        return best;
+    }
+
     public bool IsRegisteredCollisionBody(Node node) => node != null && node == _collisionBody;
 
     private DamageResult ApplyDamageToBuilding(BuildingRecord b, in HitInfo hit)
@@ -385,7 +408,11 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         if (hit.Type == DamageType.Shock || mult <= 0f || hit.Damage <= 0)
             return DamageResult.Rejected(b.DamageRootId, hit.PartId, CombatSurface.Concrete);
 
-        float scale = hit.SelfDamageScale > 0f ? Mathf.Clamp(hit.SelfDamageScale, 0f, 2f) : 1f;
+        // Self-damage scaling is for a shooter catching its own blast. DamageService
+        // already applies it when root == source; a city building must never discount
+        // an incoming rocket by the shooter's 0.35 self-damage factor.
+        bool selfHit = hit.SourceActorId > 0 && hit.SourceActorId == b.DamageRootId;
+        float scale = selfHit && hit.SelfDamageScale > 0f ? Mathf.Clamp(hit.SelfDamageScale, 0f, 2f) : 1f;
         int applied = Mathf.Max(1, Mathf.RoundToInt(hit.Damage * mult * scale));
         b.Health = Mathf.Max(0, b.Health - applied);
         int newStage = ComputeStage(b.Health, b.MaxHealth);

@@ -130,6 +130,16 @@ public partial class CityStructureProbe : RefCounted
         Check(direct.Applied && direct.DamageRootId == field.GetDamageRootIdForIndex(1), "point-aware hit resolves correct building root");
         Check(field.GetHealthForIndex(1) == 410, "resolved hit applies damage to building 1");
 
+        var rocketHit = hit;
+        rocketHit.Damage = 95;
+        rocketHit.Type = DamageType.Explosive;
+        rocketHit.SelfDamageScale = 0.35f;
+        rocketHit.SourceActorId = 1; // shooter peer: must not discount damage to the building
+        rocketHit.ShotId = 201;
+        DamageResult rocket = service.ApplyHit(collisionBody, in rocketHit, -1, true);
+        Check(rocket.Applied && rocket.AppliedDamage == 114 && field.GetHealthForIndex(1) == 296,
+            "rocket direct hit keeps full 114 building damage (self-damage scale ignored)");
+
         // Collision removal/restoration on stage changes.
         float topYBefore = MaxY(faces, infos[2].FaceVertexStart, infos[2].FaceVertexCount);
         Check(Mathf.Abs(topYBefore - VancouverMap.BuildingHeights[11]) < 0.05f, "intact building has full collision height");
