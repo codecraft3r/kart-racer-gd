@@ -20,6 +20,11 @@ public partial class DrivingVfx : Node3D
     private float _nitrousSeconds;
     private SpotLight3D _headlightSpot;
     private OmniLight3D _underglow;
+    private ShaderMaterial _roadContact;
+    private static readonly StringName ContactGlow = new("tube");
+    private static readonly StringName ContactLamps = new("lamps");
+    private Color _lastGlow = Colors.White;
+    private Vector3 _lastLamps;
     private MeshInstance3D[] _driftSparks;
     private StandardMaterial3D _driftSparkMaterial;
     private float _sparkTimer;
@@ -224,6 +229,20 @@ public partial class DrivingVfx : Node3D
         bool realtime = !_kart.IsAI;
         _headlightSpot.Visible = realtime;
         _underglow.Visible = realtime && !_noGlow;
+        if (realtime)
+        {
+            _roadContact = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/cab_contact.gdshader") };
+            _roadContact.SetShaderParameter("road_grain", GD.Load<Texture2D>("res://assets/shader/road_grain.res"));
+            AddChild(new MeshInstance3D
+            {
+                Name = "RoadContact",
+                Mesh = new PlaneMesh { Size = new Vector2(3.1f, 5.6f), CenterOffset = new Vector3(0f, 0f, -.59f) },
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                MaterialOverride = _roadContact,
+                Layers = 2,
+                ExtraCullMargin = 1f
+            });
+        }
         if (!realtime)
         {
             // The base kart scene also has a pair of long-range spots.
@@ -327,6 +346,15 @@ public partial class DrivingVfx : Node3D
             _underglow.LightColor = _prismatic ? PrismaticColor() : _glowColor ??
                 (drift > 0.35f ? new Color(1.0f, 0.05f, 0.6f) : new Color(0.0f, 0.9f, 1.0f));
             _underglow.LightEnergy = 1.0f + speedRatio * 0.6f;
+        }
+        if (_roadContact != null)
+        {
+            Color glow = _noGlow ? new Color(0, 0, 0, 0) : _underglow.LightColor;
+            if (glow != _lastGlow)
+                _roadContact.SetShaderParameter(ContactGlow, _lastGlow = glow);
+            var lamps = new Vector3(braking ? 1 : 0, showFlame ? 1 : 0, Mathf.Snapped(speedRatio, .05f));
+            if (lamps != _lastLamps)
+                _roadContact.SetShaderParameter(ContactLamps, _lastLamps = lamps);
         }
     }
 }

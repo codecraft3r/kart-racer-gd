@@ -18,7 +18,7 @@ void vertex() {
 	float deco = 1.0 - step(0.5, abs(style - 1.0));
 	float ribbon = step(1.5, style);
 	facade = vec3(hotel, deco, INSTANCE_CUSTOM.w);
-	vec2 cells = max(vec2(2.0), floor(vec2(width * (0.62 + 0.22 * deco + 0.26 * ribbon), dimensions.y * 0.57)));
+	vec2 cells = max(vec2(2.0), floor(vec2(width * (.76 + .22 * deco + .42 * ribbon), dimensions.y * .69)));
 	float seed = INSTANCE_CUSTOM.z;
 	grid = UV * cells + vec2(floor(seed * 113.0));
 	// Reuse face coordinates for the harbour. Local space keeps every
@@ -45,7 +45,7 @@ void vertex() {
 	}
 	window_light = mix(accent, vec3(1.0, 0.68, 0.30), smoothstep(0.3, 0.85, seed));
 	window_light = mix(window_light, vec3(1.0, 0.32, 0.66), (1.0 - step(0.22, palette)) * 0.70);
-	shading = vec2(0.62 + 0.38 * abs(NORMAL.z), 1.0 - abs(NORMAL.y));
+	shading = vec2(.55 + .45 * abs(NORMAL.z) + .12 * NORMAL.x, 1.0 - abs(NORMAL.y));
 }
 
 vec3 harbor(vec2 p, vec3 view_dir) {
@@ -95,21 +95,35 @@ vec3 building(vec2 uv) {
 	vec2 pane_size = vec2(0.34 + 0.08 * facade.x - 0.12 * facade.y, 0.21 + 0.09 * facade.y);
 	vec2 pane = 1.0 - smoothstep(pane_size - aa, pane_size + aa, local);
 	float room = fract(52.982 * fract(dot(cell, vec2(0.06711, 0.005837))));
-	float lit = step(0.63 - 0.12 * facade.x, room);
+	float lit = step(.58 - .13 * facade.x, room);
 	float detail = 1.0 - smoothstep(0.3, 0.95, max(aa.x, aa.y));
 	float mullion = smoothstep(0.014, 0.036 + aa.x, local.x);
-	float windows = mix(0.065, lit * pane.x * pane.y * (0.66 + 0.34 * mullion), detail) * shading.y;
+	float blinds = .73 + .27 * smoothstep(.22, .82, fract(grid.y));
+	float windows = mix(.042, lit * pane.x * pane.y * (.47 + .53 * mullion) * blinds, detail) * shading.y;
 	float top = (1.0 - smoothstep(0.01, 0.038, uv.y)) * shading.y;
 	float belt = (1.0 - smoothstep(0.01, 0.028, abs(uv.y - 0.83))) * shading.y * facade.x;
 	float crown_split = (1.0 - smoothstep(0.008, 0.026, abs(uv.y - 0.11))) * shading.y * facade.y;
 	float edge = (1.0 - smoothstep(0.009, 0.030 + fwidth(uv.x), min(uv.x, 1.0 - uv.x))) * shading.y;
 	float grooves = mix(smoothstep(0.40, 0.49, local.y), smoothstep(0.36, 0.47, local.x), facade.y) * detail;
-	vec3 plaster = wall_tint * shading.x * (1.21 - 0.51 * uv.y - 0.33 * grooves);
+	// Blue shadow at the street and a coral rim above the setback.
+	float rim = 1. - smoothstep(.0, .23, uv.y);
+	float corner = min(uv.x, 1. - uv.x);
+	vec3 plaster = wall_tint * shading.x * (.65 - .33 * uv.y - .21 * grooves);
+	plaster += vec3(.009, .029, .102) + rim * vec3(.17, .038, .052) * shading.x;
+	plaster *= 1. - pane.x * pane.y * detail * .37;
+	// Reflect a band of sunset in the high glass, broken by the window grid.
+	float reflection = (1. - smoothstep(.0,.28,abs(uv.y - .32 + (uv.x - .5) * .18)));
+	plaster += reflection * vec3(.17,.022,.076) * pane.x * pane.y * detail;
 	// Occasional occupied rooms glow warm against cool neon trim. Reuse
 	// the stable occupancy hash and fade the variation at distance.
-	vec3 lamp = mix(window_light, vec3(1.0, 0.62, 0.26), step(0.87, room) * detail * 0.80);
-	vec3 lights = lamp * windows * 0.66 + window_light * (top * 0.39 + edge * (0.07 + 0.16 * facade.y) + belt * 0.32 + crown_split * 0.16);
-	return mix(plaster + lights, wall_tint * 0.48 + window_light * 0.49, facade.z);
+	vec3 lamp = mix(window_light, vec3(1.,.57,.16), step(.84,room) * .91);
+	vec3 tubing = mix(vec3(.024,.79,1.), vec3(1.,.033,.27), step(.78, window_light.r));
+	float fins = 1. - smoothstep(.006,.015 + fwidth(uv.x),abs(corner - .076));
+	float floors = 1. - smoothstep(.005,.013 + fwidth(uv.y), abs(uv.y - .075));
+	float trim = top * .91 + edge * (.22 + .47 * facade.y) + belt * .79
+		+ crown_split * .42 + (.63 * fins * facade.y + floors * facade.x) * detail * shading.y;
+	vec3 lights = lamp * windows * .94 + tubing * trim;
+	return mix(plaster + lights, window_light * .94 + vec3(.08,.02,.08), facade.z);
 }
 
 void fragment() {

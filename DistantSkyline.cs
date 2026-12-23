@@ -24,7 +24,7 @@ public partial class DistantSkyline : Node3D
     private Node3D _trafficBand;
     private Node3D _highway;
     private const float SectionLength = 640f;
-    // The camera looks along +Z. Negative X is the sunlit side of the road.
+    // The camera looks along +Z. The marina is on its right, opposite the sunset.
     private const float BayStart = 100f;
     private const float BayEnd = 320f;
     private enum BuildingStyle { Hotel, DecoTower, GlassTower, Terrace }
@@ -112,6 +112,10 @@ public partial class DistantSkyline : Node3D
                     depth = 16f + 2f * windows;
                     palette = (i % 3) * 0.40f + 0.13f;
                 }
+                // Leave the western face of the first hotel row low enough to
+                // frame the sunset at launch. Later blocks cross it in parallax.
+                if (side > 0 && z > 60f && Mathf.Abs(x - .225f * z) < .125f * z + width * .5f)
+                    height = Mathf.Min(height, 3f + z * .075f);
                 for (int tile = -1; tile <= 1; tile++)
                 {
                     var lot = new Vector3(x, -1f, z + tile * SectionLength);
@@ -322,11 +326,15 @@ public partial class DistantSkyline : Node3D
             float width = random.RandfRange(5f, 12f);
             float depthSize = random.RandfRange(5f, 12f);
 
+            // Setbacks either side of the expressway frame the solar disc.
+            if (position.Z > 0 && Mathf.Abs(position.X - .225f * position.Z) < .14f * position.Z + width * .5f)
+                height = Mathf.Min(height, position.Z * (.065f + index % 5 * .012f));
+
             BuildingStyle style = (BuildingStyle)((index / 3 + seed) % 4);
             float palette = index % 17 / 17f;
             float windows = (index * 7) % 19 / 19f;
             LandmarkKind landmark = LandmarkKind.None;
-            if (maxHeight >= 60f)
+            if (maxHeight >= 60f && height > 22f)
             {
                 if (index == 5) landmark = LandmarkKind.DecoSpire;
                 else if (index == 23) landmark = LandmarkKind.SplitCrownHotel;
@@ -434,6 +442,22 @@ public partial class DistantSkyline : Node3D
         {
             instances.Add(BoxInstance(ground + Vector3.Up * Mathf.Min(2.6f, size.Y * 0.25f),
                 new Vector3(size.X * 1.055f, 0.25f, size.Z * 1.055f), new Color(palette, design.G, windows, 1f)));
+        }
+        // The same instanced batch carries penthouses, service stacks, radio
+        // masts and their obstruction lights. No individual lights or nodes.
+        if (size.Y > 10f && windows > .28f)
+        {
+            Vector3 roof = ground + Vector3.Up * size.Y;
+            float span = Mathf.Min(size.X, size.Z);
+            var core = new Color(palette, .67f, windows, 0f);
+            var lamp = new Color(.03f, 0f, 0f, 1f);
+            instances.Add(BoxInstance(roof, new Vector3(.33f * span, 1.55f, .38f * span), core));
+            if (windows > .58f)
+            {
+                float tip = 2.6f + windows * 3.6f;
+                instances.Add(BoxInstance(roof, new Vector3(.25f, tip, .25f), core));
+                instances.Add(BoxInstance(roof + Vector3.Up * tip, new Vector3(.45f, .46f, .45f), lamp));
+            }
         }
     }
 

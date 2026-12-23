@@ -225,6 +225,9 @@ public partial class TaxiMode : Node3D
         // Only active, unpaused physics ticks count towards the express fare.
         if (_fareSeconds >= 0) _fareSeconds += delta;
         UpdateDropoffSettles(dt);
+        // A last-tick delivery can finish the match or open the pit stop.
+        // Don't time it out as a second result in the same physics tick.
+        if (_phase != MatchPhase.Active) return;
 
         _timeRemaining = Math.Max(0.0, _timeRemaining - delta);
         if (_timeRemaining <= 0.0)
@@ -1188,7 +1191,8 @@ public partial class TaxiMode : Node3D
             EndMatch(peerId);
         }
 
-        BroadcastFullState();
+        if (_phase == MatchPhase.Active)
+            BroadcastFullState();
     }
 
     private int _recordsFaresBanked;
@@ -1559,7 +1563,7 @@ public partial class TaxiMode : Node3D
         ClearPickupZones();
         ClearBountyCrates();
         GameManager.Instance?.SetAllKartControlsEnabled(false);
-        BroadcastMatchState();
+        BroadcastFullState();
     }
 
     private void EndEndlessRun()
@@ -1580,7 +1584,9 @@ public partial class TaxiMode : Node3D
         ClearPickupZones();
         ClearBountyCrates();
         GameManager.Instance?.SetAllKartControlsEnabled(false);
-        BroadcastMatchState();
+        // There is no heartbeat after a timeout. Send final scores and control
+        // lock together on the reliable channel even when nobody scored.
+        BroadcastFullState();
     }
 
     private int FindLeader()
@@ -1707,14 +1713,12 @@ public partial class TaxiMode : Node3D
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
     private void SyncMatchStateRpc(double timeRemaining, bool matchActive, int winnerPeerId, int phase, double countdownRemaining)
     {
-        _timeRemaining = timeRemaining;
-        _matchActive = matchActive;
-        _winnerPeerId = winnerPeerId;
-        _phase = (MatchPhase)phase;
-        _countdownRemaining = countdownRemaining;
-        // The server owns control release. Mirroring it keeps a client locked through the
-        // countdown instead of streaming input the server discards.
-        GameManager.Instance?.SetAllKartControlsEnabled(_phase == MatchPhase.Active);
+        // Phase changes always arrive in a reliable full snapshot. A late
+        // heartbeat must never restart play or roll the countdown backwards.
+        if ((MatchPhase)phase != _phase || matchActive != _matchActive || winnerPeerId != _winnerPeerId)
+            return;
+        _timeRemaining = Math.Min(_timeRemaining, timeRemaining);
+        _countdownRemaining = Math.Min(_countdownRemaining, countdownRemaining);
         MatchStateChanged?.Invoke(_timeRemaining, _matchActive, _winnerPeerId);
     }
 

@@ -223,6 +223,7 @@ public partial class EndlessRoadChunk : Node3D
             };
 
             geometry.RoadMaterial.SetShaderParameter("half_width", roadWidth * 0.5f);
+            geometry.RoadMaterial.SetShaderParameter("road_grain", GD.Load<Texture2D>("res://assets/shader/road_grain.res"));
             _sharedGeometry = geometry;
             return geometry;
         }

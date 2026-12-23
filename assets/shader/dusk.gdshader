@@ -1,67 +1,70 @@
 shader_type sky;
 
-// A fixed horizon landmark in the direction of the expressway.
-uniform vec3 sun_direction = vec3(0.49, 0.129, 1.0);
-// Dynamic haze controls for the sun-side atmospheric bloom.
-uniform float haze_strength : hint_range(0.0, 3.0) = 1.0;
-uniform vec3 haze_tint : source_color = vec3(0.72, 0.34, 0.24);
-uniform float haze_falloff : hint_range(0.5, 12.0) = 4.8;
-uniform float sun_glow_strength : hint_range(0.0, 3.0) = 1.0;
+// A low, fixed sun lines up with the opening straight on both routes.
+uniform vec3 sun_direction = vec3(0.225, 0.202, 1.0);
+uniform sampler2D cloud_field : filter_linear_mipmap, repeat_enable;
 uniform int atmosphere = 0;
+
+float star_field(vec2 p) {
+	vec2 cell = floor(p);
+	float star = fract(52.982 * fract(dot(cell, vec2(0.06711, 0.005837))));
+	return step(.982, star) * (1.0 - smoothstep(.04, .19, length(fract(p) - .5)));
+}
 
 void sky() {
 	vec3 sun = normalize(sun_direction);
 	float d = distance(EYEDIR, sun);
-	float elevation = max(0.0, EYEDIR.y);
-	float horizon = 1.0 - smoothstep(0.0, 0.24, elevation);
-
-	// Vivid rose near the horizon, through grape, into cobalt overhead.
-	vec3 rose = vec3(1.02, 0.30, 0.46);
-	vec3 grape = vec3(0.36, 0.16, 0.48);
-	vec3 cobalt = vec3(0.028, 0.072, 0.30);
-	vec3 sky_color = mix(grape, cobalt, smoothstep(0.10, 0.58, elevation));
-	sky_color = mix(rose, sky_color, smoothstep(0.0, 0.16, elevation));
-
-	// Sun-side haze and amber rim.
-	float haze = exp(-haze_falloff * d) * haze_strength * (0.55 + 0.45 * horizon);
-	float sunward = exp(-2.8 * d);
-	vec3 amber = vec3(1.0, 0.58, 0.24);
-	sky_color += haze_tint * haze * 0.55;
-	sky_color += amber * sunward * (0.10 + 0.18 * horizon) * sun_glow_strength;
-	float rim = exp(-40.0 * abs(d - 0.048)) * sun_glow_strength;
-	sky_color += amber * rim * 0.18 * (0.6 + 0.4 * horizon);
-
-	// Restrained asymmetrical high streaks.
-	float streak_field = sin(EYEDIR.x * 11.0 + EYEDIR.y * 37.0 + 0.7)
-		* sin(EYEDIR.x * 5.0 - EYEDIR.y * 23.0 + EYEDIR.z * 3.0 + 0.4);
-	float streaks = smoothstep(0.30, 0.82, streak_field)
-		* smoothstep(0.10, 0.22, elevation) * (1.0 - smoothstep(0.34, 0.60, elevation));
-	vec3 streak_color = mix(rose * 0.88 + vec3(0.10, 0.04, 0.08), grape * 1.1, smoothstep(0.20, 0.45, elevation));
-	sky_color = mix(sky_color, streak_color + haze_tint * haze * 0.06, streaks * 0.22);
-
-	// Soft disk glow.
-	float disc = 1.0 - smoothstep(0.054, 0.060, d);
-	float aureole = exp(-10.0 * d) * 0.38 * sun_glow_strength;
-	vec3 sun_color = mix(vec3(1.0, 0.68, 0.32), vec3(1.0, 0.90, 0.62), clamp((sun.y - EYEDIR.y) * 10.0 + 0.5, 0.0, 1.0));
-	sky_color += amber * aureole;
-	sky_color = mix(sky_color, sun_color, disc);
-
-	if (atmosphere != 0) {
-		// Match the shift's lighting and fog. The moon shares the old sun
-		// bearing, so it still works as a fixed landmark for navigation.
-		vec3 navy = mix(vec3(0.12, 0.18, 0.32), vec3(0.024, 0.034, 0.115), smoothstep(0.01, 0.48, elevation));
-		vec3 late_cloud = mix(navy, vec3(0.24, 0.22, 0.39), streaks * (atmosphere == 2 ? 0.78 : 0.29));
-		late_cloud += vec3(0.21, 0.22, 0.38) * pow(sunward, 4.0) * 0.32;
-		float moon = 1.0 - smoothstep(0.029, 0.032, d);
-		float shade = smoothstep(0.018, 0.043, distance(EYEDIR, normalize(sun + vec3(.016, .008, 0.0))));
-		if (atmosphere == 3) {
-			sky_color = mix(late_cloud, vec3(.48, .166, .265), horizon * .82);
-			sky_color += vec3(.6, .09, .12) * haze * .64;
-		} else {
-			sky_color = mix(late_cloud, vec3(.69, .80, 1.0), moon * shade * (atmosphere == 2 ? 0.33 : 0.96));
-		}
+	float h = max(EYEDIR.y, 0.0);
+	float az = atan(EYEDIR.x, EYEDIR.z) / TAU;
+	vec2 uv = vec2(az, clamp(h * 1.20, .002, .995));
+	float field = textureLod(cloud_field, uv, 0.).r;
+	float below = textureLod(cloud_field, uv - vec2(0., .008), 1.).r;
+	float banks = smoothstep(.515, .568, field);
+	float light = clamp((field - below) * 3.4 + .37, 0., 1.);
+	float wisps = smoothstep(.42, .54, field);
+	float reach = 1.0 - smoothstep(.44, .80, h);
+	float horizon = 1.0 - smoothstep(.0, .23, h);
+	float sunward = exp(-2.85 * d);
+	vec3 air;
+	vec3 cloud;
+	if (atmosphere == 0) {
+		// Four distinct bands: apricot horizon, vermilion, violet, midnight blue.
+		air = mix(vec3(1., .38, .29), vec3(.87, .085, .34), smoothstep(0., .19, h));
+		air = mix(air, vec3(.156, .083, .39), smoothstep(.09, .36, h));
+		air = mix(air, vec3(.01, .047, .20), smoothstep(.28, .62, h));
+		air += vec3(.56, .34, .04) * sunward + vec3(.31, .23, .015) * exp(-10. * abs(d - .115));
+		// Broken, warm undersides above the bright side of the bay.
+		vec3 shadow = mix(vec3(.44,.037,.20), vec3(.043,.053,.20), smoothstep(.05,.39,h));
+		vec3 pink = mix(vec3(.98,.066,.216), vec3(.47,.03,.25), smoothstep(.17,.51,h));
+		vec3 fire = mix(vec3(1.,.19,.25), vec3(1.,.68,.14), sunward);
+		cloud = mix(shadow, pink, clamp(light * .65 + sunward * .74, 0., 1.));
+		cloud = mix(cloud, fire, light * (.37 + sunward * .67));
+		air += wisps * reach * vec3(.19,.031,.024);
+		float radius = .125;
+		float disc = 1. - smoothstep(radius - .001, radius + .0015, d);
+		float y = (EYEDIR.y - sun.y) / radius;
+		vec3 solar = mix(vec3(1., .16, .18), vec3(1., .88, .27), smoothstep(-1., .5, y));
+		solar = mix(solar, vec3(1., .985, .74), smoothstep(.20,.94,y));
+		// Fine breaks in the lower limb echo the painted taxi livery.
+		float cut = smoothstep(.03, .21, abs(fract(y * 4.6) - .5));
+		disc *= mix(1., cut, 1. - smoothstep(-.9, -.12, y));
+		air = mix(air, solar, disc);
+		banks *= 1. - disc * smoothstep(-.83, .24, y) * .97;
+		cloud += vec3(.30,.12,.01) * exp(-8. * d);
+	} else {
+		bool rain = atmosphere == 2;
+		bool alert = atmosphere == 3;
+		vec3 night = vec3(.013, .025, .117);
+		vec3 low = alert ? vec3(.86, .074, .20) : rain ? vec3(.20,.30,.54) : vec3(.24,.27,.74);
+		air = mix(night, low, 1. - smoothstep(.0, .39, h));
+		air += vec3(.38, .58, 1.) * star_field(uv * vec2(1072., 182.)) * reach;
+		air += (alert ? vec3(.85,.025,.095) : vec3(.03,.24,.57)) * exp(-6.4 * d);
+		float moon = 1. - smoothstep(.057,.059,d);
+		float crescent = smoothstep(.046,.049,distance(EYEDIR, normalize(sun + vec3(.022,.016,.0))));
+		air = mix(air, alert ? vec3(1.,.41,.18) : vec3(.79,.97,1.), moon * (alert ? 1. : crescent));
+		banks = smoothstep(rain ? .36 : .51, rain ? .56 : .60, field);
+		cloud = mix(night, low, light * (.32 + sunward * .54));
 	}
-
-	vec3 ground = vec3(0.018, 0.024, 0.095);
-	COLOR = mix(ground, sky_color, smoothstep(-0.04, 0.005, EYEDIR.y));
+	air = mix(air, cloud, banks * reach * (.91 - .33 * horizon));
+	COLOR = mix(vec3(.023,.025,.092), air, smoothstep(-.045, .003, EYEDIR.y));
 }

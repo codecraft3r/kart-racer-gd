@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3 uid="uid://8sk8eoxjx5d3"]
+[gd_scene load_steps=17 format=3 uid="uid://8sk8eoxjx5d3"]
 
 [ext_resource type="PackedScene" uid="uid://cjlrpc3gabifw" path="res://kart.tscn" id="1_jvk4k"]
 [ext_resource type="Script" uid="uid://c24b6dbw8m32t" path="res://TrackCamera.cs" id="2_ta3w6"]
@@ -12,9 +12,11 @@
 [ext_resource type="Script" path="res://perf/PerfBenchmark.cs" id="10_perf_benchmark"]
 
 [ext_resource type="Shader" path="res://assets/shader/dusk.gdshader" id="11_sky"]
+[ext_resource type="Texture2D" path="res://assets/shader/coastal_clouds.res" id="12_clouds"]
 
 [sub_resource type="ShaderMaterial" id="ProceduralSkyMaterial_night"]
 shader = ExtResource("11_sky")
+shader_parameter/cloud_field = ExtResource("12_clouds")
 
 [sub_resource type="Sky" id="Sky_night"]
 sky_material = SubResource("ProceduralSkyMaterial_night")
@@ -24,8 +26,8 @@ background_mode = 2
 sky = SubResource("Sky_night")
 background_color = Color(0.015, 0.022, 0.095, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.68, 0.56, 0.85, 1)
-ambient_light_energy = 0.79
+ambient_light_color = Color(0.44, 0.51, 0.90, 1)
+ambient_light_energy = 0.63
 tonemap_mode = 2
 glow_enabled = true
 glow_intensity = 0.72
@@ -33,8 +35,8 @@ glow_strength = 0.82
 glow_bloom = 0.16
 fog_enabled = true
 fog_light_color = Color(0.54, 0.27, 0.51, 1)
-fog_density = 0.0042
-fog_sky_affect = 0.12
+fog_density = 0.0025
+fog_sky_affect = 0.015
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_erduv"]
 render_priority = -1
@@ -91,8 +93,8 @@ CityBlockSizeJitter = 5.0
 MainAvenueWidthMultiplier = 1.35
 SideStreetMinWidthMultiplier = 0.82
 SideStreetMaxWidthMultiplier = 1.05
-BuildingCount = 88
-BuildingsPerBlockMax = 5
+BuildingCount = 76
+BuildingsPerBlockMax = 4
 TrackWidth = 15.0
 DecorationCount = 36
 TrackLightCount = 64

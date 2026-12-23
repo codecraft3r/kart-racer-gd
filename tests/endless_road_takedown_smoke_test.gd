@@ -68,8 +68,8 @@ func _run() -> void:
 		if not is_instance_valid(rival):
 			break
 		# Slam it: contact plus a big speed advantage is what the takedown rule requires.
-		rival.global_position = kart.global_position + Vector3(0.0, 0.0, -1.2)
-		kart.linear_velocity = Vector3(0.0, 0.0, -SLAM_SPEED)
+		rival.global_position = kart.global_position + Vector3(0.0, 0.0, 1.2)
+		kart.linear_velocity = Vector3(0.0, 0.0, SLAM_SPEED)
 		await process_frame
 		if int(mode.get("Score")) >= score_before + TAKEDOWN_SCORE:
 			earned = true
@@ -84,6 +84,12 @@ func _run() -> void:
 		_fail("Takedown scored but paid no boost: score +%d, boost +%.3f" % [score_gain, boost_gain])
 		return
 
+	var disabled := int(rival.get("State"))
+	var score_after := int(mode.get("Score"))
+	rival.emit_signal("body_entered", kart)
+	if disabled != 5 or int(rival.get("State")) != disabled or int(mode.get("Score")) != score_after:
+		_fail("Second contact revived a disabled rival or awarded extra points")
+		return
 	print("OK EndlessRoad takedown passed (score +%d, boost +%.3f)" % [score_gain, boost_gain])
 	await _cleanup(scene_root, mode)
 	_finish()
