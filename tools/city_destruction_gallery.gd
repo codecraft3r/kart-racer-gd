@@ -83,43 +83,41 @@ func _run() -> void:
 	var captured_impact := false
 	var captured_breached := false
 	var shots_fired := 0
-	for shot in 12:
-		if shots_fired >= 3 and int(field.call("GetStageForIndex", BUILDING_INDEX)) >= 3:
+	for shot in 8:
+		var before_health := int(field.call("GetHealthForIndex", BUILDING_INDEX))
+		if before_health <= 0 or int(field.call("GetStageForIndex", BUILDING_INDEX)) >= 3 and shots_fired >= 3:
 			break
-		# Re-equipping refills the magazine for this staged visual capture only.
+		# A lower aim keeps the final shots on the collapsed footprint.
+		var target_height := 5.0 if int(field.call("GetStageForIndex", BUILDING_INDEX)) < 2 else 1.0
+		aim = _aim_angles(spawn_pos, bpos + Vector3.UP * target_height)
 		gm.call("EquipWeapon", 1, "problem_rpg", 2)
 		director.call("SetLocalAimAngles", aim.x, aim.y)
-		await _wait_physics(6)
+		# Reload is 1.75 s; wait out the previous cycle so every gallery shot is real.
+		await _wait_physics(112)
+		director.call("SetLocalAimAngles", aim.x, aim.y)
 		var shots_before := int(director.call("GetShotCount"))
 		Input.action_press("fire_weapon")
 		await _wait_physics(3)
 		Input.action_release("fire_weapon")
 		var shot_frames := 0
-		while int(director.call("GetShotCount")) == shots_before and shot_frames < 12:
+		while int(director.call("GetShotCount")) == shots_before and shot_frames < 20:
 			await _wait_physics(1)
 			shot_frames += 1
 		if int(director.call("GetShotCount")) == shots_before:
 			print("City gallery shot ", shot + 1, " did not fire (cooldown)")
-			await _wait_physics(40)
 			continue
 		shots_fired += 1
 		var impact_wait := 0
-		while impact_wait < 120:
+		while impact_wait < 100:
 			await _wait_physics(1)
 			impact_wait += 1
-			var stage_now := int(field.call("GetStageForIndex", BUILDING_INDEX))
-			var vfx := director.find_child("CombatVfx", false, false)
-			var active_sparks := 0
-			var active_tracers := 0
-			if vfx != null:
-				active_sparks = int(vfx.ActiveSparkCount)
-				active_tracers = int(vfx.ActiveTracerCount)
-			if not captured_impact and (active_sparks > 0 or active_tracers > 0 or stage_now > 0):
+			var sparks_now := _active_sparks(director)
+			if not captured_impact and sparks_now > 0:
 				await _shot("02_city_rpg_impact")
 				captured_impact = true
-			if stage_now > 0 or (captured_impact and impact_wait >= 12):
+			if int(field.call("GetHealthForIndex", BUILDING_INDEX)) < before_health:
 				break
-		await _wait_physics(14)
+		await _wait_physics(12)
 		var stage := int(field.call("GetStageForIndex", BUILDING_INDEX))
 		print("City gallery shot ", shot + 1, " building stage ", stage,
 			" health ", int(field.call("GetHealthForIndex", BUILDING_INDEX)),
@@ -129,12 +127,6 @@ func _run() -> void:
 		if stage >= 2 and not captured_breached:
 			await _shot("04_city_breached")
 			captured_breached = true
-		if shots_fired >= 3 and stage >= 3:
-			break
-		if stage >= 3 and shots_fired < 3:
-			# Keep firing to satisfy the "three real RPG shots" proof, but do not force extras.
-			pass
-		await _wait_physics(70)
 
 	var final_stage := int(field.call("GetStageForIndex", BUILDING_INDEX))
 	if final_stage < 3:
