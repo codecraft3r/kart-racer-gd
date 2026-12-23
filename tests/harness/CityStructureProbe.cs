@@ -179,12 +179,12 @@ public partial class CityStructureProbe : RefCounted
         // Need a World3D for IntersectShape; use physics-less check by direct CollectBlastTargets and ApplyDamageToIndexForTest falloff.
         var collected = new List<BlastTarget>();
         Vector3 origin = blastField.GetBuildingPosition(0) + Vector3.Up * 1.5f;
-        int ccount = blastField.CollectBlastTargets(blastBody, origin, 12f, collected, 32);
+        int ccount = blastField.CollectBlastTargets(blastBody, origin, 36f, collected, 32);
         Check(ccount >= 5, "blast collector finds multiple nearby buildings");
         int before0 = blastField.GetHealthForIndex(0);
         int before4 = blastField.GetHealthForIndex(4);
-        blastField.ApplyDamageToIndexForTest(0, BlastResolver.BlastDamageAtDistance(120, 20, 0.5f, 12f), DamageType.Explosive, 500);
-        blastField.ApplyDamageToIndexForTest(4, BlastResolver.BlastDamageAtDistance(120, 20, origin.DistanceTo(blastField.GetBuildingPosition(4) + Vector3.Up * 1.5f), 12f), DamageType.Explosive, 501);
+        blastField.ApplyDamageToIndexForTest(0, BlastResolver.BlastDamageAtDistance(120, 20, 0.5f, 36f), DamageType.Explosive, 500);
+        blastField.ApplyDamageToIndexForTest(4, BlastResolver.BlastDamageAtDistance(120, 20, origin.DistanceTo(blastField.GetBuildingPosition(4) + Vector3.Up * 1.5f), 36f), DamageType.Explosive, 501);
         Check(blastField.GetHealthForIndex(0) < before0, "near blast damages building");
         Check(before4 - blastField.GetHealthForIndex(4) < before0 - blastField.GetHealthForIndex(0), "blast falloff applies by distance");
 
@@ -260,7 +260,7 @@ public partial class CityStructureProbe : RefCounted
     {
         buildings = new List<VancouverMap.Building>();
         for (int i = 0; i < 6; i++)
-            buildings.Add(new VancouverMap.Building { Model = 0, Position = new Vector2(i * 6f, 0f), Yaw = 0f });
+            buildings.Add(new VancouverMap.Building { Model = 0, Position = new Vector2(i * 10f, 0f), Yaw = 0f });
         faces = new List<Vector3>();
         var infos = new List<VancouverMap.BuildingCollisionInfo>();
         AppendBuildingCollision(buildings, faces, infos);

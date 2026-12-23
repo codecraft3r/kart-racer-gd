@@ -267,7 +267,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
             return 0;
 
         int before = results.Count;
-        float maxDistSq = (radius + 8.0f) * (radius + 8.0f);
+        float maxDistSq = radius * radius + 0.25f;
         for (int i = 0; i < _buildings.Count && results.Count < maxResults; i++)
         {
             BuildingRecord b = _buildings[i];
@@ -280,10 +280,18 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
             results.Add(new BlastTarget { Receiver = b, Point = closest });
         }
         int added = results.Count - before;
-        if (added > 1)
+        // Short insertion sort avoids allocating a capturing comparer/delegate per blast.
+        for (int i = before + 1; i < results.Count; i++)
         {
-            results.Sort(before, added, Comparer<BlastTarget>.Create((a, b2) =>
-                a.Point.DistanceSquaredTo(origin).CompareTo(b2.Point.DistanceSquaredTo(origin))));
+            BlastTarget key = results[i];
+            float keyDist = key.Point.DistanceSquaredTo(origin);
+            int j = i - 1;
+            while (j >= before && results[j].Point.DistanceSquaredTo(origin) > keyDist)
+            {
+                results[j + 1] = results[j];
+                j--;
+            }
+            results[j + 1] = key;
         }
         return added;
     }
