@@ -15,6 +15,7 @@ The game now boots through `ui/LoadingScreen.cs` into `res://downtown_vancouver.
 | Landmarks | 9 original meshes: Canada Place, Harbour Centre, Marine Building, BC Place, Rogers Arena, Science World, Central Library, Vancouver Art Gallery, Gastown Steam Clock |
 | Repair bays | 3 drive-through RepairShop bays reserved in Downtown, Yaletown and Gastown/Chinatown blocks; procedural buildings leave clean openings |
 | Sidewalk life | 40 animated PromenadeCrowd pairs spread by road length and separated at least 55 m across arterial sidewalks |
+| Street identity | 12 world-space neon street blades: Burrard, Robson, W Georgia, Granville, W Hastings, Davie, Pacific Blvd, Cambie, Water, Expo Blvd, Main, W Pender |
 | Spawn | Middle of Burrard Street, facing along the real street axis |
 | Collision | One static ConcavePolygonShape3D containing building boxes and shoreline wall triangles (8,500 triangles) |
 
@@ -56,7 +57,7 @@ The game now boots through `ui/LoadingScreen.cs` into `res://downtown_vancouver.
 | Original fixed legacy city (pre-wave) | 59.83 | 17.67 ms | 7.14 ms | 3.78 ms | 237 | 1,497 | 20,737 |
 | Vancouver first pass (global batches, no LOD) | 16.77 | 156.5 ms | 46.02 ms | 20.01 ms | 170 | — | 107,949 |
 | Vancouver with 512 m chunks + global proxy | 35.86 | 44.99 ms | 13.10 ms | 9.50 ms | 182 | — | 131,760 |
-| Vancouver final: 384 m cells, matched far proxies, chunked lights + pit bays + sidewalk crowds | **59.50** | **19.21 ms** | **8.80 ms** | **5.37 ms** | **202** | **1,569** | 707,623 |
+| Vancouver final: 384 m cells, matched far proxies, chunked lights + pit bays + crowds + street blades | **59.50** | **18.36 ms** | **8.47 ms** | **4.67 ms** | **202** | **1,581** | 713,435 |
 
 The final Vancouver scene stays inside the existing structural budgets (visual-worst node ceiling 1,650). Remaining managed allocations are dominated by route-query arrays for six rivals and the radar; they are small in absolute frame time but a future optimisation could reuse A* scratch arrays.
 
@@ -68,7 +69,7 @@ An additional trial enabling `VisibilityRangeFadeMode.Self` on the LOD chunks ra
 - `tests/vancouver_map_smoke_test.gd` → all PASS (bundled data, land/road/water surfaces, 12 native kit batches totaling 920 buildings, all 350 props, 263 intersections, extents, 9 landmarks, one concave collision shape, Burrard spawn, A* route endpoint and non-shortcut path).
 - `tools/vancouver_gallery.gd --shift=1` renders the whole island, Burrard spawn, downtown avenue, Canada Place, Harbour Centre, BC Place, Science World and Gastown.
 - `tools/visual_drive_tour.gd --map=vancouver --shift=1` drives the real cab from Burrard spawn through launch/cruise frames; minimap plots real road geometry.
-- Rendered perf: `perf-vancouver11` (59.50 fps, numbers above). The consecutive no-crowd control run (`perf-nocrowd`) measured 59.20 fps / 20.68 ms p95 / 8.74 ms GPU / 199 draws, confirming the 40 animated sidewalk pairs are effectively draw-neutral and the extra draw budget comes from the final pit-bay meshes. Earlier trimmed runs reached 60.10 fps.
+- Rendered perf: `perf-vancouver12` (59.50 fps, numbers above). The consecutive no-crowd control run (`perf-nocrowd`) measured 59.20 fps / 20.68 ms p95 / 8.74 ms GPU / 199 draws, confirming the 40 animated sidewalk pairs are effectively draw-neutral and the extra draw budget comes from the final pit-bay meshes. Earlier trimmed runs reached 60.10 fps.
 - Full `tests/*smoke_test.gd` sweep: **37/37 exit 0**, zero FAIL/SCRIPT ERROR lines; the new `vancouver_map_smoke_test.gd` contributes 24 PASS checks.
 - Legacy `tools/city_gallery.gd --shift=2 --pose=all` still renders the 76-building grid city, airship and promenade with no shader warnings.
 

@@ -72,10 +72,14 @@ func _run() -> void:
 			_ok(false, "intersection outside Vancouver bounds")
 			break
 	var landmarks := 0
+	var street_signs := 0
 	for c in tb.get_children():
 		if String(c.name).begins_with("Landmark_"):
 			landmarks += 1
+		elif String(c.name).begins_with("VancouverStreetSign"):
+			street_signs += 1
 	_ok(landmarks == 9, "nine original landmarks sit at real Downtown locations")
+	_ok(street_signs == 12, "twelve world-space street blades name real OSM roads")
 	var bays := 0
 	for i in 3:
 		var shop := tb.get_node_or_null("RepairShop_Vancouver_%02d" % i)

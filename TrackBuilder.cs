@@ -581,6 +581,7 @@ public partial class TrackBuilder : Node3D
             _repairShops.Add(shop);
             AddChild(shop);
         }
+        GenerateVancouverStreetSigns();
 
         var collisionTriangles = new List<Vector3>(_vancouverMap.Buildings.Count * 12 + _vancouverMap.Boundary.Count * 6);
         _vancouverMap.AppendCollisionTriangles(collisionTriangles);
@@ -601,6 +602,66 @@ public partial class TrackBuilder : Node3D
             $"{_vancouverMap.Buildings.Count} procedural buildings, {_vancouverMap.Props.Count} roof props, " +
             $"{_vancouverMap.Palms.Count} palms, {_vancouverMap.Lights.Count} lamps, " +
             $"{_intersectionPositions.Count} intersections, {collisionTriangles.Count / 3} collision triangles.");
+    }
+
+    /// <summary>
+    /// World-space neon blades name the real OSM roads as open-world navigation
+    /// cues while retaining the arcade label language of the legacy city.
+    /// </summary>
+    private void GenerateVancouverStreetSigns()
+    {
+        string[] streets =
+        {
+            "Burrard Street", "Robson Street", "West Georgia Street", "Granville Street",
+            "West Hastings Street", "Davie Street", "Pacific Boulevard", "Cambie Street",
+            "Water Street", "Expo Boulevard", "Main Street", "West Pender Street"
+        };
+        Color[] inks = { new(0.25f,0.94f,1f), new(1f,0.78f,0.32f), new(1f,0.36f,0.68f) };
+        Font font = GD.Load<Font>("res://assets/fonts/VT323-Regular.ttf");
+        Vector3 spawn = _vancouverMap.Spawn;
+        for (int s = 0; s < streets.Length; s++)
+        {
+            VancouverMap.Road best = null;
+            float bestLength = 0f;
+            float bestScore = float.MaxValue;
+            foreach (VancouverMap.Road road in _vancouverMap.Roads)
+            {
+                if (road.Name != streets[s] || road.Points.Length < 2) continue;
+                float length = 0f;
+                for (int i = 0; i + 1 < road.Points.Length; i++)
+                    length += road.Points[i].DistanceTo(road.Points[i + 1]);
+                if (length < 75f) continue;
+                Vector2 middle = road.Points[road.Points.Length / 2];
+                // Keep Burrard's blade near the real cab spawn; other names use
+                // their longest visible piece for balanced map coverage.
+                float score = s == 0 ? middle.DistanceSquaredTo(new Vector2(spawn.X, spawn.Z)) : -length;
+                if (score < bestScore)
+                {
+                    best = road;
+                    bestLength = length;
+                    bestScore = score;
+                }
+            }
+            if (best == null || bestLength < 20f) continue;
+            Vector2 p = best.Points[best.Points.Length / 2];
+            string label = streets[s].ToUpperInvariant()
+                .Replace(" STREET", " ST").Replace(" BOULEVARD", " BLVD")
+                .Replace("WEST ", "W ").Replace("EAST ", "E ");
+            AddChild(new Label3D
+            {
+                Name = $"VancouverStreetSign{s:00}",
+                Text = label,
+                Font = font,
+                FontSize = 72,
+                PixelSize = 0.018f,
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+                NoDepthTest = false,
+                Modulate = inks[s % inks.Length],
+                OutlineModulate = new Color(0.025f, 0.012f, 0.07f),
+                OutlineSize = 16,
+                Position = new Vector3(p.X, 8.4f, p.Y)
+            });
+        }
     }
 
 
