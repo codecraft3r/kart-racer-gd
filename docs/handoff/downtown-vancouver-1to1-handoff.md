@@ -59,6 +59,8 @@ The game now boots through `ui/LoadingScreen.cs` into `res://downtown_vancouver.
 
 The final Vancouver scene stays inside the existing structural budgets (visual-worst node ceiling 1,650). Remaining managed allocations are dominated by route-query arrays for six rivals and the radar; they are small in absolute frame time but a future optimisation could reuse A* scratch arrays.
 
+An additional trial enabling `VisibilityRangeFadeMode.Self` on the LOD chunks raised draw calls from 167 to 179 and GPU time from 7.46 ms to 8.62 ms while the 420 m swap was already hidden by fog. That trial was reverted; keep the plain range cutoffs for the shipping budget.
+
 ## Verification
 
 - `dotnet build kart_racer.sln --no-restore --nologo --warnaserror` → 0 warnings/errors.

@@ -87,3 +87,36 @@ files with the orchestrator. A worker may run builds/tests in its own tree; the 
 inspects the diff, cherry-picks only owned files, rebuilds, captures the integrated game
 and compares against the baseline. No new runtime dependency is accepted unless it is
 already in the repository and gl_compatibility-safe.
+
+
+## Downtown Vancouver open-world extension
+
+The shipped gameplay scene is now downtown_vancouver.tscn. It keeps the visual
+language above and applies it to a 1:1 metric street and shoreline layout
+compiled from OpenStreetMap. The 12 native CityBlockKit variants remain at
+scale 1.0, so building widths and heights stay consistent with the art bible.
+
+- Use tools/build_vancouver_map.py and tools/geodata for the reproducible map
+  compile. Treat assets/maps/downtown_vancouver.json as the source of truth for
+  roads, graph junctions, placements, landmark coordinates and repair bays.
+- Godot measures a MultiMesh visibility range against its AABB. The Vancouver
+  map therefore pairs each 384 m cell of detailed CityBlock batches with a
+  matching cheap proxy-box cell, swapping both at 420 m. Do not apply a global
+  far proxy to near-detailed instances or the proxy boxes appear in the
+  foreground.
+- VisibilityRangeFadeMode.Self was rejected in measurement: it cost twelve
+  extra draws and about 1.2 ms GPU while the swap sat beyond the fog.
+- Keep the OSM road ribbon triangles front-facing in Godot winding. The wet
+  vancouver_road shader shares wet_surface.gdshaderinc and the baked
+  BoulevardLighting map; its normal-based top mask requires unflipped normals.
+- Amber window bases in CityBlockKit carry vertex alpha below 1.0. KitBrush
+  preserves that alpha and facade_finish turns it into a warm pane lift. Every
+  other trim stays at alpha 1.0 so stucco does not glow.
+- Dusk cloud sampling uses a softer mip and broader spatial scale so clouds sit
+  behind the skyline/HUD as painted bands instead of noisy marbling.
+- A RepairShop expects its local +Z driveway to extend outward from the road.
+  The Vancouver compiler reserves a clear corridor in the building footprints
+  and stores road_offset; GroundLift 0.032 keeps the pit lane above the terrain
+  mesh. Stop bays belong on mid-block roads away from junction wedges.
+- OpenStreetMap attribution appears in the credits and handoff: (c) OpenStreetMap
+  contributors, ODbL 1.0.
