@@ -58,6 +58,17 @@ public partial class TrackBuilder : Node3D
     private readonly Dictionary<(ulong meshId, ulong materialId), SceneMeshBatch> _sceneMeshBatches = new();
     private readonly List<MultiMeshInstance3D> _instancedBatchNodes = new();
     private readonly List<MeshInstance3D> _layoutProbeMeshes = new();
+
+    // Each district draws from a curated palette of the procedural kit. The
+    // roll still consumes the seeded RNG exactly like a uniform pick, so city
+    // lots and repairs remain stable while the skyline gains local identity.
+    private static readonly int[][] DistrictKitVariants =
+    {
+        new[] { 5, 7, 10, 11, 8, 9, 4, 6, 3, 11, 9, 7 }, // Downtown: taller towers and ribbon glass
+        new[] { 1, 4, 8, 3, 7, 11, 6, 1, 4, 8, 3, 7 },  // Harbor: mint, sea-glass and lilac
+        new[] { 2, 5, 6, 10, 0, 1, 9, 8, 2, 6, 5, 10 }, // Docks: warm peach, coral and cream
+        new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }, // Ringway: every silhouette
+    };
     private float[] _verticalStreetCenters = Array.Empty<float>();
     private float[] _horizontalStreetCenters = Array.Empty<float>();
     private float[] _verticalStreetWidths = Array.Empty<float>();
@@ -1390,8 +1401,11 @@ public partial class TrackBuilder : Node3D
             return true;
         }
 
-        int model = retry ? (lot.Row * 7 + lot.Column + lot.Slot + corner) % _buildingMeshes.Length
-            : _rng.RandiRange(0, _buildingMeshes.Length - 1);
+        var district = DistrictRules.Classify(lot.Position.X, lot.Position.Z, MaxHalfX, MaxHalfZ);
+        int[] variants = DistrictKitVariants[(int)district];
+        int variantRoll = retry ? lot.Row * 7 + lot.Column + lot.Slot + corner
+            : _rng.RandiRange(0, variants.Length - 1);
+        int model = Mathf.Clamp(variants[variantRoll % variants.Length], 0, _buildingMeshes.Length - 1);
         Node3D building = CreateKitInstance(_buildingMeshes[model]);
         Vector2 span = BlockInteriorSize(lot.Column, lot.Row);
 
