@@ -176,6 +176,37 @@ public partial class Kart : RigidBody3D, IDamageReceiver
     public int DamageRootId => OwnerPeerId;
     public StanceController CombatStance { get; set; }
     public float EmpSlowTimer { get; private set; }
+
+    /// <summary>Read-only staged cab destruction exposed for the HUD and probes.</summary>
+    public VehicleDestructionStage VehicleDestructionStage => _panels.Destruction.Stage;
+    public int CumulativeVisualDamage => _panels.Destruction.CumulativeVisualDamage;
+    public VehicleDamageEvent LastVehicleDamageEvent { get; private set; }
+    public VehicleDestructionSnapshot DestructionSnapshot => _panels.Destruction.Snapshot;
+
+    /// <summary>
+    /// Hull fraction against the highest health this receiver was seen with since
+    /// the last run reset. GameManager owns health; this is only a visual driver.
+    /// </summary>
+    public float HullFraction
+    {
+        get
+        {
+            if (!_destructionHullKnown || _destructionHullCeiling <= 0)
+                return 1.0f;
+            int health = GameManager.Instance?.GetPlayerHealth(OwnerPeerId) ?? _destructionHullCeiling;
+            return Mathf.Clamp(health / (float)_destructionHullCeiling, 0.0f, 1.0f);
+        }
+    }
+
+    public int GetVehicleDestructionStage() => (int)_panels.Destruction.Stage;
+    public int GetCumulativeVisualDamage() => _panels.Destruction.CumulativeVisualDamage;
+    public Vector4 GetDestructionDents() => _panels.Destruction.Dents;
+    public int GetDestructionLostParts() => (int)_panels.Destruction.LostParts;
+    public float GetHullFraction() => HullFraction;
+
+    private int _destructionHullCeiling;
+    private bool _destructionHullKnown;
+
     private float _driftCapacitorSeconds = 0.0f;
     private float _cityNearMissCooldown = 0.0f;
     private float _airtimeAccumulator = 0.0f;
@@ -764,6 +795,9 @@ public partial class Kart : RigidBody3D, IDamageReceiver
     public void ResetForRun(Transform3D spawnTransform)
     {
         RestoreCab();
+        _destructionHullCeiling = 0;
+        _destructionHullKnown = false;
+        LastVehicleDamageEvent = default;
         _previousApproachVelocity = _approachVelocity = Vector3.Zero;
         _visualDriftYaw = 0.0f;
         _collisionCooldowns.Clear();
@@ -1717,6 +1751,10 @@ public partial class Kart : RigidBody3D, IDamageReceiver
             TriggerSpeechBubble("AUTO-FLARE!");
             return DamageResult.Rejected(DamageRootId, hit.PartId, CombatSurface.VehicleHull);
         }
+
+        _destructionHullCeiling = Mathf.Max(_destructionHullCeiling, before);
+        _destructionHullKnown = true;
+        int cabGeneration = _panels.Generation;
         GameManager.Instance.ApplyVehicleDamageFrom(OwnerPeerId, hit.Damage, attackerId);
 
         if (hit.Impulse > 0.0f && hit.Direction.LengthSquared() > 0.0001f)
@@ -1732,7 +1770,49 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         int remaining = destroyed ? 0 : Mathf.Max(0, after);
         if (!destroyed && after < before)
             applied = before - after;
+
+        // Visual/part state only follows damage that really reduced this hull and
+        // did not race a wreck respawn (which restores the cab inside the call).
+        int visualDamage = Mathf.Max(0, before - after);
+        bool selfHit = hit.SourcePeerId == OwnerPeerId || hit.SourceActorId == OwnerPeerId;
+        if (visualDamage > 0 && !selfHit && cabGeneration == _panels.Generation)
+            ApplyWeaponDestruction(hit, visualDamage, after);
+
         return new DamageResult(true, false, destroyed, applied, remaining, DamageRootId, hit.PartId, CombatSurface.VehicleHull);
+    }
+
+    /// <summary>
+    /// Feeds one applied weapon hit into the shared staged state and the existing
+    /// cab panel/debris visuals. It never changes health, impulse, panic or stun.
+    /// </summary>
+    private void ApplyWeaponDestruction(in HitInfo hit, int appliedDamage, int remainingHull)
+    {
+        if (_finish == null)
+            return;
+
+        Vector3 contact = ToLocal(hit.ImpactPoint);
+        VehicleDamageEvent damage = _panels.Destruction.Apply(new VehicleDamageInput
+        {
+            LocalImpactPoint = contact,
+            Type = hit.Type,
+            AppliedDamage = appliedDamage,
+            RemainingHull = remainingHull,
+            MaxHull = _destructionHullCeiling
+        });
+        LastVehicleDamageEvent = damage;
+        if (!damage.Accepted || damage.StunnedOnly)
+            return;
+
+        int lost = _panels.ApplyWeaponDamage((int)damage.NewParts, damage.DentDelta);
+        RefreshPanels();
+
+        // Stage 3 adds no smoke/steam node: existing wreck effects own that presentation.
+        float debrisSpeed = Mathf.Clamp(appliedDamage * 1.2f, 6.0f, 30.0f);
+        if (lost != 0)
+            ThrowPanels(lost, contact, debrisSpeed);
+        if (!IsOffline())
+            GameManager.Instance?.SendToDrivers(this, nameof(SyncCabDamageRpc),
+                _panels.Missing, _panels.Dents, contact, debrisSpeed);
     }
 
     public void TriggerGunnerShot()
