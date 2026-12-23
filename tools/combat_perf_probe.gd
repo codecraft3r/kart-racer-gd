@@ -28,7 +28,9 @@ func _run() -> void:
 		quit(1)
 		return
 
-	_scene = preload("res://default_3d.tscn").instantiate()
+	# Use the shipped Vancouver scene so the stress run includes the original
+	# city-building structure field as well as rivals, breakables and VFX pools.
+	_scene = preload("res://downtown_vancouver.tscn").instantiate()
 	_probe = preload("res://tests/harness/HarnessProbe.cs").new()
 	_probe.call("ConfigureScene", _scene, 1337, out.path_join("profile"))
 	root.add_child(_probe)

@@ -153,7 +153,7 @@ public partial class CombatVfx : Node3D
         _sparkBatch.Visible = false;
     }
 
-    public override void _Process(double delta)
+    public override void _PhysicsProcess(double delta)
     {
         Step((float)delta);
     }
