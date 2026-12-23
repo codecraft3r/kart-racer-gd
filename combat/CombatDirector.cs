@@ -21,8 +21,22 @@ public partial class CombatDirector : Node
     public StanceController LocalStance => _stance;
     public AimSolution CurrentAimSolution => _solution;
     public int ShotCount { get; private set; }
+    public int AiShotCount { get; private set; }
+    public Vector3 LastAiAimPoint { get; private set; }
+    public float LastAiAimErrorDegrees { get; private set; }
+    public bool LastAiShotHandledBySharedPath { get; private set; }
+    public int LastAiShooterPeerId { get; private set; } = -1;
+    public int LastAiTargetPeerId { get; private set; } = -1;
+    public string LastAiDeclineReason { get; private set; } = string.Empty;
 
     public int GetShotCount() => ShotCount;
+    public int GetAiShotCount() => AiShotCount;
+    public Vector3 GetLastAiAimPoint() => LastAiAimPoint;
+    public float GetLastAiAimErrorDegrees() => LastAiAimErrorDegrees;
+    public bool GetLastAiShotHandledBySharedPath() => LastAiShotHandledBySharedPath;
+    public int GetLastAiShooterPeerId() => LastAiShooterPeerId;
+    public int GetLastAiTargetPeerId() => LastAiTargetPeerId;
+    public string GetLastAiDeclineReason() => LastAiDeclineReason;
     public int GetLocalStanceKind() => _stance != null ? (int)_stance.CurrentStance : (int)CombatStance.Driving;
     public bool HasActiveDriverActor() => _localActor != null && GodotObject.IsInstanceValid(_localActor) && _localActor.IsActive;
     public Vector3 GetActiveDriverPosition() => _localActor != null && GodotObject.IsInstanceValid(_localActor) ? _localActor.GlobalPosition : Vector3.Zero;
@@ -1865,6 +1879,284 @@ public partial class CombatDirector : Node
             direction = ComputeAimDirection(true);
         direction = direction.Normalized();
         return ExecuteShot(shooter, runtime, stats, muzzle, aimPoint, direction, runtime.CurrentSpreadDegrees(BaseSpread(stats)), recordLocalFeedback: true);
+    }
+
+    /// <summary>
+    /// Shared AI/offline Rival firing entry. Uses the shooter's real runtime/stats and the
+    /// existing ExecuteShot pipeline (falloff, spread, pellets, projectiles, blasts, damage).
+    /// Solo/offline and host-server AI use this path; live network clients and Interceptor legacy
+    /// callers should not route here.
+    /// </summary>
+    public bool TryFireAIRival(Kart shooter, Vector3 targetPoint, Vector3 targetVelocity, float aimErrorDegrees, int targetPeerId = -1)
+    {
+        LastAiShotHandledBySharedPath = false;
+        LastAiDeclineReason = string.Empty;
+        LastAiShooterPeerId = shooter?.OwnerPeerId ?? -1;
+        LastAiTargetPeerId = targetPeerId;
+        if (shooter == null || !GodotObject.IsInstanceValid(shooter) || _game == null)
+        {
+            LastAiDeclineReason = "invalid_shooter";
+            return false;
+        }
+        if (HasLiveNetworkPeer() && !Multiplayer.IsServer())
+        {
+            LastAiDeclineReason = "network_client";
+            return false;
+        }
+        EnsureCombatServices();
+
+        WeaponRuntime runtime = GetRuntimeForPeer(shooter.OwnerPeerId, out _, out ResolvedWeaponStats stats);
+        if (runtime == null || stats == null || !runtime.IsEquipped || stats.WieldStyle != WeaponWieldStyle.Handheld)
+        {
+            LastAiDeclineReason = "no_handheld";
+            return false;
+        }
+        if (runtime.IsReloading || runtime.CooldownRemainingSeconds > 0.0001f)
+        {
+            LastAiDeclineReason = runtime.IsReloading ? "reloading" : "cooldown";
+            return false;
+        }
+        if (runtime.Magazine <= 0)
+        {
+            if (runtime.Reserve > 0)
+            {
+                runtime.TryStartReload(manual: false);
+                LastAiDeclineReason = "reloading";
+            }
+            else
+            {
+                LastAiDeclineReason = "depleted";
+            }
+            return false;
+        }
+
+        Vector3 muzzle = ComputeAIGunOutMuzzle(shooter, stats);
+        Vector3 flatForward = shooter.GlobalTransform.Basis.Z;
+        flatForward.Y = 0.0f;
+        if (flatForward.LengthSquared() < 0.0001f)
+            flatForward = Vector3.Forward;
+        flatForward = flatForward.Normalized();
+
+        Vector3 toTarget = targetPoint - muzzle;
+        float distance = toTarget.Length();
+        if (distance < 0.5f)
+        {
+            LastAiDeclineReason = "target_too_close";
+            return false;
+        }
+
+        Vector3 aimPoint = targetPoint;
+        if (stats.FireMode is WeaponFireMode.Projectile or WeaponFireMode.Lobbed)
+        {
+            float leadTime = AimSolver.ComputeLeadTime(distance, Mathf.Max(0.001f, stats.ProjectileSpeed));
+            aimPoint = targetPoint + targetVelocity * leadTime;
+        }
+        else
+        {
+            // Small hitscan correction for moving targets, bounded so it stays readable.
+            float t = Mathf.Clamp(distance / Mathf.Max(1.0f, stats.RangeMeters), 0.0f, 1.0f);
+            float correction = Mathf.Lerp(0.08f, 0.02f, t);
+            aimPoint = targetPoint + targetVelocity * correction;
+        }
+
+        Vector3 desiredDir = aimPoint - muzzle;
+        if (desiredDir.LengthSquared() < 0.0001f)
+        {
+            LastAiDeclineReason = "bad_direction";
+            return false;
+        }
+        desiredDir = desiredDir.Normalized();
+
+        if (!IsDirectionWithinAIGunOutArc(shooter, desiredDir, out Vector3 clampedDir))
+        {
+            LastAiDeclineReason = "outside_window_arc";
+            LastAiAimPoint = muzzle + desiredDir * distance;
+            LastAiAimErrorDegrees = aimErrorDegrees;
+            return false;
+        }
+
+        Vector3 erroredDir = ApplyDeterministicAimError(clampedDir, aimErrorDegrees, shooter.OwnerPeerId, _shotSequence + 1);
+        if (!IsDirectionWithinAIGunOutArc(shooter, erroredDir, out erroredDir))
+        {
+            LastAiDeclineReason = "outside_window_arc";
+            LastAiAimPoint = muzzle + erroredDir * distance;
+            LastAiAimErrorDegrees = aimErrorDegrees;
+            return false;
+        }
+
+        if (IsAIMuzzleBlocked(shooter, muzzle, muzzle + erroredDir * Mathf.Min(distance, stats.RangeMeters)))
+        {
+            LastAiDeclineReason = "muzzle_blocked";
+            LastAiAimPoint = muzzle + erroredDir * distance;
+            LastAiAimErrorDegrees = aimErrorDegrees;
+            return false;
+        }
+
+        if (!runtime.TryConsumeShot(true, true))
+        {
+            LastAiDeclineReason = "consume_failed";
+            return false;
+        }
+
+        Vector3 finalAimPoint = muzzle + erroredDir * Mathf.Clamp(distance, 1.0f, Mathf.Max(1.0f, stats.RangeMeters));
+        if (stats.FireMode is WeaponFireMode.Projectile or WeaponFireMode.Lobbed)
+            finalAimPoint = muzzle + erroredDir * Mathf.Clamp((aimPoint - muzzle).Length(), 1.0f, Mathf.Max(1.0f, stats.RangeMeters));
+
+        LastAiAimPoint = finalAimPoint;
+        LastAiAimErrorDegrees = aimErrorDegrees;
+        bool fired = ExecuteShot(shooter, runtime, stats, muzzle, finalAimPoint, erroredDir, runtime.CurrentSpreadDegrees(BaseSpread(stats)), recordLocalFeedback: false);
+        LastAiShotHandledBySharedPath = fired;
+        LastAiDeclineReason = fired ? string.Empty : "execute_failed";
+        if (fired)
+            AiShotCount++;
+        return fired;
+    }
+
+    internal static Vector3 ComputeAIGunOutMuzzle(Kart shooter, ResolvedWeaponStats stats)
+    {
+        Transform3D t = shooter.GlobalTransform;
+        // Gunner side is the left/driver side (-X local). Place muzzle outside the window.
+        Vector3 muzzle = t.Origin + t.Basis.X * -0.74f + t.Basis.Y * 1.16f + t.Basis.Z * 0.28f;
+        if (stats != null && stats.FireMode == WeaponFireMode.Lobbed)
+            muzzle += t.Basis.Y * 0.08f;
+        return muzzle;
+    }
+
+    public static Vector3 ComputeAILeadAimPoint(Vector3 muzzle, Vector3 targetPoint, Vector3 targetVelocity, ResolvedWeaponStats stats)
+    {
+        if (stats == null)
+            return targetPoint;
+        float distance = (targetPoint - muzzle).Length();
+        if (stats.FireMode is WeaponFireMode.Projectile or WeaponFireMode.Lobbed)
+        {
+            float leadTime = AimSolver.ComputeLeadTime(distance, Mathf.Max(0.001f, stats.ProjectileSpeed));
+            return targetPoint + targetVelocity * leadTime;
+        }
+
+        float t = Mathf.Clamp(distance / Mathf.Max(1.0f, stats.RangeMeters), 0.0f, 1.0f);
+        float correction = Mathf.Lerp(0.08f, 0.02f, t);
+        return targetPoint + targetVelocity * correction;
+    }
+
+    internal static bool IsDirectionWithinAIGunOutArc(Kart shooter, Vector3 direction, out Vector3 clampedDirection)
+    {
+        clampedDirection = direction;
+        if (shooter == null || !GodotObject.IsInstanceValid(shooter))
+            return false;
+        Vector3 forward = shooter.GlobalTransform.Basis.Z;
+        Vector3 right = shooter.GlobalTransform.Basis.X;
+        return IsWithinGunOutArc(forward, right, direction, out clampedDirection);
+    }
+
+    /// <summary>
+    /// Pure arc check for Gun-Out: gunner side is left (-right). Allowed front/side arc is
+    /// ±60° from forward; shots that would pass through the cab/right side are rejected.
+    /// </summary>
+    public static bool IsWithinGunOutArc(Vector3 forward, Vector3 right, Vector3 direction, out Vector3 clampedDirection)
+    {
+        clampedDirection = direction;
+        Vector3 dir = direction;
+        float originalY = dir.Y;
+        dir.Y = 0.0f;
+        if (dir.LengthSquared() < 0.0001f)
+        {
+            dir = forward;
+            dir.Y = 0.0f;
+        }
+        if (dir.LengthSquared() < 0.0001f)
+            dir = Vector3.Forward;
+        dir = dir.Normalized();
+
+        Vector3 flatForward = forward;
+        flatForward.Y = 0.0f;
+        if (flatForward.LengthSquared() < 0.0001f)
+            flatForward = Vector3.Forward;
+        flatForward = flatForward.Normalized();
+        Vector3 flatRight = right;
+        flatRight.Y = 0.0f;
+        if (flatRight.LengthSquared() < 0.0001f)
+            flatRight = Vector3.Right;
+        flatRight = flatRight.Normalized();
+
+        // angleFromForward: negative = left (gunner side), positive = right (through cab).
+        float angleFromForward = Mathf.Atan2(-dir.Dot(flatRight), dir.Dot(flatForward));
+        const float arc = Mathf.Pi / 3.0f; // 60 degrees
+        bool inArc = angleFromForward >= -arc && angleFromForward <= arc;
+        bool pointsIntoCab = angleFromForward > 0.18f; // right side beyond small tolerance
+        if (!inArc || pointsIntoCab)
+        {
+            float clampedAngle = Mathf.Clamp(angleFromForward, -arc, 0.18f);
+            Basis yaw = new(Vector3.Up, clampedAngle);
+            clampedDirection = (yaw * flatForward).Normalized();
+            clampedDirection.Y = Mathf.Clamp(originalY, -0.35f, 0.45f);
+            clampedDirection = clampedDirection.Normalized();
+            return false;
+        }
+
+        clampedDirection = dir;
+        clampedDirection.Y = Mathf.Clamp(originalY, -0.35f, 0.45f);
+        clampedDirection = clampedDirection.Normalized();
+        return true;
+    }
+
+    public static Vector3 ApplyDeterministicAimError(Vector3 direction, float errorDegrees, int shooterPeerId, int shotSequence)
+    {
+        if (Mathf.Abs(errorDegrees) <= 0.001f)
+            return direction.Normalized();
+        uint seed = unchecked((uint)shooterPeerId * 2654435761u ^ (uint)shotSequence * 1013904223u ^ 0x9E3779B9u);
+        float u1 = Hash01(seed);
+        float u2 = Hash01(seed ^ 0xA511E9B3u);
+        float yawOffset = (u1 * 2.0f - 1.0f) * Mathf.DegToRad(errorDegrees);
+        float pitchOffset = (u2 * 2.0f - 1.0f) * Mathf.DegToRad(errorDegrees * 0.35f);
+        Basis yaw = new(Vector3.Up, yawOffset);
+        Vector3 rotated = (yaw * direction).Normalized();
+        Vector3 right = rotated.Cross(Vector3.Up);
+        if (right.LengthSquared() < 0.0001f)
+            right = Vector3.Right;
+        right = right.Normalized();
+        rotated = (new Basis(right, pitchOffset) * rotated).Normalized();
+        return rotated;
+    }
+
+    private static float Hash01(uint x)
+    {
+        x ^= x >> 16;
+        x *= 0x7feb352du;
+        x ^= x >> 15;
+        x *= 0x846ca68bu;
+        x ^= x >> 16;
+        return (x & 0x00FFFFFFu) / 16777215.0f;
+    }
+
+    private bool IsAIMuzzleBlocked(Kart shooter, Vector3 muzzle, Vector3 targetPoint)
+    {
+        PhysicsDirectSpaceState3D space = shooter?.GetWorld3D()?.DirectSpaceState;
+        if (space == null)
+            return false;
+        var query = PhysicsRayQueryParameters3D.Create(muzzle, targetPoint);
+        query.CollideWithAreas = false;
+        query.CollideWithBodies = true;
+        query.CollisionMask = 1u;
+        var exclude = new Godot.Collections.Array<Rid>();
+        if (shooter != null && GodotObject.IsInstanceValid(shooter))
+            exclude.Add(shooter.GetRid());
+        query.Exclude = exclude;
+        var hit = space.IntersectRay(query);
+        if (hit.Count == 0)
+            return false;
+        Variant colliderVar = hit["collider"];
+        GodotObject collider = colliderVar.VariantType == Variant.Type.Object ? colliderVar.AsGodotObject() : null;
+        if (collider is Node node)
+        {
+            // Ignore the shooter's own rig/children and damage root; block on world/other vehicles.
+            if (shooter != null && (node == shooter || shooter.IsAncestorOf(node)))
+                return false;
+            if (node is IDamageReceiver dr && shooter != null && dr.DamageRootId == shooter.DamageRootId)
+                return false;
+        }
+        // Any other hit between muzzle and target point means cover blocks the shot.
+        Vector3 pos = hit["position"].AsVector3();
+        return pos.DistanceSquaredTo(targetPoint) > 0.35f * 0.35f;
     }
 
     /// <summary>
