@@ -33,13 +33,30 @@ void fragment() {
 	float line = 1. - smoothstep(.026, .032 + max(.01, fwidth(edge)), abs(edge - .2));
 	float curb = 1. / (1. + edge * (.55 + edge * .23));
 	vec4 pools = texture(street_light_map, (world_pos.xz - map_bounds.xy) * map_bounds.z);
-	float tracks = abs(abs(across) - (runs_x ? slab_size.y : slab_size.x) * .19);
-	float polish = junction ? .93 : 1. - .18 * smoothstep(.22, .49, tracks);
-	vec3 bounce = neon * curb * .98 + pools.rgb * .43;
+
+	// Dry tire lanes: two worn tracks displace water and stay matte/darker.
+	float lane_width = (runs_x ? slab_size.y : slab_size.x);
+	float track_center = lane_width * .19;
+	float tracks = abs(abs(across) - track_center);
+	float track_mask = 1.0 - smoothstep(.16, .58, tracks);
+	// Subtle shoulder wear near curbs, but keep puddles readable in the middle.
+	float shoulder = 1.0 - smoothstep(.15, 1.10, edge);
+	float wear = junction ? (.04 + .05 * shoulder) : (track_mask * .22 + shoulder * .03);
+	float polish = clamp(1.0 - wear, .74, 1.0);
+
+	vec3 bounce = neon * curb * .92 + pools.rgb * .40;
 	float shade = pools.a * top;
-	ALBEDO = vec3(.068,.070,.138) * (1. - shade * .55);
+	float asphalt_var = texture(road_grain, world_pos.xz * .11 + vec2(.03, .07)).g;
+	vec3 base = vec3(.060, .064, .118) * (.94 + (asphalt_var - .5) * .10);
+	base *= 1.0 - shade * .50;
+	// Tire rubber darkens the surface slightly; puddles remain in wet_surface.
+	base *= mix(1.0, .86, wear);
+
+	ALBEDO = base;
 	SPECULAR = 0.;
 	ROUGHNESS = 1.;
-	EMISSION = (wet_surface(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish)
-		+ neon * (curb * .095 + line * .54) + pools.rgb * .045) * top;
+	vec3 reflected = wet_surface(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish);
+	vec3 markings = neon * (curb * .085 + line * .46);
+	vec3 street = pools.rgb * (.040 + .015 * (1.0 - daylight));
+	EMISSION = min((reflected + markings + street) * top, vec3(2.0));
 }
