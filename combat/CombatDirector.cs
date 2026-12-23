@@ -126,6 +126,7 @@ public partial class CombatDirector : Node
     }
 
     private NetworkCombatBridge _network;
+    private readonly CityCombatBridgeBinding _cityBridgeBinding = new();
     private readonly Dictionary<int, PeerCombat> _peerCombat = new();
     private bool _netLastAim;
     private bool _netLastFire;
@@ -158,6 +159,7 @@ public partial class CombatDirector : Node
         _combatFeedback?.Dispose();
         _combatFeedback = null;
         _combatVfx = null;
+        _cityBridgeBinding.Dispose();
         _shotResolver.Dispose();
         DestructibleProp.ReleaseFallbackCache();
         StreetBreakableKit.ReleaseCaches();
@@ -282,6 +284,9 @@ public partial class CombatDirector : Node
             Destructibles.Visible = true;
             Destructibles.ResetAll();
         }
+        // Both peers reset on a new run/shift; untouched buildings keep their
+        // original instances and no per-building reset cost is paid.
+        TrackBuilder.Instance?.CityBlockDestruction?.ResetAll();
         _currentTargetRoot = -1;
         _currentTargetPart = -1;
         _solution = default;
@@ -378,6 +383,8 @@ public partial class CombatDirector : Node
         NetworkCombatBridge bridge = EnsureNetworkBridge();
         bool networked = bridge != null;
         bool networkServer = !networked || Multiplayer.IsServer();
+        if (networked)
+            _cityBridgeBinding.TryBind(bridge, TrackBuilder.Instance?.CityBlockDestruction);
         if (Destructibles != null && GodotObject.IsInstanceValid(Destructibles))
         {
             bool endlessActive = EndlessRoadMode.Instance != null
@@ -691,6 +698,7 @@ public partial class CombatDirector : Node
         _network = new NetworkCombatBridge { Name = "NetworkCombatBridge" };
         AddChild(_network);
         _network.Initialize(this, _game);
+        _cityBridgeBinding.TryBind(_network, TrackBuilder.Instance?.CityBlockDestruction);
         return _network;
     }
 
@@ -1180,6 +1188,7 @@ public partial class CombatDirector : Node
                     pc.PeerId, pc.Actor.Health, pc.Actor.IsKnockedDown), reliable: true);
             }
         }
+        _cityBridgeBinding.SendSnapshotTo(peerId);
     }
 
     private void TickRuntimes(float dt)

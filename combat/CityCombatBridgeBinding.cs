@@ -10,7 +10,7 @@ using System.Collections.Generic;
 public sealed class CityCombatBridgeBinding : IDisposable
 {
     public const int ReceiverNamespace = 1;
-    private const int MaxSnapshotEntries = 256;
+    private const int MaxSnapshotEntries = 1024;
 
     private NetworkCombatBridge _bridge;
     private CityBlockDestruction _city;
@@ -67,8 +67,15 @@ public sealed class CityCombatBridgeBinding : IDisposable
             return;
         if (!_bridge.IsNetworkAuthority || MultiplayerPeerIsClient(_bridge))
             return;
+        _bridge.SendExternalBreakSnapshotTo(peerId, BuildSnapshotEntries());
+    }
 
+    /// <summary>Collects sparse late-join entries (up to the bridge batch limit).</summary>
+    public List<CombatBreakEntry> BuildSnapshotEntries()
+    {
         var entries = new List<CombatBreakEntry>(32);
+        if (_city == null || !GodotObject.IsInstanceValid(_city))
+            return entries;
         int count = _city.BuildingCount;
         for (int i = 0; i < count; i++)
         {
@@ -87,12 +94,8 @@ public sealed class CityCombatBridgeBinding : IDisposable
                 Revision = 0
             });
             if (entries.Count >= MaxSnapshotEntries)
-            {
-                _bridge.SendExternalBreakSnapshotTo(peerId, entries);
-                entries.Clear();
-            }
+                break;
         }
-        if (entries.Count > 0)
-            _bridge.SendExternalBreakSnapshotTo(peerId, entries);
+        return entries;
     }
 }

@@ -50,6 +50,11 @@ func _run() -> void:
 		_failures.append(str(failure))
 		push_error("CITY_STRUCTURE_PROBE_FAIL: %s" % failure)
 
+	var city_bridge_probe := preload("res://tests/harness/CityCombatBindingProbe.cs").new()
+	for failure in city_bridge_probe.call("CheckCityCombatBinding"):
+		_failures.append(str(failure))
+		push_error("CITY_COMBAT_BINDING_FAIL: %s" % failure)
+
 	await physics_frame
 	current_scene = null
 	host.queue_free()

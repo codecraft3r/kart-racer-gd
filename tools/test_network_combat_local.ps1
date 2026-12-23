@@ -1,7 +1,9 @@
 param(
     [string]$Godot = "godot",
     [int]$NetworkPort = 17160,
-    [int]$TimeoutSeconds = 90
+    [int]$TimeoutSeconds = 90,
+    [string]$Scene = "",
+    [switch]$CityOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,7 +20,10 @@ function Start-CombatPeer([string]$Role) {
     $info.WorkingDirectory = $root
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
-    $info.Arguments = @("--headless", "--path", $root, "--log-file", $log, "--script", "res://tests/network_combat_smoke_test.gd", "--network-combat-role=$Role", "--network-combat-port=$NetworkPort") -join " "
+    $scriptArgs = @("--headless", "--path", $root, "--log-file", $log, "--script", "res://tests/network_combat_smoke_test.gd", "--network-combat-role=$Role", "--network-combat-port=$NetworkPort")
+    if (-not [string]::IsNullOrWhiteSpace($Scene)) { $scriptArgs += "--network-combat-scene=$Scene" }
+    if ($CityOnly) { $scriptArgs += "--network-combat-city-only=yes" }
+    $info.Arguments = $scriptArgs -join " "
     $proc = [System.Diagnostics.Process]::new()
     $proc.StartInfo = $info
     [void]$proc.Start()
@@ -42,18 +47,20 @@ try {
     Wait-CombatPeer $hostProc "host"
     $hostLog = Get-Content -Raw -LiteralPath $hostOut
     $clientLog = Get-Content -Raw -LiteralPath $clientOut
-    foreach ($marker in @("NETWORK_COMBAT_HOST_PASS", "NETWORK_COMBAT_INSTANCE_PASS")) {
+    $hostMarker = if ($CityOnly) { "NETWORK_COMBAT_CITY_HOST_PASS" } else { "NETWORK_COMBAT_HOST_PASS" }
+    $clientMarker = if ($CityOnly) { "NETWORK_COMBAT_CITY_CLIENT_PASS" } else { "NETWORK_COMBAT_CLIENT_PASS" }
+    foreach ($marker in @($hostMarker, "NETWORK_COMBAT_INSTANCE_PASS")) {
         if ($hostLog -notmatch [regex]::Escape($marker)) { throw "host log missing $marker (logs: $logRoot)" }
     }
-    foreach ($marker in @("NETWORK_COMBAT_CLIENT_PASS", "NETWORK_COMBAT_INSTANCE_PASS")) {
+    foreach ($marker in @($clientMarker, "NETWORK_COMBAT_INSTANCE_PASS")) {
         if ($clientLog -notmatch [regex]::Escape($marker)) { throw "client log missing $marker (logs: $logRoot)" }
     }
     $allLog = ($hostLog + "`n" + $clientLog) -replace '(?m)^.*(resources still in use at exit|ObjectDB instances leaked).*$', ''
     if ($allLog -match "NETWORK_COMBAT_FAIL|SCRIPT ERROR|ERROR:") {
         throw "combat smoke logs contain a failure (logs: $logRoot)"
     }
-    $hostPass = ($hostLog -split "`n" | Where-Object { $_ -match "NETWORK_COMBAT_HOST_PASS" } | Select-Object -First 1).Trim()
-    $clientPass = ($clientLog -split "`n" | Where-Object { $_ -match "NETWORK_COMBAT_CLIENT_PASS" } | Select-Object -First 1).Trim()
+    $hostPass = ($hostLog -split "`n" | Where-Object { $_ -match $hostMarker } | Select-Object -First 1).Trim()
+    $clientPass = ($clientLog -split "`n" | Where-Object { $_ -match $clientMarker } | Select-Object -First 1).Trim()
     Write-Host "$hostPass"
     Write-Host "$clientPass"
     Write-Host "Network combat two-instance smoke test passed. Logs: $logRoot"

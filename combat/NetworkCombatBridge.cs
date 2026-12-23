@@ -80,6 +80,7 @@ public partial class NetworkCombatBridge : Node
     public int AcceptedIntentCount { get; private set; }
     public int SentBreakDeltaCount { get; private set; }
     public int AppliedBreakDeltaCount { get; private set; }
+    public int PendingBreakCount => _pendingBreaks.Count;
 
     /// <summary>Generic sink for future non-prop breakables (city buildings).</summary>
     public event Action<int, int, int, int> ExternalStageDeltaApplied;
@@ -511,6 +512,10 @@ public partial class NetworkCombatBridge : Node
             Revision = ++_breakRevision
         });
     }
+
+    /// <summary>Test hook: delivers the same callback used by BreakDeltaRpc to a local binding.</summary>
+    public void InvokeExternalStageDeltaForTest(int receiverId, int index, int stage, int healthBucket)
+        => ExternalStageDeltaApplied?.Invoke(receiverId, index, stage, healthBucket);
 
     private void QueueBreakEntry(in CombatBreakEntry entry)
     {

@@ -83,9 +83,12 @@ func _run_network() -> void:
 		return
 	root.multiplayer.multiplayer_peer = _peer
 
-	var packed := load(MAIN_SCENE) as PackedScene
+	var scene_path := _argument_value("--network-combat-scene=")
+	if scene_path == "":
+		scene_path = MAIN_SCENE
+	var packed := load(scene_path) as PackedScene
 	if packed == null:
-		_fail("could not load %s" % MAIN_SCENE)
+		_fail("could not load %s" % scene_path)
 		return
 	_scene = packed.instantiate()
 	root.add_child(_scene)
@@ -122,11 +125,48 @@ func _run_network() -> void:
 		_fail("live session did not create NetworkCombatBridge")
 		return
 
+	if _argument_value("--network-combat-city-only=") == "yes":
+		await _run_city_only(gm, director, local_id, remote_id)
+		await _shutdown()
+		return
+
 	if _role == "host":
 		await _run_host(gm, director, bridge, local_id, remote_id)
 	else:
 		await _run_client(gm, director, bridge, local_id, remote_id)
 	await _shutdown()
+
+
+func _run_city_only(gm: Node, director: Node, local_id: int, remote_id: int) -> void:
+	var local_kart := gm.call("GetKart", local_id) as Node3D
+	var remote_kart := gm.call("GetKart", remote_id) as Node3D
+	if local_kart != null:
+		local_kart.set("freeze", true)
+	if remote_kart != null:
+		remote_kart.set("freeze", true)
+	var city_field := _find_city_field()
+	if city_field == null:
+		_fail("city-only mode needs a scene with CityBlockDestruction")
+		return
+	if _role == "host":
+		await create_timer(1.5).timeout
+		var dealt := int(city_field.call("DamageForTest", 0, 300, 0, 779))
+		var host_stage := int(city_field.call("GetStageForIndex", 0))
+		_check(dealt > 0 and host_stage >= 1, "server city stage changed through shared damage path (%d -> stage %d)" % [dealt, host_stage])
+		await create_timer(4.0).timeout
+		if _failures.is_empty():
+			print("NETWORK_COMBAT_CITY_HOST_PASS city_stage=%d" % host_stage)
+	else:
+		var client_stage := 0
+		var deadline := Time.get_ticks_msec() + 12000
+		while Time.get_ticks_msec() < deadline:
+			client_stage = int(city_field.call("GetStageForIndex", 0))
+			if client_stage > 0:
+				break
+			await process_frame
+		_check(client_stage == 1, "client applied city building stage 1 from sparse delta (%d)" % client_stage)
+		if _failures.is_empty():
+			print("NETWORK_COMBAT_CITY_CLIENT_PASS city_stage=%d" % client_stage)
 
 
 func _run_host(gm: Node, director: Node, bridge: Node, local_id: int, remote_id: int) -> void:
@@ -209,12 +249,19 @@ func _run_host(gm: Node, director: Node, bridge: Node, local_id: int, remote_id:
 			prop_broke = true
 			break
 	_check(prop_broke, "server broke a registered prop through the shared pipeline")
+	# With a Vancouver scene, also exercise the external city-building delta namespace.
+	var city_field := _find_city_field()
+	if city_field != null:
+		var city_damage := int(city_field.call("DamageForTest", 0, 300, 0, 778)) # ballistic -> 150
+		_check(city_damage > 0 and int(city_field.call("GetStageForIndex", 0)) >= 1,
+			"server damaged original city building 0 (%d -> stage %d)" % [city_damage, int(city_field.call("GetStageForIndex", 0))])
 	# Give the client time to apply the sparse delta before the peer closes.
 	await create_timer(3.0).timeout
 	if _failures.is_empty():
-		print("NETWORK_COMBAT_HOST_PASS stance=%d ammo=%d hp=%d broken=%d" % [
+		print("NETWORK_COMBAT_HOST_PASS stance=%d ammo=%d hp=%d broken=%d city_stage=%d" % [
 			client_stance, client_ammo, host_health,
-			int(director.call("GetBrokenBreakableCount"))])
+			int(director.call("GetBrokenBreakableCount")),
+			int(city_field.call("GetStageForIndex", 0)) if city_field != null else -1])
 
 
 func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_id: int) -> void:
@@ -278,9 +325,19 @@ func _run_client(gm: Node, director: Node, bridge: Node, local_id: int, remote_i
 			break_seen = true
 			break
 	_check(break_seen, "client applied the server's sparse break state")
+	var city_field := _find_city_field()
+	var city_stage := -1
+	if city_field != null:
+		var city_deadline := Time.get_ticks_msec() + 8000
+		while Time.get_ticks_msec() < city_deadline:
+			city_stage = int(city_field.call("GetStageForIndex", 0))
+			if city_stage > 0:
+				break
+			await process_frame
+		_check(city_stage > 0, "client applied the server's city building stage delta (%d)" % city_stage)
 	if _failures.is_empty():
-		print("NETWORK_COMBAT_CLIENT_PASS ammo=%d stance=%d broken=%d" % [
-			final_ammo, stance, int(director.call("GetBrokenBreakableCount"))])
+		print("NETWORK_COMBAT_CLIENT_PASS ammo=%d stance=%d broken=%d city_stage=%d" % [
+			final_ammo, stance, int(director.call("GetBrokenBreakableCount")), city_stage])
 
 
 # --- shared helpers --------------------------------------------------------
@@ -299,6 +356,15 @@ func _remote_peer_id(local_id: int) -> int:
 		if peer_id != local_id:
 			return int(peer_id)
 	return 0
+
+
+func _find_city_field() -> Node:
+	if not is_instance_valid(_scene):
+		return null
+	var track := _scene.find_child("TrackBuilder", true, false) as Node
+	if track == null:
+		return null
+	return track.find_child("CityBlockDestruction", false, false) as Node
 
 
 func _argument_value(prefix: String) -> String:
