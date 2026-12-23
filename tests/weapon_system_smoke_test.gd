@@ -135,6 +135,30 @@ func _run() -> void:
 		_check(returned, "Enter/Exit returns the driver and Driving stance")
 		_check(not bool(director.call("HasActiveDriverActor")), "returned Street Stance hides the DriverActor")
 
+	# --- Destructible street prop hit by the shared resolver ----------------------
+	_check(int(director.call("GetBreakableCount")) >= 6, "CombatDirector seeds destructible street props")
+	for rival in [rival_a, rival_b, rival_c]:
+		_park_far(rival)
+	var forward3: Vector3 = player.global_transform.basis.z.normalized()
+	director.call("SetLocalAimYaw", atan2(forward3.x, forward3.z))
+	var prop_pos: Vector3 = player.global_position + forward3 * 5.0
+	prop_pos.y = 0.08
+	var breakables_before := int(director.call("GetBreakableCount"))
+	var broken_before := int(director.call("GetBrokenBreakableCount"))
+	director.call("SpawnWorldBreakable", 0, prop_pos, 0.0)
+	_check(int(director.call("GetBreakableCount")) == breakables_before + 1, "world registers a spawned breakable prop")
+	_check(bool(gm.call("EquipWeapon", 1, "rattle_mg", 1)), "EquipWeapon grants Rattle Can for destruction check")
+	await _wait_physics_frames(3)
+	Input.action_press("aim_weapon")
+	await _wait_physics_frames(3)
+	Input.action_press("fire_weapon")
+	await _wait_physics_frames(44)
+	Input.action_release("fire_weapon")
+	Input.action_release("aim_weapon")
+	await _wait_physics_frames(14)
+	_check(int(director.call("GetBrokenBreakableCount")) > broken_before, "Rattle Can destroys a registered street prop")
+	_check(int(director.call("GetActiveDebrisCount")) > 0, "breaking a street prop emits pooled debris")
+
 	# --- Gun-Out RPG projectile through the pooled ProjectilePool -----------------
 	_check(bool(gm.call("SpawnMetroInterceptor", player.global_position)), "spawns Interceptor target for RPG check")
 	var interceptor := gm.call("GetKart", 199) as Node3D

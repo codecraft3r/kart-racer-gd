@@ -15,6 +15,7 @@ public partial class CombatDirector : Node
     public DamageService Damage { get; private set; }
     public BlastResolver Blasts { get; private set; }
     public ProjectilePool Projectiles { get; private set; }
+    public DestructibleWorld Destructibles { get; private set; }
     public AimSolver Aim { get; private set; }
     public CombatHud Hud { get; private set; }
     public StanceController LocalStance => _stance;
@@ -27,6 +28,9 @@ public partial class CombatDirector : Node
     public Vector3 GetActiveDriverPosition() => _localActor != null && GodotObject.IsInstanceValid(_localActor) ? _localActor.GlobalPosition : Vector3.Zero;
     public float GetLocalAimYaw() => _aimYaw;
     public void SetLocalAimYaw(float yaw) { _aimYaw = yaw; _aimPitch = 0.0f; _aimInitialized = true; _manualAimOverride = false; }
+    public int GetBreakableCount() => Destructibles != null ? Destructibles.RegisteredPropCount : 0;
+    public int GetBrokenBreakableCount() => Destructibles != null ? Destructibles.BrokenPropCount : 0;
+    public int GetActiveDebrisCount() => Destructibles != null ? Destructibles.ActiveDebrisCount : 0;
 
     private const float AimMouseSensitivity = 0.0026f;
     private const float AimPitchSensitivity = 0.0022f;
@@ -63,6 +67,7 @@ public partial class CombatDirector : Node
     private int _gadgetCooldownPeer = -1;
     private float _gadgetCooldown;
     private bool _initialized;
+    private bool _streetBreakablesSpawned;
 
     public override void _Ready()
     {
@@ -84,6 +89,8 @@ public partial class CombatDirector : Node
             Projectiles.BlastResolved -= OnBlastResolved;
         }
         _shotResolver.Dispose();
+        DestructibleProp.ReleaseFallbackCache();
+        StreetBreakableKit.ReleaseCaches();
         if (Instance == this)
             Instance = null;
     }
@@ -94,6 +101,9 @@ public partial class CombatDirector : Node
             return;
         _initialized = true;
         _game = game;
+
+        Destructibles = new DestructibleWorld { Name = "DestructibleWorld" };
+        AddChild(Destructibles);
 
         Damage = new DamageService { Name = "DamageService" };
         AddChild(Damage);
@@ -134,6 +144,7 @@ public partial class CombatDirector : Node
         _stance.StanceChanged += OnLocalStanceChanged;
         _stance.ShotRequested += OnLocalShotRequested;
         _stance.CabPenaltyRequested += OnLocalCabPenaltyRequested;
+        SpawnStreetBreakablesIfNeeded();
     }
 
     /// <summary>Called by the UI shell when pause/menu screens start or stop blocking input.</summary>
@@ -157,6 +168,35 @@ public partial class CombatDirector : Node
         _capturedPointer = false;
         if (!IsHeadless())
             Input.MouseMode = Input.MouseModeEnum.Visible;
+    }
+
+    /// <summary>Clears transient pools and restores street breakables for a new run/shift.</summary>
+    public void ResetCombatRound()
+    {
+        Projectiles?.ClearAll();
+        Destructibles?.ResetAll();
+        _currentTargetRoot = -1;
+        _currentTargetPart = -1;
+        _solution = default;
+        _wasGadgetDown = false;
+        _lastFireHeld = false;
+    }
+
+    /// <summary>Adds one authored street prop through the live chunk/world registry.</summary>
+    public DestructibleProp SpawnWorldBreakable(StreetBreakableKind kind, Vector3 position, float yawDegrees = 0.0f)
+    {
+        if (Destructibles == null)
+            return null;
+        position.Y = Mathf.Max(position.Y, 0.08f);
+        DestructibleProp prop = StreetBreakableKit.Build(
+            kind,
+            position,
+            new Vector3(0.0f, yawDegrees, 0.0f),
+            null,
+            Destructibles);
+        prop.Name = $"World_{kind}_{Destructibles.RegisteredPropCount:00}";
+        Destructibles.AddChild(prop);
+        return prop;
     }
 
     public bool HandlesLocalWeaponInput(int peerId)
@@ -187,6 +227,7 @@ public partial class CombatDirector : Node
             return;
         float dt = (float)delta;
         EnsureLocalBinding();
+        SpawnStreetBreakablesIfNeeded();
         TickRuntimes(dt);
         if (_localKart == null || !GodotObject.IsInstanceValid(_localKart) || _stance == null)
         {
@@ -599,6 +640,83 @@ public partial class CombatDirector : Node
                 friendly: false,
                 radius: 1.35f);
         }
+        if (Destructibles != null)
+        {
+            IReadOnlyList<DestructibleProp> props = Destructibles.RegisteredProps;
+            for (int i = 0; i < props.Count && _targetCount < _targets.Length; i++)
+            {
+                DestructibleProp prop = props[i];
+                if (prop == null || !GodotObject.IsInstanceValid(prop) || prop.IsBroken)
+                    continue;
+                Vector3 delta = prop.GlobalPosition - _localKart.GlobalPosition;
+                if (delta.LengthSquared() > 42.0f * 42.0f || delta.LengthSquared() < 1.0f)
+                    continue;
+                float radius = prop.Profile != null ? Mathf.Max(0.35f, prop.Profile.SizeRadius) : 0.45f;
+                Vector3 point = prop.GlobalPosition + Vector3.Up * Mathf.Max(0.45f, radius * 0.75f);
+                _targets[_targetCount++] = new AimTarget(
+                    prop,
+                    point,
+                    Vector3.Zero,
+                    prop.DamageRootId,
+                    0,
+                    hostile: false,
+                    breakable: true,
+                    friendly: false,
+                    radius: radius);
+            }
+        }
+    }
+
+    /// <summary>Seeds a readable set of street fixtures beside the start and at city crossings.</summary>
+    private void SpawnStreetBreakablesIfNeeded()
+    {
+        if (_streetBreakablesSpawned || Destructibles == null || TrackBuilder.Instance == null)
+            return;
+        IReadOnlyList<Vector3> intersections = TrackBuilder.Instance.IntersectionPositions;
+        Transform3D start = TrackBuilder.Instance.GetCoastalStart();
+        if (intersections.Count == 0 && start.Origin.LengthSquared() < 0.01f)
+            return;
+        _streetBreakablesSpawned = true;
+        Basis basis = start.Basis.Orthonormalized();
+        Vector3 lateral = basis.X.Normalized();
+        Vector3 forward = basis.Z.Normalized();
+        Vector3 startPos = start.Origin;
+        SpawnBreakable(StreetBreakableKind.Hydrant, startPos + lateral * 8.6f + forward * 8.0f, 0.0f);
+        SpawnBreakable(StreetBreakableKind.NeonSign, startPos + lateral * 8.8f + forward * 14.0f, -90.0f);
+        SpawnBreakable(StreetBreakableKind.WeaponCrate, startPos - lateral * 8.4f + forward * 9.0f, 18.0f);
+        SpawnBreakable(StreetBreakableKind.Planter, startPos - lateral * 8.7f + forward * 17.0f, 0.0f);
+        SpawnBreakable(StreetBreakableKind.CafeChair, startPos + lateral * 8.4f + forward * 21.0f, 35.0f);
+        SpawnBreakable(StreetBreakableKind.CafeTable, startPos - lateral * 8.5f + forward * 24.0f, -12.0f);
+
+        int placed = 0;
+        StreetBreakableKind[] kinds =
+        {
+            StreetBreakableKind.Hydrant, StreetBreakableKind.CafeChair, StreetBreakableKind.Planter,
+            StreetBreakableKind.WeaponCrate, StreetBreakableKind.StreetLamp
+        };
+        foreach (Vector3 intersection in intersections)
+        {
+            if (placed >= 8 || intersection.LengthSquared() < 35.0f * 35.0f)
+                continue;
+            Vector3 side = (placed & 1) == 0 ? new Vector3(3.2f, 0.0f, 2.8f) : new Vector3(-3.2f, 0.0f, -2.8f);
+            SpawnBreakable(kinds[placed % kinds.Length], intersection + side + Vector3.Up * 0.08f, placed * 37.0f);
+            placed++;
+        }
+    }
+
+    private void SpawnBreakable(StreetBreakableKind kind, Vector3 position, float yawDegrees)
+    {
+        if (Destructibles == null)
+            return;
+        position.Y = Mathf.Max(position.Y, 0.08f);
+        DestructibleProp prop = StreetBreakableKit.Build(
+            kind,
+            position,
+            new Vector3(0.0f, yawDegrees, 0.0f),
+            null,
+            Destructibles);
+        prop.Name = $"Street_{kind}_{Destructibles.RegisteredPropCount:00}";
+        Destructibles.AddChild(prop);
     }
 
     /// <summary>
@@ -645,6 +763,37 @@ public partial class CombatDirector : Node
                 bestScore = score;
                 bestDirection = toTarget / distance;
                 found = true;
+            }
+        }
+        if (!found && Destructibles != null)
+        {
+            float propCosLimit = Mathf.Cos(Mathf.DegToRad(30.0f));
+            IReadOnlyList<DestructibleProp> props = Destructibles.RegisteredProps;
+            for (int i = 0; i < props.Count; i++)
+            {
+                DestructibleProp prop = props[i];
+                if (prop == null || !GodotObject.IsInstanceValid(prop) || prop.IsBroken)
+                    continue;
+                float radius = prop.Profile != null ? Mathf.Max(0.35f, prop.Profile.SizeRadius) : 0.45f;
+                Vector3 toTarget = prop.GlobalPosition + Vector3.Up * Mathf.Max(0.45f, radius * 0.75f) - eye;
+                float distance = toTarget.Length();
+                if (distance < 1.5f || distance > 35.0f)
+                    continue;
+                Vector3 flat = new(toTarget.X, 0.0f, toTarget.Z);
+                if (flat.LengthSquared() < 0.01f)
+                    continue;
+                flat = flat.Normalized();
+                float dot = flatForward.Dot(flat);
+                if (dot < propCosLimit)
+                    continue;
+                float angle = Mathf.Acos(Mathf.Clamp(dot, -1.0f, 1.0f));
+                float score = angle * 1.4f + distance * 0.03f;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestDirection = toTarget / distance;
+                    found = true;
+                }
             }
         }
         if (!found)

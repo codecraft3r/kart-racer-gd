@@ -25,6 +25,11 @@ func _run() -> void:
 		_failures.append(str(failure))
 		push_error("DAMAGE_PIPELINE_FAIL: %s" % failure)
 
+	var destruction_probe := preload("res://tests/harness/DestructionProbe.cs").new()
+	for failure in destruction_probe.call("CheckDestruction"):
+		_failures.append(str(failure))
+		push_error("DESTRUCTION_FAIL: %s" % failure)
+
 	await physics_frame
 	current_scene = null
 	host.queue_free()

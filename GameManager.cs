@@ -144,6 +144,7 @@ public partial class GameManager : Node
 
     public void ResetNetworkSession()
     {
+        Combat?.ResetCombatRound();
         TaxiMode.Instance?.ResetMatch();
         Kart sceneKart = GetParent()?.GetNodeOrNull<Kart>("Kart");
 
@@ -332,6 +333,7 @@ public partial class GameManager : Node
 
     public void ResetSoloSession()
     {
+        Combat?.ResetCombatRound();
         TaxiMode.Instance?.ResetMatch();
         DespawnMetroInterceptor();
 
