@@ -4,6 +4,14 @@ using System.Collections.Generic;
 
 public partial class KartAIController : Node
 {
+    private enum RivalGunOutState
+    {
+        Driving,
+        Acquiring,
+        Aiming,
+        Ducking
+    }
+
     private Kart _kart;
     private float _stuckTimer = 0.0f;
     private float _reverseTimer = 0.0f;
@@ -18,6 +26,19 @@ public partial class KartAIController : Node
     private float _routeRefreshTimer;
     private Label3D _rivalLabel;
     private RivalArchetypeRules.RivalArchetype _lastLabeledArchetype = (RivalArchetypeRules.RivalArchetype)(-1);
+
+    private RivalGunOutState _gunOutState = RivalGunOutState.Driving;
+    private float _gunOutReactionTimer;
+    private float _gunOutDuckTimer;
+    private float _gunOutFireCooldown;
+    private float _gunOutBlockedGrace;
+    private float _gunOutOutOfRangeGrace;
+    private int _gunOutTargetPeerId = -1;
+    private Vector3 _gunOutAimPoint;
+    private Vector3 _gunOutAimVelocity;
+    private float _gunOutAimErrorDegrees = 2.5f;
+    private bool _gunOutLastShotFired;
+    private string _gunOutLastDeclineReason = string.Empty;
 
     public override void _Ready()
     {
@@ -69,6 +90,57 @@ public partial class KartAIController : Node
     {
         if (_kart != null && GodotObject.IsInstanceValid(_kart) && _rivalLabel != null && !_rivalLabel.IsInsideTree())
             _kart.AddChild(_rivalLabel);
+    }
+
+    public int GetGunOutState() => (int)_gunOutState;
+    public int GetGunOutTargetPeerId() => _gunOutTargetPeerId;
+    public Vector3 GetGunOutAimPoint() => _gunOutAimPoint;
+    public Vector3 GetGunOutAimVelocity() => _gunOutAimVelocity;
+    public float GetGunOutAimErrorDegrees() => _gunOutAimErrorDegrees;
+    public float GetGunOutFireCooldown() => _gunOutFireCooldown;
+    public bool GetGunOutLastShotFired() => _gunOutLastShotFired;
+    public string GetGunOutLastDeclineReason() => _gunOutLastDeclineReason;
+
+    public static float GetReactionDelaySeconds(RivalArchetypeRules.RivalArchetype archetype, int ownerPeerId)
+    {
+        // Deterministic 0.35..0.6 s per rival.
+        float t = (Mathf.PosMod(ownerPeerId * 37, 100)) / 100.0f;
+        float baseDelay = Mathf.Lerp(0.35f, 0.6f, t);
+        return archetype == RivalArchetypeRules.RivalArchetype.Gunner ? Mathf.Max(0.35f, baseDelay - 0.08f) : baseDelay;
+    }
+
+    public static float GetFireCadenceSeconds(RivalArchetypeRules.RivalArchetype archetype, string weaponId)
+    {
+        if (string.Equals(weaponId, WeaponCatalog.ProblemRpg, StringComparison.Ordinal))
+            return archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 3.4f : 4.2f;
+        if (string.Equals(weaponId, WeaponCatalog.PinballGl, StringComparison.Ordinal))
+            return archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 1.8f : 2.4f;
+        if (string.Equals(weaponId, WeaponCatalog.SideFlak, StringComparison.Ordinal))
+            return archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 1.2f : 1.8f;
+        if (string.Equals(weaponId, WeaponCatalog.MagnetHarpoon, StringComparison.Ordinal))
+            return archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 1.4f : 2.0f;
+        // Rattle MG / default handheld burst cadence.
+        return archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 0.22f : 0.55f;
+    }
+
+    public static float GetAimErrorDegrees(RivalArchetypeRules.RivalArchetype archetype, float distanceMeters)
+    {
+        float baseError = archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 2.2f : 4.2f;
+        float distancePenalty = Mathf.Clamp((distanceMeters - 12.0f) * 0.08f, 0.0f, 3.5f);
+        return baseError + distancePenalty;
+    }
+
+    public static bool CanUseGunOut(RivalArchetypeRules.RivalArchetype archetype, GameManager.Weapon weapon)
+    {
+        if (archetype == RivalArchetypeRules.RivalArchetype.MetroInterceptor)
+            return false;
+        if (weapon == null || weapon.IsDepleted)
+            return false;
+        string id = WeaponCatalog.CanonicalId(weapon.WeaponId);
+        if (!WeaponRules.IsKnown(id))
+            return false;
+        ResolvedWeaponStats stats = WeaponRules.Resolve(id, Mathf.Clamp(weapon.Tier, 1, 2));
+        return stats != null && stats.WieldStyle == WeaponWieldStyle.Handheld;
     }
 
     public override void _PhysicsProcess(double delta)
@@ -161,19 +233,7 @@ public partial class KartAIController : Node
             Vector3 radial = dist > 0.1f ? toMe / dist : Vector3.Right;
             Vector3 orbitPos = playerKart.GlobalPosition + radial.Rotated(Vector3.Up, 0.45f) * 24.0f;
             targetPos = dist > 36.0f ? playerKart.GlobalPosition : orbitPos;
-
-            _gunnerCooldown -= dt;
-            if (dist >= 12.0f && dist <= 36.0f && _gunnerCooldown <= 0.0f)
-            {
-                Vector3 toTarget = playerKart.GlobalPosition - _kart.GlobalPosition;
-                float angle = Mathf.Abs(WrapAngle(Mathf.Atan2(toTarget.X, toTarget.Z) - _kart.Rotation.Y));
-                if (angle < 0.55f)
-                {
-                    GameManager.Instance?.EnsureGunnerWeapon(_kart.OwnerPeerId);
-                    _kart.TriggerGunnerShot();
-                    _gunnerCooldown = 3.5f;
-                }
-            }
+            GameManager.Instance?.EnsureGunnerWeapon(_kart.OwnerPeerId);
         }
         else
         {
@@ -228,17 +288,7 @@ public partial class KartAIController : Node
         Vector3 currentPos = _kart.GlobalPosition;
         float distToTarget = currentPos.DistanceTo(targetPos);
 
-        // Baseline weapon firing check if holding an equipped pickup
-        var aiWeapon = GameManager.Instance?.GetPlayerWeapon(_kart.OwnerPeerId);
-        if (archetype != RivalArchetypeRules.RivalArchetype.Gunner && aiWeapon != null && !aiWeapon.IsDepleted && validPlayer)
-        {
-            Vector3 toTargetKart = playerKart.GlobalPosition - _kart.GlobalPosition;
-            float angleToTarget = Mathf.Abs(WrapAngle(Mathf.Atan2(toTargetKart.X, toTargetKart.Z) - _kart.Rotation.Y));
-            if (toTargetKart.Length() < 35.0f && angleToTarget < 0.40f && GD.Randf() < dt * 0.65f)
-            {
-                _kart.TriggerGunnerShot();
-            }
-        }
+        UpdateGunOut(dt, playerKart, validPlayer);
 
         if (TrackBuilder.Instance != null &&
             (_routeRefreshTimer <= 0.0f || _lastObjective.DistanceSquaredTo(targetPos) > 1.0f || _routeIndex >= _route.Count))
@@ -331,6 +381,224 @@ public partial class KartAIController : Node
         }
 
         _kart.SetAIInput(forward, steer);
+    }
+
+    private void UpdateGunOut(float dt, Kart playerKart, bool validPlayer)
+    {
+        _gunOutLastShotFired = false;
+        _gunOutLastDeclineReason = string.Empty;
+
+        if (_kart == null || !GodotObject.IsInstanceValid(_kart))
+            return;
+
+        var archetype = _kart.RivalArchetype;
+        var weapon = GameManager.Instance?.GetPlayerWeapon(_kart.OwnerPeerId);
+        bool canUse = CanUseGunOut(archetype, weapon);
+        bool offlineOrServer = !Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer || Multiplayer.IsServer();
+        if (!offlineOrServer)
+        {
+            // Live network client-side AI does not own firing; keep legacy behavior dormant.
+            _gunOutState = RivalGunOutState.Driving;
+            _gunOutTargetPeerId = -1;
+            RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
+            return;
+        }
+
+        if (_kart.StunTimer > 0.0f)
+        {
+            BeginGunOutDuck();
+            return;
+        }
+
+        if (!canUse)
+        {
+            if (_gunOutState != RivalGunOutState.Driving)
+                BeginGunOutDuck(immediate: true);
+            else
+                RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
+            _gunOutTargetPeerId = -1;
+            return;
+        }
+
+        Kart target = ResolveGunOutTarget(playerKart, validPlayer);
+        if (target == null)
+        {
+            _gunOutOutOfRangeGrace += dt;
+            if (_gunOutState != RivalGunOutState.Driving && _gunOutOutOfRangeGrace > 0.35f)
+                BeginGunOutDuck();
+            else if (_gunOutState == RivalGunOutState.Driving)
+                RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
+            _gunOutTargetPeerId = -1;
+            TickGunOutDuck(dt);
+            return;
+        }
+
+        _gunOutOutOfRangeGrace = 0.0f;
+        _gunOutTargetPeerId = target.OwnerPeerId;
+        _gunOutAimPoint = target.GlobalPosition + Vector3.Up * 0.35f;
+        _gunOutAimVelocity = target.LinearVelocity;
+
+        float distance = _kart.GlobalPosition.DistanceTo(target.GlobalPosition);
+        string weaponId = WeaponCatalog.CanonicalId(weapon?.WeaponId ?? string.Empty);
+        ResolvedWeaponStats stats = WeaponRules.Resolve(weaponId, Mathf.Clamp(weapon?.Tier ?? 1, 1, 2));
+        float maxRange = stats?.RangeMeters ?? 40.0f;
+        float engageRange = Mathf.Min(maxRange + 4.0f, archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 42.0f : 34.0f);
+        float minRange = 4.0f;
+        if (distance > engageRange || distance < minRange)
+        {
+            _gunOutOutOfRangeGrace += dt;
+            if (_gunOutOutOfRangeGrace > 0.45f)
+                BeginGunOutDuck();
+            TickGunOutDuck(dt);
+            return;
+        }
+
+        if (_gunOutState == RivalGunOutState.Driving)
+        {
+            _gunOutState = RivalGunOutState.Acquiring;
+            _gunOutReactionTimer = GetReactionDelaySeconds(archetype, _kart.OwnerPeerId);
+            _gunOutAimErrorDegrees = GetAimErrorDegrees(archetype, distance);
+            _gunOutBlockedGrace = 0.0f;
+            _gunOutDuckTimer = 0.0f;
+        }
+
+        if (_gunOutState == RivalGunOutState.Ducking)
+        {
+            TickGunOutDuck(dt);
+            return;
+        }
+
+        if (_gunOutState == RivalGunOutState.Acquiring)
+        {
+            _gunOutReactionTimer -= dt;
+            _gunOutAimErrorDegrees = GetAimErrorDegrees(archetype, distance);
+            UpdateGunOutVisual(target);
+            if (_gunOutReactionTimer > 0.0f)
+                return;
+            _gunOutState = RivalGunOutState.Aiming;
+            _gunOutFireCooldown = archetype == RivalArchetypeRules.RivalArchetype.Gunner ? 0.12f : 0.35f;
+        }
+
+        if (_gunOutState != RivalGunOutState.Aiming)
+            return;
+
+        _gunOutAimErrorDegrees = GetAimErrorDegrees(archetype, distance);
+        UpdateGunOutVisual(target);
+
+        // Keep aiming while in range/LOS; fire on cadence.
+        _gunOutFireCooldown -= dt;
+        if (_gunOutFireCooldown > 0.0f)
+            return;
+
+        bool fired = TryFireGunOut(target, stats);
+        _gunOutLastShotFired = fired;
+        if (fired)
+        {
+            _gunOutBlockedGrace = 0.0f;
+            _gunOutFireCooldown = GetFireCadenceSeconds(archetype, weaponId);
+            _gunOutLastDeclineReason = string.Empty;
+            RivalGunOutBatch.Instance?.NotifyShotFired(_kart.OwnerPeerId, CombatDirector.Instance?.LastAiAimPoint ?? _gunOutAimPoint);
+        }
+        else
+        {
+            _gunOutLastDeclineReason = CombatDirector.Instance?.GetLastAiDeclineReason() ?? string.Empty;
+            if (_gunOutLastDeclineReason == "outside_window_arc" || _gunOutLastDeclineReason == "muzzle_blocked")
+            {
+                _gunOutBlockedGrace += dt;
+                _gunOutFireCooldown = 0.18f;
+                if (_gunOutBlockedGrace >= 0.45f)
+                    BeginGunOutDuck();
+            }
+            else if (_gunOutLastDeclineReason == "depleted" || _gunOutLastDeclineReason == "no_handheld")
+            {
+                BeginGunOutDuck();
+            }
+            else
+            {
+                // Reload/cooldown/empty-magazine-with-reserve: hold aim and retry shortly.
+                _gunOutFireCooldown = 0.18f;
+            }
+        }
+    }
+
+    private Kart ResolveGunOutTarget(Kart playerKart, bool validPlayer)
+    {
+        if (!validPlayer || playerKart == null || !GodotObject.IsInstanceValid(playerKart))
+            return null;
+        if (playerKart == _kart)
+            return null;
+        if (playerKart.IsAI)
+            return null;
+        if (playerKart.ActivePassenger.HasValue)
+        {
+            // Fare actors are not combat targets; hostile player cab still is.
+        }
+        int health = GameManager.Instance?.GetPlayerHealth(playerKart.OwnerPeerId) ?? 0;
+        if (health <= 0)
+            return null;
+        // Exclude dead/wrecked targets: no health or invalid instance.
+        return playerKart;
+    }
+
+    private bool TryFireGunOut(Kart target, ResolvedWeaponStats stats)
+    {
+        if (CombatDirector.Instance == null || _kart == null || target == null)
+            return false;
+        if (Multiplayer.HasMultiplayerPeer() && Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer && !Multiplayer.IsServer())
+        {
+            // Legacy route for live network AI clients is not expected, but keep safe.
+            _kart.TriggerGunnerShot();
+            return true;
+        }
+
+        // Interceptor keeps legacy route if it ever gets here.
+        if (_kart.RivalArchetype == RivalArchetypeRules.RivalArchetype.MetroInterceptor)
+        {
+            _kart.TriggerGunnerShot();
+            return true;
+        }
+
+        Vector3 aimPoint = target.GlobalPosition + Vector3.Up * 0.34f;
+        Vector3 aimVelocity = target.LinearVelocity;
+        return CombatDirector.Instance.TryFireAIRival(_kart, aimPoint, aimVelocity, _gunOutAimErrorDegrees, target.OwnerPeerId);
+    }
+
+    private void BeginGunOutDuck(bool immediate = false)
+    {
+        if (_gunOutState == RivalGunOutState.Driving)
+        {
+            RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
+            return;
+        }
+        _gunOutState = RivalGunOutState.Ducking;
+        _gunOutDuckTimer = immediate ? 0.0f : 0.18f;
+        _gunOutReactionTimer = 0.0f;
+        _gunOutBlockedGrace = 0.0f;
+    }
+
+    private void TickGunOutDuck(float dt)
+    {
+        if (_gunOutState != RivalGunOutState.Ducking)
+            return;
+        _gunOutDuckTimer -= dt;
+        if (_gunOutDuckTimer <= 0.0f)
+        {
+            _gunOutState = RivalGunOutState.Driving;
+            _gunOutTargetPeerId = -1;
+            RivalGunOutBatch.Instance?.Clear(_kart.OwnerPeerId);
+        }
+        else
+        {
+            // Keep last pose briefly while ducking.
+            RivalGunOutBatch.GetOrCreate(_kart)?.SetPose(_kart.OwnerPeerId, _kart?.GlobalTransform ?? Transform3D.Identity, _gunOutAimPoint, false);
+        }
+    }
+
+    private void UpdateGunOutVisual(Kart target)
+    {
+        if (_kart == null || target == null)
+            return;
+        RivalGunOutBatch.GetOrCreate(_kart)?.SetPose(_kart.OwnerPeerId, _kart.GlobalTransform, _gunOutAimPoint, true);
     }
 
     private float WrapAngle(float angle)
