@@ -67,6 +67,7 @@ public struct AimQuery
     public AimTarget[] Targets;
     public int TargetCount;
     public int OwnRootId;
+    public Node3D IgnoreNode;
 
     public AimQuery(
         Vector3 eyeOrigin,
@@ -76,7 +77,8 @@ public struct AimQuery
         bool assistEnabled,
         AimTarget[] targets,
         int targetCount,
-        int ownRootId = -1)
+        int ownRootId = -1,
+        Node3D ignoreNode = null)
     {
         EyeOrigin = eyeOrigin;
         Forward = forward;
@@ -86,6 +88,7 @@ public struct AimQuery
         Targets = targets;
         TargetCount = targetCount;
         OwnRootId = ownRootId;
+        IgnoreNode = ignoreNode;
     }
 }
 
@@ -99,6 +102,7 @@ public partial class AimSolver : Node
 
     private readonly PhysicsRayQueryParameters3D _eyeRayQuery = new PhysicsRayQueryParameters3D();
     private readonly PhysicsRayQueryParameters3D _muzzleRayQuery = new PhysicsRayQueryParameters3D();
+    private readonly Godot.Collections.Array<Rid> _excludeRids = new();
 
     [Export] public uint WorldCollisionMask { get; set; } = 1u;
     [Export] public bool DebugEnabled { get; set; }
@@ -225,16 +229,14 @@ public partial class AimSolver : Node
         };
 
         PhysicsDirectSpaceState3D spaceState = GetViewport()?.World3D?.DirectSpaceState;
-        if (spaceState != null && IsMuzzleBlocked(spaceState, query.MuzzleOrigin, fallbackAimPoint, null))
-        {
-            solution.IsBlocked = true;
-            solution.MuzzleBlocked = true;
-            solution.Reticle = ReticleState.Blocked;
-            solution.AimPoint = query.MuzzleOrigin + (forward * 0.5f);
-            solution.TargetPoint = solution.AimPoint;
-            solution.Distance = 0.5f;
-            return solution;
-        }
+        // The chase camera sits behind the shooter's cab and the Gun-Out muzzle
+        // is beside/inside that cab in mesh space. Never let the shooter's own
+        // collision body steal line-of-sight or muzzle validation from a target.
+        _excludeRids.Clear();
+        if (query.IgnoreNode is CollisionObject3D ignoreBody && GodotObject.IsInstanceValid(ignoreBody))
+            _excludeRids.Add(ignoreBody.GetRid());
+        _eyeRayQuery.Exclude = _excludeRids;
+        _muzzleRayQuery.Exclude = _excludeRids;
 
         bool hasForbiddenInCursor = false;
         int bestIndex = -1;
@@ -392,8 +394,11 @@ public partial class AimSolver : Node
             solution.IsBlocked = true;
         }
 
-        // Also validate muzzle against free-aim point for blocked muzzle state.
-        if (spaceState != null && IsMuzzleBlocked(spaceState, query.MuzzleOrigin, fallbackAimPoint, null))
+        // A free-aim shot traces its full weapon range in ShotResolver. Only a
+        // blocker immediately in front of the muzzle should lower the weapon here;
+        // testing the whole 55m ray against the first wall would block every shot.
+        Vector3 immediateMuzzleProbe = query.MuzzleOrigin + forward * Mathf.Min(weaponRange, 1.5f);
+        if (spaceState != null && IsMuzzleBlocked(spaceState, query.MuzzleOrigin, immediateMuzzleProbe, null))
         {
             solution.IsBlocked = true;
             solution.MuzzleBlocked = true;

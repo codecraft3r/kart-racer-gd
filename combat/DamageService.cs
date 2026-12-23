@@ -70,7 +70,7 @@ public partial class DamageService : Node
     /// or its ancestors. Returns <see cref="DamageResult.Ignored"/> when there is no receiver or the
     /// target is invalid/deduped/excluded.
     /// </summary>
-    public DamageResult ApplyHit(Node collider, in HitInfo hit, int excludeRootId = -1)
+    public DamageResult ApplyHit(Node collider, in HitInfo hit, int excludeRootId = -1, bool dedupe = true)
     {
         IDamageReceiver receiver = ResolveReceiver(collider);
         if (receiver == null)
@@ -80,7 +80,7 @@ public partial class DamageService : Node
         if (rootId == excludeRootId)
             return DamageResult.Ignored(rootId, hit.PartId);
 
-        if (hit.ShotId > 0 && !TryMarkShotRoot(hit.ShotId, rootId))
+        if (dedupe && hit.ShotId > 0 && !TryMarkShotRoot(hit.ShotId, rootId))
             return DamageResult.Ignored(rootId, hit.PartId);
 
         HitInfo resolved = hit;

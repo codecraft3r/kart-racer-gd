@@ -1,0 +1,974 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// Scene-level owner for the surviving combat slice. It wires the local driver's
+/// stance and aim rig to the shared weapon runtime, damage service, pooled shots
+/// and HUD. GameManager creates one child; Kart keeps its existing physics and
+/// game-facing methods and delegates new weapon actions here.
+/// </summary>
+public partial class CombatDirector : Node
+{
+    public static CombatDirector Instance { get; private set; }
+
+    public DamageService Damage { get; private set; }
+    public BlastResolver Blasts { get; private set; }
+    public ProjectilePool Projectiles { get; private set; }
+    public AimSolver Aim { get; private set; }
+    public CombatHud Hud { get; private set; }
+    public StanceController LocalStance => _stance;
+    public AimSolution CurrentAimSolution => _solution;
+    public int ShotCount { get; private set; }
+
+    public int GetShotCount() => ShotCount;
+    public int GetLocalStanceKind() => _stance != null ? (int)_stance.CurrentStance : (int)CombatStance.Driving;
+    public bool HasActiveDriverActor() => _localActor != null && GodotObject.IsInstanceValid(_localActor) && _localActor.IsActive;
+    public Vector3 GetActiveDriverPosition() => _localActor != null && GodotObject.IsInstanceValid(_localActor) ? _localActor.GlobalPosition : Vector3.Zero;
+    public float GetLocalAimYaw() => _aimYaw;
+    public void SetLocalAimYaw(float yaw) { _aimYaw = yaw; _aimPitch = 0.0f; _aimInitialized = true; _manualAimOverride = false; }
+
+    private const float AimMouseSensitivity = 0.0026f;
+    private const float AimPitchSensitivity = 0.0022f;
+    private const float AimPitchMin = -0.55f;
+    private const float AimPitchMax = 0.65f;
+    private const float GunOutYawLimit = 1.22f;
+    private const float AimRefreshSeconds = 1.0f / 30.0f;
+
+    private GameManager _game;
+    private Kart _localKart;
+    private DriverRig _localRig;
+    private DriverActor _localActor;
+    private StanceController _stance;
+    private CombatHud _hud;
+    private readonly ShotResolver _shotResolver = new();
+    private readonly Dictionary<int, WeaponRuntime> _runtimes = new();
+    private readonly AimTarget[] _targets = new AimTarget[AimSolver.MaxCandidates];
+    private int _targetCount;
+    private int _shotSequence;
+    private int _currentTargetRoot = -1;
+    private int _currentTargetPart = -1;
+    private AimSolution _solution;
+    private float _aimYaw;
+    private float _aimPitch;
+    private float _aimRefreshTimer;
+    private bool _aimInitialized;
+    private bool _manualAimOverride;
+    private bool _capturedPointer;
+    private bool _uiBlocking;
+    private bool _lastFireHeld;
+    private bool _lastFirePressed;
+    private bool _wasGadgetDown;
+    private bool _gadgetPressedForRuntime;
+    private int _gadgetCooldownPeer = -1;
+    private float _gadgetCooldown;
+    private bool _initialized;
+
+    public override void _Ready()
+    {
+        Instance = this;
+    }
+
+    public override void _ExitTree()
+    {
+        ReleasePointerCapture();
+        if (_stance != null)
+        {
+            _stance.StanceChanged -= OnLocalStanceChanged;
+            _stance.ShotRequested -= OnLocalShotRequested;
+            _stance.CabPenaltyRequested -= OnLocalCabPenaltyRequested;
+        }
+        if (Projectiles != null)
+        {
+            Projectiles.ProjectileImpact -= OnProjectileImpact;
+            Projectiles.BlastResolved -= OnBlastResolved;
+        }
+        _shotResolver.Dispose();
+        if (Instance == this)
+            Instance = null;
+    }
+
+    public void Initialize(GameManager game)
+    {
+        if (_initialized)
+            return;
+        _initialized = true;
+        _game = game;
+
+        Damage = new DamageService { Name = "DamageService" };
+        AddChild(Damage);
+        Damage.Initialize();
+
+        Blasts = new BlastResolver { Name = "BlastResolver", DamageService = Damage };
+        AddChild(Blasts);
+        Blasts.Initialize();
+
+        Projectiles = new ProjectilePool
+        {
+            Name = "ProjectilePool",
+            DamageService = Damage,
+            BlastResolver = Blasts
+        };
+        AddChild(Projectiles);
+        Projectiles.Initialize();
+        Projectiles.ProjectileImpact += OnProjectileImpact;
+        Projectiles.BlastResolved += OnBlastResolved;
+
+        Aim = new AimSolver { Name = "AimSolver" };
+        AddChild(Aim);
+
+        _hud = new CombatHud { Name = "CombatHud" };
+        AddChild(_hud);
+        Hud = _hud;
+
+        _localRig = new DriverRig { Name = "LocalDriverRig" };
+        AddChild(_localRig);
+
+        _localActor = new DriverActor { Name = "LocalDriverActor" };
+        _localActor.AssignDamageRootId(1001);
+        AddChild(_localActor);
+
+        _stance = new StanceController { Name = "LocalStance" };
+        AddChild(_stance);
+        _stance.Configure(null, _localRig, _localActor, null, null);
+        _stance.StanceChanged += OnLocalStanceChanged;
+        _stance.ShotRequested += OnLocalShotRequested;
+        _stance.CabPenaltyRequested += OnLocalCabPenaltyRequested;
+    }
+
+    /// <summary>Called by the UI shell when pause/menu screens start or stop blocking input.</summary>
+    public void SetUiBlocking(bool blocking)
+    {
+        _uiBlocking = blocking;
+        if (blocking)
+        {
+            _stance?.SetAimHeld(false);
+            _stance?.SetFireHeld(false);
+            _stance?.SetExitHeld(false);
+            _hud?.HideCombat();
+            ReleasePointerCapture();
+        }
+    }
+
+    public void ReleasePointerCapture()
+    {
+        if (!_capturedPointer)
+            return;
+        _capturedPointer = false;
+        if (!IsHeadless())
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+    }
+
+    public bool HandlesLocalWeaponInput(int peerId)
+    {
+        if (peerId != 1 || _uiBlocking)
+            return false;
+        if (Multiplayer.HasMultiplayerPeer() && !Multiplayer.IsServer())
+            return false;
+        return _localKart != null && GodotObject.IsInstanceValid(_localKart) && _localKart.OwnerPeerId == peerId;
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (!_capturedPointer || _localKart == null || !GodotObject.IsInstanceValid(_localKart))
+            return;
+        if (@event is InputEventMouseMotion motion)
+        {
+            _aimYaw -= motion.Relative.X * AimMouseSensitivity;
+            _aimPitch = Mathf.Clamp(_aimPitch - motion.Relative.Y * AimPitchSensitivity, AimPitchMin, AimPitchMax);
+            _manualAimOverride = true;
+            GetViewport()?.SetInputAsHandled();
+        }
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!_initialized || _game == null)
+            return;
+        float dt = (float)delta;
+        EnsureLocalBinding();
+        TickRuntimes(dt);
+        if (_localKart == null || !GodotObject.IsInstanceValid(_localKart) || _stance == null)
+        {
+            _hud?.HideCombat();
+            ReleasePointerCapture();
+            return;
+        }
+
+        bool controls = LocalInputAllowed();
+        bool aimHeld = controls && Input.IsActionPressed("aim_weapon");
+        bool fireHeld = controls && Input.IsActionPressed("fire_weapon");
+        bool firePressed = controls && Input.IsActionJustPressed("fire_weapon");
+        bool exitHeld = controls && Input.IsActionPressed("leave_vehicle");
+        bool gadgetHeld = controls && Input.IsActionPressed("use_gadget");
+        bool reloadPressed = controls && Input.IsActionJustPressed("reload_weapon");
+
+        WeaponRuntime runtime = GetRuntimeForPeer(_localKart.OwnerPeerId, out GameManager.Weapon weapon, out ResolvedWeaponStats stats);
+        bool hasGadgetWeapon = stats != null && runtime != null && runtime.IsEquipped && stats.WieldStyle == WeaponWieldStyle.CabGadget;
+        bool gadgetUsedThisTick = false;
+
+        if (!controls || hasGadgetWeapon)
+        {
+            // Cab gadgets are fired through the legacy-compatible direct entry while
+            // the driver remains seated. Handheld Gun-Out/Street is driven by stance events.
+            _stance.SetAimHeld(false);
+            _stance.SetExitHeld(exitHeld);
+            _stance.SetMoveInput(Vector2.Zero);
+            bool triggerDown = fireHeld || gadgetHeld;
+            if (controls && hasGadgetWeapon && triggerDown && !_wasGadgetDown)
+            {
+                gadgetUsedThisTick = TryFireDirect(_localKart);
+                _gadgetPressedForRuntime = true;
+            }
+            _wasGadgetDown = triggerDown;
+            _stance.SetFireHeld(false);
+            _lastFireHeld = false;
+            _lastFirePressed = false;
+        }
+        else
+        {
+            _wasGadgetDown = false;
+            if (!_aimInitialized || _stance.CurrentStance == CombatStance.Driving && !aimHeld && !fireHeld)
+            {
+                _aimInitialized = true;
+                _aimYaw = KartYaw(_localKart);
+                _aimPitch = 0.0f;
+                _manualAimOverride = false;
+                _currentTargetRoot = -1;
+                _currentTargetPart = -1;
+            }
+
+            if (runtime != null && runtime.IsEquipped)
+            {
+                string weaponId = stats.Id;
+                if (!string.Equals(weaponId, _lastDisplayedWeaponId, StringComparison.Ordinal) || stats.Automatic != _lastWeaponAutomatic)
+                {
+                    _lastDisplayedWeaponId = weaponId;
+                    _lastWeaponAutomatic = stats.Automatic;
+                    _stance.SetWeapon(weaponId, stats.Automatic);
+                }
+            }
+
+            Vector3 aimDir = ComputeAimDirection(aimHeld || _stance.CurrentStance != CombatStance.Driving);
+            _stance.SetAimHeld(aimHeld || _stance.CurrentStance == CombatStance.StreetStance);
+            _stance.SetFireHeld(fireHeld);
+            _stance.SetExitHeld(exitHeld);
+            Vector2 move = Vector2.Zero;
+            if (controls && _stance.CurrentStance == CombatStance.StreetStance)
+            {
+                move = new Vector2(
+                    Input.GetAxis("move_left", "move_right"),
+                    Input.GetAxis("move_backward", "move_forward"));
+            }
+            _stance.SetMoveInput(move);
+            _stance.SetAimDirection(aimDir);
+
+            if (reloadPressed && runtime != null && runtime.IsEquipped)
+            {
+                if (runtime.TryStartReload(manual: true))
+                    SyncRuntimeToAuthority(_localKart.OwnerPeerId, runtime);
+            }
+
+            _lastFireHeld = fireHeld;
+            _lastFirePressed = firePressed;
+        }
+
+        ResolvedWeaponStats displayStats = stats ?? new ResolvedWeaponStats();
+        bool canShowCombat = controls && !_uiBlocking && runtime != null && runtime.IsEquipped
+            && (stats.WieldStyle == WeaponWieldStyle.Handheld || _stance.CurrentStance != CombatStance.Driving);
+        bool aimingOrStreet = controls && (_stance.CurrentStance is CombatStance.GunOut or CombatStance.StreetStance or CombatStance.KnockedDown || aimHeld);
+        if (canShowCombat)
+        {
+            if (aimingOrStreet || _lastFireHeld || firePressed)
+                UpdateAimSolution(dt, runtime, displayStats, !hasGadgetWeapon);
+            else
+                _solution = ResetFreeAim(displayStats);
+
+            bool street = _stance.CurrentStance is CombatStance.StreetStance or CombatStance.ReturnDash or CombatStance.KnockedDown;
+            Vector3 cameraAnchor = street && _localActor != null && GodotObject.IsInstanceValid(_localActor) && _localActor.IsActive
+                ? _localActor.GlobalPosition + Vector3.Up * 1.35f
+                : _localKart.GlobalPosition + Vector3.Up * 1.15f;
+            Vector3 viewAim = _solution.AimPoint - _solution.EyeOrigin;
+            if (viewAim.LengthSquared() < 0.001f)
+                viewAim = ComputeAimDirection(true);
+            (GetViewport()?.GetCamera3D() as TrackCamera)?.SetCombatView(aimingOrStreet, viewAim, cameraAnchor, street);
+
+            int gadgetCharges = hasGadgetWeapon ? runtime.Magazine : 0;
+            float gadgetCooldown = hasGadgetWeapon ? Mathf.Clamp(1.0f - runtime.CooldownRemainingSeconds / Mathf.Max(0.01f, stats.FireIntervalSeconds), 0.0f, 1.0f) : 0.0f;
+            _hud?.ShowCombat(
+                in _solution,
+                displayStats,
+                runtime != null ? runtime.Magazine : 0,
+                runtime != null ? runtime.Reserve : 0,
+                gadgetCharges,
+                gadgetCooldown,
+                _stance.CurrentStance,
+                runtime != null && runtime.IsReloading,
+                runtime != null ? runtime.CurrentSpreadDegrees(displayStats.SpreadDegrees) : displayStats.SpreadDegrees);
+        }
+        else
+        {
+            _solution = ResetFreeAim(displayStats);
+            _hud?.HideCombat();
+            (GetViewport()?.GetCamera3D() as TrackCamera)?.SetCombatView(false, Vector3.Forward, _localKart.GlobalPosition, false);
+        }
+
+        UpdatePointerCapture(controls, aimHeld);
+        _gadgetPressedForRuntime = false;
+        _ = gadgetUsedThisTick;
+    }
+
+    private string _lastDisplayedWeaponId = string.Empty;
+    private bool _lastWeaponAutomatic;
+
+    private void EnsureLocalBinding()
+    {
+        Kart candidate = _game?.GetKart(1);
+        if (candidate == null && GetTree()?.CurrentScene != null)
+        {
+            Kart sceneKart = GetTree().CurrentScene.GetNodeOrNull<Kart>("Kart");
+            if (sceneKart != null && sceneKart.OwnerPeerId == 1)
+                candidate = sceneKart;
+        }
+        if (candidate == _localKart && candidate != null && GodotObject.IsInstanceValid(candidate))
+            return;
+
+        if (_localKart != null && GodotObject.IsInstanceValid(_localKart))
+            _localKart.CombatStance = null;
+        _localKart = candidate;
+        _aimInitialized = false;
+        _currentTargetRoot = -1;
+        _currentTargetPart = -1;
+        _lastDisplayedWeaponId = string.Empty;
+        _wasGadgetDown = false;
+        if (_localKart == null || _stance == null)
+            return;
+
+        _localActor.AssignDamageRootId(_localKart.OwnerPeerId + 1000);
+        _stance.Configure(_localKart, _localRig, _localActor, null, null);
+        _localKart.CombatStance = _stance;
+    }
+
+    private bool LocalInputAllowed()
+    {
+        if (_uiBlocking || _localKart == null || !GodotObject.IsInstanceValid(_localKart))
+            return false;
+        if (!_localKart.ControlsEnabled || _localKart.IsAI || !_localKart.IsLocalPlayer)
+            return false;
+        return !Multiplayer.HasMultiplayerPeer() || Multiplayer.IsServer();
+    }
+
+    private void TickRuntimes(float dt)
+    {
+        if (_game == null)
+            return;
+        foreach (int id in _game.GetRegisteredPlayerIds())
+        {
+            WeaponRuntime runtime = GetRuntimeForPeer(id, out _, out _);
+            if (runtime == null || !runtime.IsEquipped)
+                continue;
+            runtime.Tick(dt);
+            SyncRuntimeToAuthority(id, runtime);
+        }
+        if (_localKart != null && GodotObject.IsInstanceValid(_localKart))
+        {
+            WeaponRuntime local = GetRuntimeForPeer(_localKart.OwnerPeerId, out _, out _);
+            if (local != null && local.IsEquipped)
+            {
+                bool held = _lastFireHeld && LocalInputAllowed();
+                local.UpdateHeldState(held);
+            }
+        }
+        if (_gadgetCooldown > 0.0f)
+            _gadgetCooldown = Mathf.Max(0.0f, _gadgetCooldown - dt);
+    }
+
+    private WeaponRuntime GetRuntimeForPeer(int peerId, out GameManager.Weapon weapon, out ResolvedWeaponStats stats)
+    {
+        weapon = _game?.GetPlayerWeapon(peerId);
+        _runtimes.TryGetValue(peerId, out WeaponRuntime runtime);
+        stats = null;
+        if (weapon == null || weapon.IsDepleted)
+        {
+            if (runtime != null && runtime.IsEquipped)
+                runtime.Equip(new ResolvedWeaponStats());
+            return runtime;
+        }
+
+        string id = WeaponCatalog.CanonicalId(weapon.WeaponId);
+        if (!WeaponRules.IsKnown(id))
+        {
+            id = weapon.Class switch
+            {
+                GameManager.WeaponClass.Rocket => WeaponCatalog.ProblemRpg,
+                GameManager.WeaponClass.Assault => WeaponCatalog.RattleMg,
+                _ => WeaponCatalog.EmpShunt
+            };
+        }
+        if (string.IsNullOrEmpty(weapon.WeaponId) || !WeaponRules.IsKnown(weapon.WeaponId))
+        {
+            weapon.WeaponId = id;
+            if (weapon.Tier < 1 || weapon.Tier > 2)
+                weapon.Tier = 1;
+        }
+        stats = WeaponRules.Resolve(id, Mathf.Clamp(weapon.Tier, 1, 2));
+        if (runtime == null)
+        {
+            runtime = new WeaponRuntime();
+            _runtimes[peerId] = runtime;
+        }
+
+        if (!runtime.IsEquipped || !string.Equals(runtime.Stats.Id, stats.Id, StringComparison.Ordinal) || runtime.Stats.Tier != stats.Tier)
+        {
+            runtime.Equip(stats);
+            // Pickups and crafted weapons may arrive with a custom magazine; mirror the
+            // authority packet when it differs from a fresh equip.
+            if (weapon.Ammo != runtime.Magazine || weapon.Reserve != runtime.Reserve)
+            {
+                if (weapon.Ammo == runtime.Magazine && weapon.Reserve == runtime.Reserve)
+                    return runtime;
+                if (weapon.Ammo <= 0 && weapon.Reserve <= 0)
+                {
+                    weapon.Ammo = runtime.Magazine;
+                    weapon.MaxAmmo = stats.MagazineSize;
+                    weapon.Reserve = runtime.Reserve;
+                }
+                else
+                {
+                    runtime.SyncAmmoState(weapon.Ammo, weapon.Reserve);
+                }
+            }
+        }
+        else if (weapon.Ammo != runtime.Magazine || weapon.Reserve != runtime.Reserve)
+        {
+            // External purchases, regrant events, and network updates arrive through the
+            // authoritative Weapon object. Mirror them without resetting cooldown/bloom.
+            if (weapon.Ammo <= 0 && weapon.Reserve <= 0)
+                runtime.Equip(stats);
+            runtime.SyncAmmoState(weapon.Ammo, weapon.Reserve);
+            if (weapon.Ammo == 0 && weapon.Reserve == 0 && !runtime.IsEmpty)
+            {
+                weapon.Ammo = runtime.Magazine;
+                weapon.Reserve = runtime.Reserve;
+            }
+        }
+        weapon.MaxAmmo = stats.MagazineSize;
+        return runtime;
+    }
+
+    private void SyncRuntimeToAuthority(int peerId, WeaponRuntime runtime)
+    {
+        GameManager.Weapon weapon = _game?.GetPlayerWeapon(peerId);
+        if (weapon == null || runtime == null || !runtime.IsEquipped)
+            return;
+        if (weapon.Ammo == runtime.Magazine && weapon.Reserve == runtime.Reserve)
+            return;
+        weapon.Ammo = runtime.Magazine;
+        weapon.Reserve = runtime.Reserve;
+        weapon.MaxAmmo = runtime.Stats.MagazineSize;
+        if (runtime.IsEmpty)
+        {
+            _game.SetPlayerWeapon(peerId, null);
+        }
+        else
+        {
+            _game.SyncWeaponState(peerId);
+        }
+    }
+
+    private Vector3 ComputeAimDirection(bool combatAiming)
+    {
+        float cosPitch = Mathf.Cos(_aimPitch);
+        float yaw = _aimYaw;
+        if (_localKart != null && GodotObject.IsInstanceValid(_localKart) && _stance != null && _stance.CurrentStance != CombatStance.StreetStance)
+        {
+            float kartYaw = KartYaw(_localKart);
+            float relative = Mathf.Wrap(yaw - kartYaw, -Mathf.Pi, Mathf.Pi);
+            relative = Mathf.Clamp(relative, -GunOutYawLimit, GunOutYawLimit);
+            yaw = kartYaw + relative;
+        }
+        Vector3 direction = new(
+            Mathf.Sin(yaw) * cosPitch,
+            Mathf.Sin(_aimPitch),
+            Mathf.Cos(yaw) * cosPitch);
+        return direction.LengthSquared() > 0.0001f ? direction.Normalized() : Vector3.Forward;
+    }
+
+    private static float KartYaw(Kart kart)
+    {
+        Vector3 forward = kart.GlobalTransform.Basis.Z;
+        forward.Y = 0.0f;
+        if (forward.LengthSquared() < 0.0001f)
+            return 0.0f;
+        forward = forward.Normalized();
+        return Mathf.Atan2(forward.X, forward.Z);
+    }
+
+    private AimSolution ResetFreeAim(ResolvedWeaponStats stats)
+    {
+        Vector3 forward = ComputeAimDirection(false);
+        Camera3D camera = GetViewport()?.GetCamera3D();
+        Vector3 eye = camera != null ? camera.GlobalPosition : (_localKart != null ? _localKart.GlobalPosition + Vector3.Up * 1.2f : Vector3.Zero);
+        Vector3 muzzle = _stance != null ? _stance.MuzzleWorldPosition : eye;
+        float range = stats != null ? stats.RangeMeters : 60.0f;
+        return new AimSolution
+        {
+            EyeOrigin = eye,
+            MuzzleOrigin = muzzle,
+            AimPoint = eye + forward * range,
+            TargetPoint = eye + forward * range,
+            Distance = range,
+            Reticle = ReticleState.None,
+            TargetRootId = -1,
+            TargetPartId = -1
+        };
+    }
+
+    private void UpdateAimSolution(float dt, WeaponRuntime runtime, ResolvedWeaponStats stats, bool allowAssist)
+    {
+        _aimRefreshTimer -= dt;
+        Camera3D camera = GetViewport()?.GetCamera3D();
+        Vector3 eye = camera != null ? camera.GlobalPosition : _localKart.GlobalPosition + Vector3.Up * 1.4f;
+        Vector3 forward = ComputeAimDirection(true);
+        Vector3 muzzle = _stance != null && GodotObject.IsInstanceValid(_stance) ? _stance.MuzzleWorldPosition : _localKart.GlobalPosition + Vector3.Up;
+        if (_aimRefreshTimer > 0.0f && _solution.EyeOrigin.DistanceSquaredTo(eye) < 16.0f)
+        {
+            // Keep the last solution's target while the camera/muzzle remain close; the
+            // solver runs at 30 Hz instead of allocating ray results every render tick.
+            Vector3 solvedDirection = (_solution.AimPoint - eye);
+            if (solvedDirection.LengthSquared() > 0.01f)
+            {
+                Vector3 shotDir = (_solution.AimPoint - muzzle);
+                _stance?.SetAimDirection(shotDir.LengthSquared() > 0.001f ? shotDir.Normalized() : forward);
+            }
+            return;
+        }
+        _aimRefreshTimer = AimRefreshSeconds;
+
+        if (allowAssist && !_manualAimOverride && _currentTargetRoot < 0 && TryAutoAcquireAim(eye))
+            forward = ComputeAimDirection(true);
+
+        RefreshTargets();
+        var query = new AimQuery(eye, forward, muzzle, AimInputMode.Mouse, allowAssist, _targets, _targetCount, _localKart.DamageRootId, _localKart);
+        bool hasCurrent = _currentTargetRoot >= 0 && _game != null && _game.GetKart(_currentTargetRoot) != null;
+        float distanceToCurrent = hasCurrent ? eye.DistanceTo(_game.GetKart(_currentTargetRoot).GlobalPosition) : 0.0f;
+        _solution = Aim.Solve(stats, in query, distanceToCurrent, hasCurrent, _currentTargetRoot, _currentTargetPart);
+        if (_solution.HasTarget)
+        {
+            _currentTargetRoot = _solution.TargetRootId;
+            _currentTargetPart = _solution.TargetPartId;
+        }
+        else if (!_solution.IsBlocked)
+        {
+            _currentTargetRoot = -1;
+            _currentTargetPart = -1;
+        }
+        Vector3 shotDirection = _solution.AimPoint - muzzle;
+        if (shotDirection.LengthSquared() > 0.001f)
+            _stance?.SetAimDirection(shotDirection.Normalized());
+        _stance?.SetAimTargetPoint(_solution.AimPoint);
+    }
+
+    private void RefreshTargets()
+    {
+        _targetCount = 0;
+        if (_game == null || _localKart == null)
+            return;
+        int localPeer = _localKart.OwnerPeerId;
+        foreach (int id in _game.GetRegisteredPlayerIds())
+        {
+            if (id == localPeer || _targetCount >= _targets.Length)
+                continue;
+            Kart other = _game.GetKart(id);
+            if (other == null || !GodotObject.IsInstanceValid(other) || other == _localKart || other.IsLocalPlayer)
+                continue;
+            if (_game.GetPlayerHealth(id) <= 0)
+                continue;
+            // The cab collision box is centred roughly 0.2 m above the RigidBody
+            // origin and is only ~0.8 m tall. Aiming at a visual roof height sends
+            // hitscan rays over the body; use the collider's mid-hull here.
+            Vector3 point = other.GlobalPosition + Vector3.Up * 0.28f;
+            _targets[_targetCount++] = new AimTarget(
+                other,
+                point,
+                other.LinearVelocity,
+                other.DamageRootId,
+                0,
+                hostile: true,
+                breakable: false,
+                friendly: false,
+                radius: 1.35f);
+        }
+    }
+
+    /// <summary>
+    /// Soft first-target acquisition when entering aim or after the previous target
+    /// is gone. It selects a hostile cab near the forward direction and drops the
+    /// camera ray from hood height to the actual hull centre; any mouse motion sets
+    /// manual override so free aim is never fought.
+    /// </summary>
+    private bool TryAutoAcquireAim(Vector3 eye)
+    {
+        if (_game == null || _localKart == null)
+            return false;
+        Vector3 flatForward = ComputeAimDirection(false);
+        flatForward.Y = 0.0f;
+        if (flatForward.LengthSquared() < 0.0001f)
+            return false;
+        flatForward = flatForward.Normalized();
+        float cosLimit = Mathf.Cos(Mathf.DegToRad(35.0f));
+        float bestScore = float.MaxValue;
+        Vector3 bestDirection = Vector3.Zero;
+        bool found = false;
+        foreach (int id in _game.GetRegisteredPlayerIds())
+        {
+            if (id == _localKart.OwnerPeerId || _game.GetPlayerHealth(id) <= 0)
+                continue;
+            Kart other = _game.GetKart(id);
+            if (other == null || !GodotObject.IsInstanceValid(other) || other.IsLocalPlayer)
+                continue;
+            Vector3 toTarget = other.GlobalPosition + Vector3.Up * 0.28f - eye;
+            float distance = toTarget.Length();
+            if (distance < 2.0f || distance > 55.0f)
+                continue;
+            Vector3 flat = new(toTarget.X, 0.0f, toTarget.Z);
+            if (flat.LengthSquared() < 0.01f)
+                continue;
+            flat = flat.Normalized();
+            float dot = flatForward.Dot(flat);
+            if (dot < cosLimit)
+                continue;
+            float angle = Mathf.Acos(Mathf.Clamp(dot, -1.0f, 1.0f));
+            float score = angle * 1.4f + distance * 0.015f;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                bestDirection = toTarget / distance;
+                found = true;
+            }
+        }
+        if (!found)
+            return false;
+        _aimYaw = Mathf.Atan2(bestDirection.X, bestDirection.Z);
+        _aimPitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(bestDirection.Y, -1.0f, 1.0f)), AimPitchMin, AimPitchMax);
+        return true;
+    }
+
+    private void OnLocalStanceChanged(CombatStance next)
+    {
+        if (next == CombatStance.Driving)
+        {
+            _currentTargetRoot = -1;
+            _currentTargetPart = -1;
+            _aimRefreshTimer = 0.0f;
+        }
+        else if (next is CombatStance.GunOut or CombatStance.StreetStance)
+        {
+            _currentTargetRoot = -1;
+            _currentTargetPart = -1;
+            _aimRefreshTimer = 0.0f;
+            _manualAimOverride = false;
+        }
+    }
+
+    private void OnLocalShotRequested()
+    {
+        if (_localKart == null || !GodotObject.IsInstanceValid(_localKart) || _uiBlocking)
+            return;
+        TryFireLocalHandheld(_localKart, _solution, viewAimForFire: true);
+    }
+
+    private void OnLocalCabPenaltyRequested(int damage, float stunSeconds)
+    {
+        if (_localKart == null || !GodotObject.IsInstanceValid(_localKart))
+            return;
+        _localKart.ApplyDamage(new HitInfo
+        {
+            Damage = Mathf.Max(0, damage),
+            Type = DamageType.Fall,
+            WeaponId = "knockdown",
+            SourceActorId = 0,
+            SourcePeerId = 0,
+            DamageRootId = _localKart.DamageRootId,
+            PartId = -1
+        });
+        if (stunSeconds > 0.0f)
+            _localKart.ApplyStun(stunSeconds);
+    }
+
+    private bool TryFireLocalHandheld(Kart shooter, AimSolution solution, bool viewAimForFire)
+    {
+        WeaponRuntime runtime = GetRuntimeForPeer(shooter.OwnerPeerId, out _, out ResolvedWeaponStats stats);
+        if (runtime == null || stats == null || stats.WieldStyle != WeaponWieldStyle.Handheld)
+            return false;
+        bool consumed = runtime.TryConsumeShot(true, true);
+        if (!consumed)
+            return false;
+        Vector3 muzzle = _stance != null ? _stance.MuzzleWorldPosition : shooter.GlobalPosition + Vector3.Up * 1.2f;
+        Vector3 aimPoint = solution.AimPoint;
+        if (solution.MuzzleBlocked || solution.IsBlocked && !solution.HasTarget && solution.AimPoint.DistanceSquaredTo(muzzle) < 2.0f)
+        {
+            // Keep the consumed round? No: a blocked muzzle should not spend ammunition.
+            runtime.SyncAmmoState(runtime.Magazine + 1, runtime.Reserve);
+            return false;
+        }
+        Vector3 direction = aimPoint - muzzle;
+        if (direction.LengthSquared() < 0.001f)
+            direction = ComputeAimDirection(true);
+        direction = direction.Normalized();
+        return ExecuteShot(shooter, runtime, stats, muzzle, aimPoint, direction, runtime.CurrentSpreadDegrees(BaseSpread(stats)), recordLocalFeedback: true);
+    }
+
+    /// <summary>
+    /// Public entry used by Kart.FireWeapon/TriggerGunnerShot. It fires the weapon
+    /// through the shared pipeline when this slice owns it, and returns false for
+    /// legacy-only gadgets so their existing code can run.
+    /// </summary>
+    public bool TryFireDirect(Kart shooter)
+    {
+        if (shooter == null || !GodotObject.IsInstanceValid(shooter) || _game == null)
+            return false;
+        WeaponRuntime runtime = GetRuntimeForPeer(shooter.OwnerPeerId, out _, out ResolvedWeaponStats stats);
+        if (runtime == null || stats == null || !runtime.IsEquipped)
+            return false;
+        if (stats.Id == WeaponCatalog.EmpShunt)
+        {
+            if (!runtime.TryConsumeShot(true, true))
+                return false;
+            FireGadget(shooter, runtime, stats);
+            return true;
+        }
+        if (stats.WieldStyle != WeaponWieldStyle.Handheld)
+            return false;
+        Vector3 direction = shooter.GlobalTransform.Basis.Z.Normalized();
+        if (shooter == _localKart && _aimInitialized)
+            direction = ComputeAimDirection(true);
+        Vector3 muzzle = shooter == _localKart && _stance != null
+            ? _stance.MuzzleWorldPosition
+            : shooter.GlobalPosition + Vector3.Up * 0.95f + direction * 1.25f;
+        Vector3 aimPoint = muzzle + direction * Mathf.Max(5.0f, stats.RangeMeters);
+        if (!runtime.TryConsumeShot(true, true))
+            return false;
+        return ExecuteShot(shooter, runtime, stats, muzzle, aimPoint, direction, BaseSpread(stats), recordLocalFeedback: shooter == _localKart);
+    }
+
+    private static float BaseSpread(ResolvedWeaponStats stats)
+    {
+        if (stats == null)
+            return 0.0f;
+        return stats.SpreadDegrees;
+    }
+
+    private bool ExecuteShot(
+        Kart shooter,
+        WeaponRuntime runtime,
+        ResolvedWeaponStats stats,
+        Vector3 muzzle,
+        Vector3 aimPoint,
+        Vector3 direction,
+        float spreadDegrees,
+        bool recordLocalFeedback)
+    {
+        int shotId = ++_shotSequence;
+        uint seed = unchecked((uint)(shotId * 747796405) + 2891336453u);
+        int shooterActorId = shooter.OwnerPeerId;
+        bool lobbed = stats.FireMode == WeaponFireMode.Lobbed;
+        if (lobbed)
+        {
+            Vector3 flat = direction;
+            flat.Y = 0.0f;
+            flat = flat.LengthSquared() > 0.001f ? flat.Normalized() : shooter.GlobalTransform.Basis.Z.Normalized();
+            direction = (flat * Mathf.Cos(Mathf.DegToRad(34.0f)) + Vector3.Up * Mathf.Sin(Mathf.DegToRad(34.0f))).Normalized();
+            aimPoint = muzzle + direction * Mathf.Max(8.0f, Mathf.Min(stats.RangeMeters, muzzle.DistanceTo(aimPoint)));
+        }
+        var request = new FireRequest
+        {
+            Stats = stats,
+            ShooterActorId = shooterActorId,
+            ShooterPeerId = shooter.OwnerPeerId,
+            MuzzleOrigin = muzzle,
+            AimPoint = aimPoint,
+            Direction = direction,
+            SpreadDegrees = spreadDegrees,
+            ShotId = shotId,
+            Seed = seed,
+            ShooterNode = shooter,
+            IgnoreRootId = shooter.DamageRootId
+        };
+
+        if (stats.WieldStyle == WeaponWieldStyle.CabGadget || stats.FireMode is WeaponFireMode.Pulse or WeaponFireMode.Deployable)
+        {
+            FireGadget(shooter, runtime, stats);
+            return true;
+        }
+
+        if (stats.FireMode == WeaponFireMode.Hitscan)
+        {
+            ShotResolver.ShotResolveResult result = _shotResolver.ResolveHitscan(shooter.GetWorld3D(), in request, Damage);
+            if (result.RootsHit > 0)
+                shooter.RecordBrawlEvent();
+            AudioManager.Instance?.PlayWorld(AudioManager.Cue.AssaultFire,
+                shooter.GlobalPosition, stats.PelletCount > 1 ? 0.2f : -1.0f,
+                (float)GD.RandRange(0.96, 1.06), 90.0f);
+        }
+        else
+        {
+            ProjectilePool.ProjectileHandle handle = Projectiles.Launch(in request);
+            if (!handle.IsValid)
+            {
+                runtime.SyncAmmoState(runtime.Magazine + 1, runtime.Reserve);
+                return false;
+            }
+            AudioManager.Instance?.PlayWorld(stats.Id == WeaponCatalog.MagnetHarpoon ? AudioManager.Cue.AssaultFire : AudioManager.Cue.RocketLaunch,
+                muzzle, 1.0f, (float)GD.RandRange(0.95, 1.05), 120.0f);
+            if (stats.Id == WeaponCatalog.ProblemRpg && !shooter.IsAI && Multiplayer.IsServer())
+                TaxiMode.Instance?.RecordRocketFired(shooter.OwnerPeerId);
+        }
+
+        ShotCount++;
+        if (recordLocalFeedback && shooter == _localKart)
+        {
+            _stance?.NotifyShotFired();
+        }
+        SyncRuntimeToAuthority(shooter.OwnerPeerId, runtime);
+        return true;
+    }
+
+    private void FireGadget(Kart shooter, WeaponRuntime runtime, ResolvedWeaponStats stats)
+    {
+        int shotId = ++_shotSequence;
+        var request = new FireRequest
+        {
+            Stats = stats,
+            ShooterActorId = shooter.OwnerPeerId,
+            ShooterPeerId = shooter.OwnerPeerId,
+            MuzzleOrigin = shooter.GlobalPosition + Vector3.Up * 0.7f,
+            AimPoint = shooter.GlobalPosition,
+            Direction = Vector3.Up,
+            ShotId = shotId,
+            Seed = (uint)Mathf.Max(1, shotId),
+            ShooterNode = shooter,
+            IgnoreRootId = shooter.DamageRootId
+        };
+
+        if (stats.FireMode == WeaponFireMode.Deployable)
+        {
+            var hazard = new OilSlickHazard
+            {
+                OwnerPeerId = shooter.OwnerPeerId,
+                Damage = stats.DirectDamage,
+                Radius = stats.BlastRadiusMeters > 0.0f ? stats.BlastRadiusMeters : stats.RangeMeters,
+                StunSeconds = 2.2f
+            };
+            Vector3 pos = shooter.GlobalPosition - shooter.GlobalTransform.Basis.Z * 2.8f;
+            pos.Y = Mathf.Max(0.05f, shooter.GlobalPosition.Y - 0.45f);
+            Node parent = GetTree()?.CurrentScene ?? shooter.GetParent();
+            parent?.AddChild(hazard);
+            hazard.GlobalPosition = pos;
+        }
+        else if (stats.FireMode == WeaponFireMode.Pulse)
+        {
+            FirePulse(shooter, stats, shotId);
+            AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, shooter.GlobalPosition, -3.0f, 1.35f, 80.0f);
+        }
+        else
+        {
+            BlastResolver.BlastResult result = Blasts.Explode(
+                shooter.GetWorld3D(), shooter.GlobalPosition + Vector3.Up * 0.5f, stats, request, Damage, 999, shooter.DamageRootId);
+            if (result.RootsApplied > 0)
+                shooter.RecordBrawlEvent();
+            AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, shooter.GlobalPosition, -3.0f, 1.35f, 80.0f);
+        }
+        ShotCount++;
+        SyncRuntimeToAuthority(shooter.OwnerPeerId, runtime);
+    }
+
+    /// <summary>
+    /// Radial cab gadgets read the authoritative Kart registry instead of a physics
+    /// overlap. That keeps the pulse responsive on the same tick a target moves or
+    /// spawns and makes it usable by scripted checks without waiting for Jolt sync.
+    /// </summary>
+    private void FirePulse(Kart shooter, ResolvedWeaponStats stats, int shotId)
+    {
+        if (_game == null || shooter == null || stats == null)
+            return;
+        float radius = stats.BlastRadiusMeters > 0.0f ? stats.BlastRadiusMeters : stats.RangeMeters;
+        int damage = stats.DirectDamage > 0 ? stats.DirectDamage : stats.BlastCenterDamage;
+        int hits = 0;
+        Vector3 origin = shooter.GlobalPosition + Vector3.Up * 0.5f;
+        foreach (int id in _game.GetRegisteredPlayerIds())
+        {
+            if (id == shooter.OwnerPeerId)
+                continue;
+            Kart target = _game.GetKart(id);
+            if (target == null || !GodotObject.IsInstanceValid(target) || target == shooter)
+                continue;
+            Vector3 delta = target.GlobalPosition - shooter.GlobalPosition;
+            delta.Y = 0.0f;
+            if (delta.LengthSquared() > radius * radius)
+                continue;
+            Vector3 direction = delta.LengthSquared() > 0.001f ? delta.Normalized() : Vector3.Up;
+            var hit = new HitInfo
+            {
+                Origin = origin,
+                ImpactPoint = target.GlobalPosition + Vector3.Up * 0.5f,
+                Normal = -direction,
+                Direction = direction,
+                TargetVelocity = target.LinearVelocity,
+                Impulse = stats.Impulse,
+                SelfDamageScale = 1.0f,
+                Damage = damage,
+                Type = DamageType.Shock,
+                SourceActorId = shooter.OwnerPeerId,
+                SourcePeerId = shooter.OwnerPeerId,
+                WeaponId = stats.Id,
+                ShotId = shotId,
+                DamageRootId = target.DamageRootId,
+                PartId = -1,
+                FromBlast = true
+            };
+            DamageResult result = Damage.ApplyHit(target, in hit, shooter.DamageRootId, dedupe: false);
+            if (result.Applied)
+            {
+                hits++;
+                if (stats.Id == WeaponCatalog.EmpHorn)
+                    target.ApplyStun(2.5f);
+            }
+        }
+        if (hits > 0)
+            shooter.RecordBrawlEvent();
+    }
+
+    private void OnProjectileImpact(ProjectilePool.ProjectileImpactEvent evt)
+    {
+        if (evt.DamageResult.Applied && evt.SourcePeerId > 0)
+            _game?.GetKart(evt.SourcePeerId)?.RecordBrawlEvent();
+        _ = evt.ShotId;
+    }
+
+    private void OnBlastResolved(ProjectilePool.BlastResolvedEvent evt)
+    {
+        AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, evt.Origin, 1.2f, (float)GD.RandRange(0.93, 1.07), 120.0f);
+        if (_localKart != null && GodotObject.IsInstanceValid(_localKart) && _localKart.GlobalPosition.DistanceSquaredTo(evt.Origin) < 28.0f * 28.0f)
+        {
+            (GetViewport()?.GetCamera3D() as TrackCamera)?.AddTrauma(0.45f);
+        }
+    }
+
+    private void UpdatePointerCapture(bool controls, bool aimHeld)
+    {
+        bool wantCapture = controls && !_uiBlocking && _stance != null
+            && (_stance.CurrentStance is CombatStance.StreetStance or CombatStance.KnockedDown
+                || (_stance.CurrentStance == CombatStance.GunOut && aimHeld));
+        if (wantCapture == _capturedPointer)
+            return;
+        _capturedPointer = wantCapture;
+        if (!IsHeadless())
+            Input.MouseMode = wantCapture ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
+    }
+
+    private static bool IsHeadless()
+    {
+        return DisplayServer.GetName().Contains("headless", StringComparison.OrdinalIgnoreCase);
+    }
+}

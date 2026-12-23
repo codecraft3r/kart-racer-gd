@@ -12,6 +12,7 @@ public partial class GameManager : Node
 
     public readonly record struct FarePayoutBreakdown(int BaseFare, int CleanDrivingBonus, int StyleTip, int PanicDeduction, int FinalPayout, bool Golden = false, int DriftTip = 0);
     public static GameManager Instance { get; private set; }
+    public CombatDirector Combat { get; private set; }
 
     [Export] public int SoloAiCount { get; set; } = 2;
 
@@ -54,6 +55,12 @@ public partial class GameManager : Node
         }
 
         Instance = this;
+        if (CombatDirector.Instance == null)
+        {
+            Combat = new CombatDirector { Name = "CombatDirector" };
+            AddChild(Combat);
+            Combat.Initialize(this);
+        }
         ConnectMultiplayerSignals();
         if (IsMultiplayerSmokeRequested())
             CallDeferred(nameof(StartMultiplayerSmokeProbe));
@@ -1338,6 +1345,35 @@ public partial class GameManager : Node
             Tier = clampedTier,
             Ammo = baseAmmo,
             MaxAmmo = baseAmmo,
+            Reserve = Mathf.Max(0, stats.ReserveAmmo)
+        };
+        SyncWeaponState(id);
+        return true;
+    }
+
+    /// <summary>
+    /// Generic authority-side equip for pickup/drop/combat tooling. Economy-gated
+    /// crafting keeps using EquipCraftedWeapon; this method only fills the resolved
+    /// magazine/reserve and emits the normal replicated weapon state.
+    /// </summary>
+    public bool EquipWeapon(int id, string weaponId, int tier = 1)
+    {
+        if (!_playerStates.TryGetValue(id, out var state) || !WeaponRules.IsKnown(weaponId))
+            return false;
+        int clampedTier = Mathf.Clamp(tier, 1, 2);
+        ResolvedWeaponStats stats = WeaponRules.Resolve(weaponId, clampedTier);
+        WeaponClass weaponClass = stats.Id == WeaponCatalog.ProblemRpg
+            ? WeaponClass.Rocket
+            : stats.WieldStyle == WeaponWieldStyle.CabGadget
+                ? WeaponClass.Special
+                : WeaponClass.Assault;
+        state.CurrentWeapon = new Weapon
+        {
+            Class = weaponClass,
+            WeaponId = stats.Id,
+            Tier = clampedTier,
+            Ammo = Mathf.Max(1, stats.MagazineSize),
+            MaxAmmo = Mathf.Max(1, stats.MagazineSize),
             Reserve = Mathf.Max(0, stats.ReserveAmmo)
         };
         SyncWeaponState(id);

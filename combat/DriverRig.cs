@@ -1,0 +1,525 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// Cached, low-poly driver presentation used by Gun-Out and Street Stance.
+///
+/// The rig is deliberately data-light: every body part reuses one unit box, one unit
+/// cylinder and one unit sphere mesh with shared materials, and each supported weapon is
+/// built once at ready time and toggled by visibility. Aiming only rotates three pivots
+/// (<see cref="Torso"/>, <see cref="AimPivot"/> and <see cref="WeaponSocket"/>), so no frame
+/// allocates and no mesh is rebuilt during play.
+///
+/// The project's forward axis is +Z (Godot's <c>Vector3.Back</c>). All weapon models and the
+/// muzzle anchor point down local +Z.
+/// </summary>
+public partial class DriverRig : Node3D
+{
+    /// <summary>Hand/arm pose families from the weapon design: long gun, launcher, utility.</summary>
+    public enum WeaponPose
+    {
+        TwoHanded,
+        Launcher,
+        OneHanded
+    }
+
+    private const string RattleMg = "rattle_mg";
+    private const string ProblemRpg = "problem_rpg";
+    private const string SideFlak = "side_flak";
+    private const string PinballGl = "pinball_gl";
+    private const string MagnetHarpoon = "magnet_harpoon";
+
+    private static readonly float SeatedYawLimit = Mathf.DegToRad(60.0f);
+    private static readonly float StandingYawLimit = Mathf.DegToRad(140.0f);
+    private static readonly float SeatedPitchMin = Mathf.DegToRad(-25.0f);
+    private static readonly float SeatedPitchMax = Mathf.DegToRad(35.0f);
+    private static readonly float StandingPitchMin = Mathf.DegToRad(-50.0f);
+    private static readonly float StandingPitchMax = Mathf.DegToRad(60.0f);
+    private static readonly Vector3 ProjectForward = new(0.0f, 0.0f, 1.0f);
+
+    private sealed class WeaponModel
+    {
+        public Node3D Root;
+        public Vector3 Muzzle;
+        public WeaponPose Pose;
+    }
+
+    // Shared primitive meshes and materials. Every DriverRig draws from these caches.
+    private static BoxMesh _unitBox;
+    private static CylinderMesh _unitCylinder;
+    private static StandardMaterial3D _skin;
+    private static StandardMaterial3D _jacket;
+    private static StandardMaterial3D _shirt;
+    private static StandardMaterial3D _trousers;
+    private static StandardMaterial3D _shoe;
+    private static StandardMaterial3D _hat;
+    private static StandardMaterial3D _dark;
+    private static StandardMaterial3D _gunmetal;
+    private static StandardMaterial3D _wood;
+    private static StandardMaterial3D _olive;
+    private static StandardMaterial3D _accent;
+    private static StandardMaterial3D _flash;
+
+    private readonly Dictionary<string, WeaponModel> _weapons = new();
+
+    private Node3D _torso;
+    private Node3D _aimPivot;
+    private Node3D _weaponSocket;
+    private Node3D _muzzleAnchor;
+    private MeshInstance3D _muzzleFlash;
+    private Node3D _legs;
+    private Node3D _leftArm;
+    private Node3D _rightArm;
+    private WeaponModel _activeWeapon;
+
+    private CombatStance _stance = CombatStance.Driving;
+    private string _weaponId = string.Empty;
+    private bool _seated = true;
+    private bool _built;
+    private float _restYaw;
+    private float _torsoYaw;
+    private float _aimPitch;
+    private float _lean;
+    private float _flashTimer;
+
+    /// <summary>Current stance driving the seated/standing silhouette and weapon visibility.</summary>
+    public CombatStance Stance => _stance;
+
+    /// <summary>Equipped weapon id; empty means the rig shows an unarmed hand pose.</summary>
+    public string WeaponId => _weaponId;
+
+    /// <summary>True when the torso is presented in the seated (window) pose.</summary>
+    public bool IsSeated => _seated;
+
+    /// <summary>World-space muzzle point of the current weapon, for shot solving and tracers.</summary>
+    public Vector3 MuzzleWorldPosition => _muzzleAnchor != null ? _muzzleAnchor.GlobalPosition : GlobalPosition;
+
+    /// <summary>World direction the weapon currently points (project forward +Z).</summary>
+    public Vector3 AimDirectionWorld => _aimPivot != null ? _aimPivot.GlobalTransform.Basis.Z.Normalized() : ProjectForward;
+
+    /// <summary>Pivot carrying torso yaw and lean. Useful for HUD or hit-part binding.</summary>
+    public Node3D Torso => _torso;
+
+    /// <summary>Pivot carrying weapon pitch.</summary>
+    public Node3D AimPivot => _aimPivot;
+
+    /// <summary>Socket the cached weapon models hang from.</summary>
+    public Node3D WeaponSocket => _weaponSocket;
+
+    /// <summary>Anchor for muzzle flash, tracer origin, and hit solving.</summary>
+    public Node3D MuzzleAnchor => _muzzleAnchor;
+
+    /// <summary>Height of the aim pivot above the rig origin in the current pose.</summary>
+    public float AimPivotLocalHeight => _torso != null && _aimPivot != null
+        ? _torso.Position.Y + _aimPivot.Position.Y
+        : 0.86f;
+
+    public override void _Ready()
+    {
+        EnsureBuilt();
+        // The rig is deterministic: it only ticks while a muzzle flash is fading.
+        if (_flashTimer <= 0.0f)
+            SetProcess(false);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_flashTimer <= 0.0f)
+        {
+            SetProcess(false);
+            return;
+        }
+
+        _flashTimer -= (float)delta;
+        if (_flashTimer <= 0.0f && _muzzleFlash != null)
+        {
+            _muzzleFlash.Visible = false;
+            SetProcess(false);
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        SetProcess(false);
+        _flashTimer = 0.0f;
+        if (_muzzleFlash != null)
+            _muzzleFlash.Visible = false;
+    }
+
+    /// <summary>Chooses the presentation for the current combat stance.</summary>
+    public void SetStance(CombatStance stance)
+    {
+        EnsureBuilt();
+        _stance = stance;
+        ApplyStance();
+    }
+
+    /// <summary>Shows a cached weapon model. Unknown or empty ids fall back to the unarmed pose.</summary>
+    public void SetWeapon(string weaponId)
+    {
+        EnsureBuilt();
+        _weaponId = weaponId ?? string.Empty;
+
+        if (_activeWeapon != null)
+            _activeWeapon.Root.Visible = false;
+        _activeWeapon = null;
+
+        if (_weaponId.Length > 0 && _weapons.TryGetValue(_weaponId, out WeaponModel model))
+        {
+            _activeWeapon = model;
+            model.Root.Visible = true;
+            _muzzleAnchor.Position = model.Muzzle;
+        }
+        else
+        {
+            _muzzleAnchor.Position = new Vector3(0.0f, 0.02f, 0.30f);
+        }
+
+        ApplyArmPose();
+    }
+
+    /// <summary>True when the given weapon id has a cached model on this rig.</summary>
+    public bool HasWeaponModel(string weaponId) => weaponId != null && _weapons.ContainsKey(weaponId);
+
+    /// <summary>
+    /// Aims the torso and weapon at a world direction. The torso yaw is clamped to the
+    /// stance arc and the weapon pitch to the stance pitch range.
+    /// </summary>
+    public void SetAim(Vector3 worldDirection)
+    {
+        EnsureBuilt();
+        if (!worldDirection.IsFinite() || worldDirection.LengthSquared() < 1e-6f)
+            return;
+
+        Basis basis = GlobalTransform.Basis.Orthonormalized();
+        Vector3 local = basis.Inverse() * worldDirection.Normalized();
+        float yaw = Mathf.Atan2(local.X, local.Z);
+        float horizontal = Mathf.Sqrt(local.X * local.X + local.Z * local.Z);
+        float pitch = Mathf.Atan2(-local.Y, horizontal);
+        SetAimLocal(yaw, pitch);
+    }
+
+    /// <summary>Aims in rig-local space. Yaw is around +Y, pitch is positive downward.</summary>
+    public void SetAimLocal(float yawRadians, float pitchRadians)
+    {
+        EnsureBuilt();
+        float yawLimit = _seated ? SeatedYawLimit : StandingYawLimit;
+        float relative = Mathf.Wrap(yawRadians - _restYaw, -Mathf.Pi, Mathf.Pi);
+        _torsoYaw = _restYaw + Mathf.Clamp(relative, -yawLimit, yawLimit);
+        _aimPitch = Mathf.Clamp(
+            pitchRadians,
+            _seated ? SeatedPitchMin : StandingPitchMin,
+            _seated ? SeatedPitchMax : StandingPitchMax);
+        ApplyAim();
+    }
+
+    /// <summary>
+    /// Offsets the neutral torso direction. A window-mounted rig can rest facing the
+    /// driver's side (about 90 degrees) while keeping the same +/-60 degree seated arc.
+    /// </summary>
+    public void SetRestYawDegrees(float degrees)
+    {
+        EnsureBuilt();
+        _restYaw = Mathf.DegToRad(degrees);
+        SetAimLocal(_torsoYaw, _aimPitch);
+    }
+
+    /// <summary>Torso roll used for cornering or being shoved. Clamped to a readable range.</summary>
+    public void SetTorsoLean(float radians)
+    {
+        EnsureBuilt();
+        _lean = Mathf.Clamp(radians, -0.55f, 0.55f);
+        ApplyAim();
+    }
+
+    /// <summary>Flashes a short muzzle billboard. No shake, so reduced motion needs no change.</summary>
+    public void ShowMuzzleFlash(float seconds = 0.055f)
+    {
+        EnsureBuilt();
+        _flashTimer = Mathf.Max(_flashTimer, seconds);
+        if (_muzzleFlash != null)
+            _muzzleFlash.Visible = true;
+        SetProcess(true);
+    }
+
+    // --- construction ---
+
+    private void EnsureBuilt()
+    {
+        if (_built)
+            return;
+        _built = true;
+        BuildBody();
+        BuildWeapons();
+        ApplyStance();
+    }
+
+    private void BuildBody()
+    {
+        _legs = new Node3D { Name = "Legs" };
+        AddChild(_legs);
+        BuildLeg(_legs, -0.085f);
+        BuildLeg(_legs, 0.085f);
+
+        _torso = new Node3D { Name = "Torso" };
+        AddChild(_torso);
+
+        AddBox(_torso, new Vector3(0, 0, 0), new Vector3(0.30f, 0.16f, 0.20f), Trousers);
+        AddBox(_torso, new Vector3(0, 0.22f, 0), new Vector3(0.34f, 0.34f, 0.22f), Jacket);
+        AddBox(_torso, new Vector3(0, 0.22f, 0.116f), new Vector3(0.13f, 0.30f, 0.02f), Shirt);
+        AddBox(_torso, new Vector3(-0.09f, 0.28f, 0.12f), new Vector3(0.055f, 0.03f, 0.02f), Accent);
+
+        AddBox(_torso, new Vector3(0, 0.54f, 0.01f), new Vector3(0.22f, 0.23f, 0.21f), Skin);
+        AddBox(_torso, new Vector3(0, 0.665f, 0.0f), new Vector3(0.24f, 0.07f, 0.23f), Hat);
+        AddBox(_torso, new Vector3(0, 0.635f, 0.115f), new Vector3(0.26f, 0.02f, 0.10f), Hat);
+        AddBox(_torso, new Vector3(-0.052f, 0.57f, 0.118f), new Vector3(0.035f, 0.045f, 0.012f), Dark);
+        AddBox(_torso, new Vector3(0.052f, 0.57f, 0.118f), new Vector3(0.035f, 0.045f, 0.012f), Dark);
+        AddBox(_torso, new Vector3(0, 0.50f, 0.105f), new Vector3(0.05f, 0.012f, 0.012f), Dark);
+
+        _rightArm = AddPivot(_torso, new Vector3(0.21f, 0.34f, 0.0f));
+        AddBox(_rightArm, new Vector3(0, -0.17f, 0), new Vector3(0.09f, 0.36f, 0.10f), Jacket);
+        AddBox(_rightArm, new Vector3(0, -0.365f, 0), new Vector3(0.08f, 0.08f, 0.09f), Skin);
+
+        _leftArm = AddPivot(_torso, new Vector3(-0.21f, 0.34f, 0.0f));
+        AddBox(_leftArm, new Vector3(0, -0.17f, 0), new Vector3(0.09f, 0.36f, 0.10f), Jacket);
+        AddBox(_leftArm, new Vector3(0, -0.365f, 0), new Vector3(0.08f, 0.08f, 0.09f), Skin);
+
+        _aimPivot = AddPivot(_torso, new Vector3(0, 0.40f, 0.02f));
+        _weaponSocket = AddPivot(_aimPivot, new Vector3(0.14f, 0.02f, 0.24f));
+
+        _muzzleAnchor = new Node3D { Name = "MuzzleAnchor", Position = new Vector3(0, 0.02f, 0.30f) };
+        _weaponSocket.AddChild(_muzzleAnchor);
+
+        _muzzleFlash = new MeshInstance3D
+        {
+            Name = "MuzzleFlash",
+            Mesh = UnitBox,
+            MaterialOverride = Flash,
+            Scale = new Vector3(0.055f, 0.055f, 0.20f),
+            Position = new Vector3(0, 0, 0.09f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Visible = false
+        };
+        _muzzleAnchor.AddChild(_muzzleFlash);
+    }
+
+    private static void BuildLeg(Node3D parent, float x)
+    {
+        Node3D pivot = AddPivot(parent, new Vector3(x, 0.84f, 0));
+        AddBox(pivot, new Vector3(0, -0.37f, 0), new Vector3(0.11f, 0.70f, 0.13f), Trousers);
+        AddBox(pivot, new Vector3(0, -0.735f, 0.035f), new Vector3(0.13f, 0.07f, 0.22f), Shoe);
+    }
+
+    private void BuildWeapons()
+    {
+        AddWeapon(RattleMg, WeaponPose.TwoHanded, new Vector3(0.0f, 0.015f, 0.55f), root =>
+        {
+            AddBox(root, new Vector3(0, 0, 0.10f), new Vector3(0.085f, 0.10f, 0.34f), Gunmetal);
+            AddCylinder(root, new Vector3(0, 0.015f, 0.36f), 0.020f, 0.32f, Dark);
+            AddBox(root, new Vector3(0, -0.105f, 0.04f), new Vector3(0.06f, 0.16f, 0.09f), Dark);
+            AddBox(root, new Vector3(0, 0.02f, -0.14f), new Vector3(0.055f, 0.075f, 0.16f), Accent);
+            AddBox(root, new Vector3(0, 0.085f, 0.06f), new Vector3(0.02f, 0.03f, 0.16f), Accent);
+        });
+
+        AddWeapon(ProblemRpg, WeaponPose.Launcher, new Vector3(0.0f, 0.02f, 0.63f), root =>
+        {
+            AddCylinder(root, new Vector3(0, 0, 0.14f), 0.065f, 0.62f, Olive);
+            AddCylinder(root, new Vector3(0, 0.02f, 0.50f), 0.085f, 0.16f, Dark);
+            AddBox(root, new Vector3(0, -0.09f, 0.04f), new Vector3(0.055f, 0.13f, 0.10f), Dark);
+            AddBox(root, new Vector3(0, 0.10f, 0.10f), new Vector3(0.03f, 0.05f, 0.14f), Accent);
+            AddBox(root, new Vector3(0, 0.13f, 0.10f), new Vector3(0.02f, 0.03f, 0.08f), Dark);
+        });
+
+        AddWeapon(SideFlak, WeaponPose.TwoHanded, new Vector3(0.0f, 0.01f, 0.47f), root =>
+        {
+            AddBox(root, new Vector3(0, 0, 0.12f), new Vector3(0.10f, 0.11f, 0.30f), Dark);
+            AddCylinder(root, new Vector3(0, 0.015f, 0.30f), 0.035f, 0.26f, Gunmetal);
+            AddCylinder(root, new Vector3(0, 0.015f, 0.22f), 0.045f, 0.20f, Wood);
+            AddBox(root, new Vector3(0, -0.09f, 0.03f), new Vector3(0.06f, 0.13f, 0.09f), Wood);
+            AddBox(root, new Vector3(0, 0.02f, -0.10f), new Vector3(0.06f, 0.08f, 0.16f), Wood);
+        });
+
+        AddWeapon(PinballGl, WeaponPose.TwoHanded, new Vector3(0.0f, 0.02f, 0.42f), root =>
+        {
+            AddBox(root, new Vector3(0, 0, 0.08f), new Vector3(0.09f, 0.10f, 0.26f), Dark);
+            AddCylinder(root, new Vector3(0, 0.02f, 0.26f), 0.045f, 0.22f, Gunmetal);
+            AddBox(root, new Vector3(0, -0.01f, -0.02f), new Vector3(0.15f, 0.13f, 0.11f), Accent);
+            AddBox(root, new Vector3(0, -0.10f, 0.03f), new Vector3(0.055f, 0.12f, 0.09f), Wood);
+        });
+
+        AddWeapon(MagnetHarpoon, WeaponPose.OneHanded, new Vector3(0.0f, 0.02f, 0.52f), root =>
+        {
+            AddBox(root, new Vector3(0, 0, 0.10f), new Vector3(0.07f, 0.09f, 0.30f), Gunmetal);
+            AddCylinder(root, new Vector3(0, 0.02f, 0.32f), 0.018f, 0.24f, Dark);
+            AddBox(root, new Vector3(0, 0.02f, 0.44f), new Vector3(0.05f, 0.05f, 0.10f), Accent);
+            AddBox(root, new Vector3(-0.05f, 0.02f, 0.48f), new Vector3(0.02f, 0.02f, 0.08f), Accent);
+            AddBox(root, new Vector3(0.05f, 0.02f, 0.48f), new Vector3(0.02f, 0.02f, 0.08f), Accent);
+            AddBox(root, new Vector3(0, -0.08f, 0.02f), new Vector3(0.05f, 0.11f, 0.08f), Wood);
+            AddCylinder(root, new Vector3(0, 0.06f, 0.02f), 0.05f, 0.06f, Accent);
+        });
+    }
+
+    private void AddWeapon(string id, WeaponPose pose, Vector3 muzzle, Action<Node3D> build)
+    {
+        var root = new Node3D { Name = $"Weapon_{id}", Visible = false };
+        _weaponSocket.AddChild(root);
+        build(root);
+        _weapons[id] = new WeaponModel { Root = root, Muzzle = muzzle, Pose = pose };
+    }
+
+    // --- pose ---
+
+    private void ApplyStance()
+    {
+        if (!_built)
+            return;
+
+        _seated = _stance is CombatStance.GunOut or CombatStance.BrakingToExit or CombatStance.Driving;
+        Visible = _stance != CombatStance.Driving;
+        _legs.Visible = !_seated;
+        _torso.Position = _seated ? new Vector3(0, 0.46f, 0) : new Vector3(0, 0.86f, 0);
+        _weaponSocket.Visible = _stance is CombatStance.GunOut or CombatStance.StreetStance or CombatStance.ReturnDash;
+        ApplyArmPose();
+        ApplyAim();
+    }
+
+    private void ApplyAim()
+    {
+        if (_torso == null || _aimPivot == null)
+            return;
+
+        float lean = _lean;
+        float pitch = _aimPitch;
+        if (_stance == CombatStance.BrakingToExit)
+        {
+            pitch = -0.85f;
+            lean = 0.0f;
+        }
+        else if (_stance == CombatStance.KnockedDown)
+        {
+            pitch = 0.25f;
+            lean = 1.1f;
+        }
+
+        _torso.Rotation = new Vector3(0, _torsoYaw, lean);
+        _aimPivot.Rotation = new Vector3(pitch, 0, 0);
+    }
+
+    private void ApplyArmPose()
+    {
+        if (_leftArm == null || _rightArm == null)
+            return;
+
+        if (_stance is CombatStance.Driving or CombatStance.BrakingToExit)
+        {
+            _rightArm.Rotation = new Vector3(-0.35f, 0.0f, 0.05f);
+            _leftArm.Rotation = new Vector3(-0.35f, 0.0f, -0.05f);
+            return;
+        }
+
+        if (_stance == CombatStance.KnockedDown)
+        {
+            _rightArm.Rotation = new Vector3(-0.4f, 0.0f, 0.9f);
+            _leftArm.Rotation = new Vector3(-0.4f, 0.0f, -0.9f);
+            return;
+        }
+
+        switch (_activeWeapon?.Pose ?? WeaponPose.OneHanded)
+        {
+            case WeaponPose.TwoHanded:
+                _rightArm.Rotation = new Vector3(-1.35f, 0.10f, 0.15f);
+                _leftArm.Rotation = new Vector3(-1.15f, -0.35f, -0.25f);
+                break;
+            case WeaponPose.Launcher:
+                _rightArm.Rotation = new Vector3(-1.45f, 0.05f, 0.10f);
+                _leftArm.Rotation = new Vector3(-0.95f, -0.50f, -0.30f);
+                break;
+            default:
+                _rightArm.Rotation = new Vector3(-1.30f, 0.15f, 0.10f);
+                _leftArm.Rotation = new Vector3(-0.20f, 0.0f, 0.10f);
+                break;
+        }
+    }
+
+    // --- primitive helpers ---
+
+    private static Node3D AddPivot(Node3D parent, Vector3 position)
+    {
+        var pivot = new Node3D { Position = position };
+        parent.AddChild(pivot);
+        return pivot;
+    }
+
+    private static MeshInstance3D AddBox(Node3D parent, Vector3 center, Vector3 size, Material material)
+    {
+        var part = new MeshInstance3D
+        {
+            Mesh = UnitBox,
+            MaterialOverride = material,
+            Position = center,
+            Scale = size,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        parent.AddChild(part);
+        return part;
+    }
+
+    private static MeshInstance3D AddCylinder(Node3D parent, Vector3 center, float radius, float length, Material material)
+    {
+        var part = new MeshInstance3D
+        {
+            Mesh = UnitCylinder,
+            MaterialOverride = material,
+            Position = center,
+            Scale = new Vector3(radius * 2.0f, length, radius * 2.0f),
+            // The shared cylinder is built along +Y; rotate it onto the project's +Z barrel axis.
+            Rotation = new Vector3(Mathf.Pi * 0.5f, 0, 0),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        parent.AddChild(part);
+        return part;
+    }
+
+    private static BoxMesh UnitBox => _unitBox ??= new BoxMesh { Size = Vector3.One };
+
+    private static CylinderMesh UnitCylinder => _unitCylinder ??= new CylinderMesh
+    {
+        TopRadius = 0.5f,
+        BottomRadius = 0.5f,
+        Height = 1.0f,
+        RadialSegments = 8,
+        Rings = 1
+    };
+
+    private static StandardMaterial3D Skin => _skin ??= Lit(new Color(0.86f, 0.62f, 0.48f));
+    private static StandardMaterial3D Jacket => _jacket ??= Lit(new Color(0.98f, 0.78f, 0.15f), 0.05f);
+    private static StandardMaterial3D Shirt => _shirt ??= Lit(new Color(0.93f, 0.93f, 0.88f));
+    private static StandardMaterial3D Trousers => _trousers ??= Lit(new Color(0.12f, 0.14f, 0.20f));
+    private static StandardMaterial3D Shoe => _shoe ??= Lit(new Color(0.06f, 0.05f, 0.07f));
+    private static StandardMaterial3D Hat => _hat ??= Lit(new Color(0.10f, 0.10f, 0.13f));
+    private static StandardMaterial3D Dark => _dark ??= Lit(new Color(0.08f, 0.08f, 0.10f));
+    private static StandardMaterial3D Gunmetal => _gunmetal ??= Lit(new Color(0.26f, 0.27f, 0.30f), 0.35f);
+    private static StandardMaterial3D Wood => _wood ??= Lit(new Color(0.36f, 0.22f, 0.12f));
+    private static StandardMaterial3D Olive => _olive ??= Lit(new Color(0.30f, 0.32f, 0.20f));
+    private static StandardMaterial3D Accent => _accent ??= Lit(new Color(0.95f, 0.30f, 0.22f), 0.15f);
+
+    private static StandardMaterial3D Flash => _flash ??= new StandardMaterial3D
+    {
+        AlbedoColor = new Color(1.0f, 0.82f, 0.35f, 0.9f),
+        EmissionEnabled = true,
+        Emission = new Color(1.0f, 0.70f, 0.20f) * 2.2f,
+        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+    };
+
+    private static StandardMaterial3D Lit(Color color, float metallic = 0.0f)
+    {
+        return new StandardMaterial3D
+        {
+            AlbedoColor = color,
+            Roughness = 0.85f,
+            Metallic = metallic
+        };
+    }
+}

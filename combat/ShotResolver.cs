@@ -113,16 +113,16 @@ public sealed class ShotResolver : IDisposable
                 FromBlast = false
             };
 
-            DamageResult applied = damageService.ApplyHit(collider, in hitInfo, request.IgnoreRootId);
+            // Pellet count is already bounded by MaxPelletsPerShot. Multiple pellets from
+            // one shell must be allowed to stack on the same root; per-root dedupe is for
+            // direct-plus-blast pairs, not a shotgun spread.
+            DamageResult applied = damageService.ApplyHit(collider, in hitInfo, request.IgnoreRootId, dedupe: false);
             if (applied.Applied || (applied.Blocked && applied.DamageRootId >= 0))
             {
-                // Count resolved roots toward the per-shot cap; blocked receivers still consumed aim.
-                if (rootsHit < MaxHitsPerShot)
-                {
-                    rootsHit++;
-                    if (applied.Applied)
-                        damageApplied += applied.AppliedDamage;
-                }
+                // One shell has at most eight pellets; blocked receivers still consumed aim.
+                rootsHit++;
+                if (applied.Applied)
+                    damageApplied += applied.AppliedDamage;
             }
         }
 

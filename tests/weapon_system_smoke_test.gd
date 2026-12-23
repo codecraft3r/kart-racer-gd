@@ -1,0 +1,241 @@
+extends SceneTree
+
+const MAIN_SCENE := "res://default_3d.tscn"
+const SEED := 1337
+const AudioDrain := preload("res://tests/harness/audio_drain.gd")
+
+var _failures: Array[String] = []
+var _scene: Node
+var _probe: Node
+var _profile_directory := ""
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	_profile_directory = ProjectSettings.globalize_path(
+		"res://artifacts/harness/weapon-system-smoke-%s" % Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(_profile_directory)
+
+	var packed := load(MAIN_SCENE) as PackedScene
+	_check(packed != null, "could load %s" % MAIN_SCENE)
+	if packed == null:
+		await _finish()
+		return
+
+	var probe_script: Script = load("res://tests/harness/HarnessProbe.cs")
+	_scene = packed.instantiate()
+	_probe = probe_script.new() as Node
+	_probe.call("ConfigureScene", _scene, SEED, _profile_directory)
+	_probe.call("SetSetupMode", "fixture")
+	root.add_child(_probe)
+	root.add_child(_scene)
+	await _wait_frames(3)
+
+	var shell := _scene.find_child("RetroNeonCabShell", true, false) as Node
+	var taxi_mode := _scene.find_child("TaxiMode", true, false) as Node
+	var gm := _scene.find_child("GameManager", true, false) as Node
+	var director := _scene.find_child("CombatDirector", true, false) as Node
+	_check(shell != null and taxi_mode != null and gm != null, "scene exposes shell, TaxiMode and GameManager")
+	_check(director != null, "GameManager creates CombatDirector")
+	if shell == null or taxi_mode == null or gm == null or director == null:
+		await _finish()
+		return
+
+	gm.set("SoloAiCount", 3)
+	taxi_mode.set("CountdownSeconds", 0.0)
+	shell.call("StartRun")
+	for _i in 30:
+		if int(taxi_mode.call("GetPhaseValue")) == 2:
+			break
+		await _wait_physics_frames(1)
+	_check(int(taxi_mode.call("GetPhaseValue")) == 2, "TaxiMode entered Active phase")
+
+	var player := gm.call("GetKart", 1) as Node3D
+	var rival_a := gm.call("GetKart", 100) as Node3D
+	var rival_b := gm.call("GetKart", 101) as Node3D
+	var rival_c := gm.call("GetKart", 102) as Node3D
+	_check(player != null and rival_a != null and rival_b != null and rival_c != null, "solo run exposes local player and three rivals")
+	if player == null or rival_a == null or rival_b == null or rival_c == null:
+		await _finish()
+		return
+
+	for rival in [rival_a, rival_b, rival_c]:
+		rival.set("Freeze", true)
+		player.set("linear_velocity", Vector3.ZERO)
+	await _wait_physics_frames(2)
+
+	# --- Gun-Out with Rattle Can -------------------------------------------------
+	_check(bool(gm.call("EquipWeapon", 1, "rattle_mg", 1)), "EquipWeapon grants rattle_mg")
+	var forward: Vector3 = player.global_transform.basis.z.normalized()
+	director.call("SetLocalAimYaw", atan2(forward.x, forward.z))
+	_park_far(rival_b)
+	_park_far(rival_c)
+	_place_in_front(rival_a, player.global_position, forward, 9.0)
+	await _wait_physics_frames(3)
+	var shots_before := int(director.call("GetShotCount"))
+	var rival_a_hp_before := int(gm.call("GetPlayerHealth", 100))
+	Input.action_press("aim_weapon")
+	await _wait_physics_frames(3)
+	_check(int(director.call("GetLocalStanceKind")) == 1, "holding Aim enters Gun-Out")
+	Input.action_press("fire_weapon")
+	await _wait_physics_frames(15)
+	Input.action_release("fire_weapon")
+	Input.action_release("aim_weapon")
+	await _wait_physics_frames(16)
+	_check(int(director.call("GetLocalStanceKind")) == 0, "releasing Aim returns to Driving")
+	_check(int(director.call("GetShotCount")) >= shots_before + 2, "Rattle Can fired through the shared resolver")
+	_check(int(gm.call("GetPlayerHealth", 100)) < rival_a_hp_before, "Rattle Can damaged the Rival through DamageService")
+	var weapon_obs: Dictionary = shell.call("ObserveHarnessState")
+	_check(str(weapon_obs.get("weapon_id", "")) == "rattle_mg" and int(weapon_obs.get("weapon_ammo", 36)) < 36, "Rattle Can magazine was decremented by the runtime")
+
+	# --- Brake, exit, and fire Curbside Special in Street Stance ------------------
+	_check(bool(gm.call("EquipWeapon", 1, "side_flak", 1)), "EquipWeapon grants Curbside Special")
+	await _wait_physics_frames(2)
+	var director_yaw := atan2(forward.x, forward.z)
+	director.call("SetLocalAimYaw", director_yaw)
+	Input.action_press("leave_vehicle")
+	var entered_street := false
+	for _i in 150:
+		await _wait_physics_frames(1)
+		if int(director.call("GetLocalStanceKind")) == 3:
+			entered_street = true
+			break
+	Input.action_release("leave_vehicle")
+	_check(entered_street, "holding Exit brakes and enters Street Stance")
+	if entered_street:
+		_check(bool(director.call("HasActiveDriverActor")), "Street Stance activates the visible DriverActor")
+		var driver_pos: Vector3 = director.call("GetActiveDriverPosition")
+		_check(driver_pos.distance_to(player.global_position) < 4.0 and driver_pos.distance_to(player.global_position) > 0.4, "DriverActor stands beside the cab within the tether")
+		var rival_b_hp_before := int(gm.call("GetPlayerHealth", 101))
+		_park_far(rival_a)
+		_park_far(rival_c)
+		_place_in_front(rival_b, driver_pos, forward, 6.0)
+		await _wait_physics_frames(3)
+		var street_shots_before := int(director.call("GetShotCount"))
+		Input.action_press("fire_weapon")
+		await _wait_physics_frames(6)
+		Input.action_release("fire_weapon")
+		await _wait_physics_frames(3)
+		_check(int(director.call("GetShotCount")) > street_shots_before, "Street Stance fire request emits a Curbside Special shot")
+		_check(int(gm.call("GetPlayerHealth", 101)) < rival_b_hp_before, "Curbside Special pellet spread damaged the Rival")
+
+		# Return dash restores the seated driver and Driving stance.
+		Input.action_press("leave_vehicle")
+		await _wait_physics_frames(3)
+		Input.action_release("leave_vehicle")
+		var returned := false
+		for _i in 100:
+			await _wait_physics_frames(1)
+			if int(director.call("GetLocalStanceKind")) == 0:
+				returned = true
+				break
+		_check(returned, "Enter/Exit returns the driver and Driving stance")
+		_check(not bool(director.call("HasActiveDriverActor")), "returned Street Stance hides the DriverActor")
+
+	# --- Gun-Out RPG projectile through the pooled ProjectilePool -----------------
+	_check(bool(gm.call("SpawnMetroInterceptor", player.global_position)), "spawns Interceptor target for RPG check")
+	var interceptor := gm.call("GetKart", 199) as Node3D
+	_check(interceptor != null, "Interceptor target is available")
+	if interceptor == null:
+		await _finish()
+		return
+	interceptor.set("Freeze", true)
+	for rival in [rival_a, rival_b, rival_c]:
+		_park_far(rival)
+	_check(bool(gm.call("EquipWeapon", 1, "problem_rpg", 1)), "EquipWeapon grants Problem Solver")
+	var forward2: Vector3 = player.global_transform.basis.z.normalized()
+	director.call("SetLocalAimYaw", atan2(forward2.x, forward2.z))
+	_place_in_front(interceptor, player.global_position, forward2, 10.0)
+	await _wait_physics_frames(4)
+	var rpg_shots_before := int(director.call("GetShotCount"))
+	var interceptor_hp_before := int(gm.call("GetPlayerHealth", 199))
+	Input.action_press("aim_weapon")
+	await _wait_physics_frames(4)
+	Input.action_press("fire_weapon")
+	await _wait_physics_frames(45)
+	Input.action_release("fire_weapon")
+	Input.action_release("aim_weapon")
+	await _wait_physics_frames(20)
+	_check(int(director.call("GetShotCount")) > rpg_shots_before, "Problem Solver launched from the pooled projectile path")
+	_check(int(gm.call("GetPlayerHealth", 199)) < interceptor_hp_before, "RPG direct damage reached the Interceptor")
+
+	await _finish()
+
+
+func _place_in_front(target: Node3D, origin_pos: Vector3, forward: Vector3, distance: float) -> void:
+	target.set("linear_velocity", Vector3.ZERO)
+	var position: Vector3 = origin_pos + forward * distance
+	position.y = origin_pos.y
+	target.global_position = position
+
+
+func _park_far(target: Node3D) -> void:
+	target.set("linear_velocity", Vector3.ZERO)
+	target.global_position = Vector3(420.0, 0.5, 420.0)
+
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		return
+	_failures.append(message)
+	push_error("WEAPON_SYSTEM_SMOKE_FAIL: %s" % message)
+
+
+func _wait_frames(count: int) -> void:
+	for _i in count:
+		await process_frame
+
+
+func _wait_physics_frames(count: int) -> void:
+	for _i in count:
+		await physics_frame
+
+
+func _finish() -> void:
+	Input.action_release("aim_weapon")
+	Input.action_release("fire_weapon")
+	Input.action_release("leave_vehicle")
+	Input.action_release("use_gadget")
+	Input.action_release("reload_weapon")
+	if is_instance_valid(_scene):
+		var shell := _scene.find_child("RetroNeonCabShell", true, false) as Node
+		if shell != null:
+			shell.call("ExitToMainMenu")
+		var director := root.find_child("EndlessRoadDirector", true, false) as Node
+		if director != null and director.has_method("Deactivate"):
+			director.call("Deactivate")
+		var endless_mode := root.get_node_or_null("EndlessRoadMode") as Node
+		if endless_mode != null and endless_mode.has_method("ResetRun"):
+			endless_mode.call("ResetRun")
+	var audio_manager := root.get_node_or_null("AudioManager") as Node
+	if is_instance_valid(_probe):
+		_probe.call("ReleaseAudioManagerResources")
+	if audio_manager != null:
+		audio_manager.queue_free()
+	audio_manager = null
+	var scene_to_free := _scene
+	var probe_to_free := _probe
+	_scene = null
+	_probe = null
+	if current_scene == scene_to_free:
+		current_scene = null
+	if is_instance_valid(scene_to_free):
+		scene_to_free.queue_free()
+	if is_instance_valid(probe_to_free):
+		probe_to_free.queue_free()
+	await AudioDrain.wait_for_release(self)
+	var collector_script: Script = load("res://tests/harness/HarnessProbe.cs")
+	var collector := collector_script.new() as Node if collector_script != null else null
+	if collector != null:
+		root.add_child(collector)
+		collector.call("CollectManagedResources")
+		collector.free()
+	if _failures.is_empty():
+		print("WEAPON_SYSTEM_SMOKE_SUCCESS")
+		quit(0)
+	else:
+		push_error("WEAPON_SYSTEM_SMOKE_FAILED: %d assertion(s)" % _failures.size())
+		quit(1)

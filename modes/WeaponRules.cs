@@ -311,6 +311,20 @@ public sealed class WeaponRuntime
         TriggerIsHeld = false;
     }
 
+    /// <summary>Mirrors an authority-side refill/purchase or network packet into the runtime.</summary>
+    public void SyncAmmoState(int magazine, int reserve)
+    {
+        if (!IsEquipped)
+            return;
+        Magazine = Math.Clamp(magazine, 0, Math.Max(0, Stats.MagazineSize));
+        Reserve = Math.Max(0, reserve);
+        if (IsReloading && Magazine >= Stats.MagazineSize)
+        {
+            IsReloading = false;
+            ReloadRemainingSeconds = 0.0f;
+        }
+    }
+
     /// <summary>Advances cooldown, reload, and spread recovery. Call once per frame/tick.</summary>
     public void Tick(float deltaSeconds)
     {
@@ -397,6 +411,20 @@ public sealed class WeaponRuntime
             TryStartReload(manual: false);
 
         return true;
+    }
+
+    /// <summary>
+    /// Updates held-fire presentation between explicit trigger requests without
+    /// consuming a round. CombatDirector calls this each tick so automatic bloom
+    /// holds while the trigger is down and the next StanceController request is
+    /// treated as a fresh edge.
+    /// </summary>
+    public void UpdateHeldState(bool held)
+    {
+        TriggerWasHeld = false;
+        TriggerIsHeld = held;
+        if (!held && Magazine <= 0 && Reserve > 0 && !IsReloading)
+            TryStartReload(manual: false);
     }
 
     /// <summary>Starts a reload if possible. Manual reload is allowed when magazine is not full.</summary>

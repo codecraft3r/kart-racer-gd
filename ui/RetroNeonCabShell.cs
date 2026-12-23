@@ -2147,6 +2147,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         bool gameplayActive = screen == ShellScreen.Gameplay;
         if (GetTree() != null)
             GetTree().Paused = !gameplayActive;
+        CombatDirector.Instance?.SetUiBlocking(!gameplayActive);
 
         if (screen == ShellScreen.Main)
         {

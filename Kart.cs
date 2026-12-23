@@ -174,6 +174,7 @@ public partial class Kart : RigidBody3D, IDamageReceiver
     public float ArchetypeSpeedScale { get; set; } = 1.0f;
     public float ArchetypeRamDamageMultiplier { get; set; } = 1.0f;
     public int DamageRootId => OwnerPeerId;
+    public StanceController CombatStance { get; set; }
     public float EmpSlowTimer { get; private set; }
     private float _driftCapacitorSeconds = 0.0f;
     private float _cityNearMissCooldown = 0.0f;
@@ -265,7 +266,13 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         // fire_weapon is registered by InputBindings, so the raw F/E fallback is no longer
         // needed and no longer overrides a rebound key.
         else if (@event.IsActionPressed("fire_weapon"))
-            FireWeapon();
+        {
+            // In solo/host play CombatDirector polls the held Fire action so the
+            // stance controller can choose quick-fire vs sustained Gun-Out. Keep
+            // the original event path for connected clients and legacy modes.
+            if (CombatDirector.Instance == null || !CombatDirector.Instance.HandlesLocalWeaponInput(OwnerPeerId))
+                FireWeapon();
+        }
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
@@ -816,6 +823,15 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         _forwardInput = Mathf.Abs(forwardAxis) > InputDeadzone ? forwardAxis : (_forwardTapTimer > 0.0f ? _forwardTapInput : 0.0f);
         _steeringInput = Mathf.Abs(steeringAxis2) > InputDeadzone ? steeringAxis2 : (_steeringTapTimer > 0.0f ? _steeringTapInput : 0.0f);
 
+        if (CombatStance is { BlocksDriveInput: true })
+        {
+            _forwardInput = 0.0f;
+            _steeringInput = 0.0f;
+            _handbrakeInput = false;
+            _brakeHeld = false;
+            return;
+        }
+
         _handbrakeInput = Input.IsActionPressed(DriftAction);
         if (Input.IsActionJustPressed(BoostAction) || Input.IsActionPressed(BoostAction))
         {
@@ -831,6 +847,13 @@ public partial class Kart : RigidBody3D, IDamageReceiver
 
         _forwardInput = Mathf.Clamp(_forwardInput, -1.0f, 1.0f);
         _steeringInput = Mathf.Clamp(_steeringInput, -1.0f, 1.0f);
+        if (CombatStance != null)
+        {
+            _forwardInput *= CombatStance.ThrottleScale;
+            _steeringInput *= CombatStance.SteeringAuthorityScale;
+            if (CombatStance.WantsGunOut)
+                _handbrakeInput = false;
+        }
         _brakeHeld = _forwardInput < -InputDeadzone;
     }
 
@@ -1643,6 +1666,9 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         if (!ControlsEnabled || (UseLocalInput == false && IsLocalPlayer == false && IsOffline() == false))
             return;
 
+        if (!IsConnectedClient() && CombatDirector.Instance != null && CombatDirector.Instance.TryFireDirect(this))
+            return;
+
         // A client only signals intent. Ammo, damage, and projectile spawning belong to the
         // server, so a client cannot spend ammo it does not own or invent a hit.
         if (IsConnectedClient())
@@ -1689,7 +1715,9 @@ public partial class Kart : RigidBody3D, IDamageReceiver
 
     public void TriggerGunnerShot()
     {
-        if (ControlsEnabled)
+        if (!ControlsEnabled)
+            return;
+        if (CombatDirector.Instance == null || !CombatDirector.Instance.TryFireDirect(this))
             ExecuteShot();
     }
 
