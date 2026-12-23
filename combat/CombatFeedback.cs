@@ -67,6 +67,26 @@ public sealed class CombatFeedback : IDisposable
         _vfx?.SpawnBlast(origin, 5.5f);
     }
 
+    /// <summary>
+    /// Client-side replay of a server-confirmed projectile launch. Resolves flight
+    /// parameters from authoritative weapon stats (no parallel weapon table).
+    /// </summary>
+    public void ReplayProjectile(Godot.Vector3 muzzle, Godot.Vector3 aimPoint, string weaponId, int shotId = 0)
+    {
+        if (_vfx == null)
+            return;
+        ResolvedWeaponStats stats = WeaponRules.Resolve(WeaponRules.CanonicalId(weaponId), 1);
+        if (stats == null)
+            return;
+        bool lobbed = stats.FireMode == WeaponFireMode.Lobbed;
+        float gravity = lobbed ? 18.0f : 0.0f;
+        float speed = stats.ProjectileSpeed > 0.0f ? stats.ProjectileSpeed : 20.0f;
+        float lifetime = stats.ProjectileLifetimeSeconds > 0.0f ? stats.ProjectileLifetimeSeconds : 3.0f;
+        _vfx.SpawnProjectile(muzzle, aimPoint, speed, lobbed, gravity, lifetime, shotId);
+    }
+
+    public void DespawnProjectileByShot(int shotId) => _vfx?.DespawnProjectileByShotId(shotId);
+
     private void OnShotImpact(ShotResolver.ShotImpactEvent evt)
     {
         if (_vfx == null)

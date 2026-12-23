@@ -1107,13 +1107,20 @@ public partial class CombatDirector : Node
             pc.Rig.ShowMuzzleFlash();
         int fireMode = (packet.Flags >> 1) & 0x7;
         bool projectile = fireMode is (int)WeaponFireMode.Projectile or (int)WeaponFireMode.Lobbed;
+        string weaponId = CombatWeaponCodec.IdOf(packet.WeaponCode);
         if (!projectile)
         {
             EnsureCombatServices();
             _combatFeedback?.ReplayHitscan(muzzle, aim, -direction, 1, CombatSurface.Generic, DamageType.Ballistic);
         }
+        else if (!Multiplayer.IsServer())
+        {
+            // Host simulates real ProjectilePool actors; remote clients render a
+            // deterministic visual-only ghost from the authoritative shot event.
+            EnsureCombatServices();
+            _combatFeedback?.ReplayProjectile(muzzle, aim, weaponId, packet.Sequence);
+        }
 
-        string weaponId = CombatWeaponCodec.IdOf(packet.WeaponCode);
         AudioManager.Cue cue = weaponId is WeaponCatalog.ProblemRpg or WeaponCatalog.PinballGl
             ? AudioManager.Cue.RocketLaunch
             : AudioManager.Cue.AssaultFire;
@@ -1124,6 +1131,7 @@ public partial class CombatDirector : Node
     {
         Vector3 origin = new(packet.X, packet.Y, packet.Z);
         EnsureCombatServices();
+        _combatFeedback?.DespawnProjectileByShot(packet.Sequence);
         _combatFeedback?.ReplayBlast(origin);
         AudioManager.Instance?.PlayWorld(AudioManager.Cue.Explosion, origin, 1.2f, (float)GD.RandRange(0.93, 1.07), 120.0f);
         if (_localKart != null && GodotObject.IsInstanceValid(_localKart)
