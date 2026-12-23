@@ -65,6 +65,9 @@ internal partial class FareTicker : Control
 	private float _boostRatio;
 	private int _litBoostSegments = -1;
 	private bool _hasBoost;
+	private bool _dirty = true;
+	private double _redrawAccumulator;
+	private const double RedrawIntervalSeconds = 0.05; // 20Hz coalesce
 
 	static FareTicker()
 	{
@@ -196,7 +199,7 @@ internal partial class FareTicker : Control
 		_kmh = kmh;
 		_reversing = reversing;
 		_speedText = kmh.ToString();
-		if (IsVisibleInTree()) QueueRedraw();
+		_dirty = true;
 	}
 
 	public void SetBoost(float ratio)
@@ -208,7 +211,22 @@ internal partial class FareTicker : Control
 		if (_hasBoost && lit == _litBoostSegments) return;
 		_hasBoost = true;
 		_litBoostSegments = lit;
-		if (IsVisibleInTree()) QueueRedraw();
+		_dirty = true;
+	}
+
+	public override void _Process(double delta)
+	{
+		if (!_dirty)
+			return;
+
+		_redrawAccumulator += delta;
+		if (_redrawAccumulator < RedrawIntervalSeconds)
+			return;
+
+		_redrawAccumulator = 0;
+		_dirty = false;
+		if (IsVisibleInTree())
+			QueueRedraw();
 	}
 
 	public override void _Draw()

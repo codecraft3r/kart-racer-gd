@@ -249,6 +249,7 @@ public partial class RetroNeonCabShell : CanvasLayer
     private Label _floatingCashLabel;
     private float _rewardTime = 1.6f;
     private bool _rewardFontReady;
+    private Tween _rewardPulseTween;
     private PanelContainer _passengerSpeechPanel;
     private Label _passengerSpeechLabel;
     private ulong _lastPassengerSpeechMs;
@@ -1427,30 +1428,50 @@ public partial class RetroNeonCabShell : CanvasLayer
         ConfigureFullRect(_slipstream);
         screen.AddChild(_slipstream);
 
+        MarginContainer topBar = new()
+        {
+            Name = "HudTopBar",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            AnchorRight = 1.0f,
+            AnchorBottom = 0.0f,
+            OffsetLeft = 24.0f,
+            OffsetTop = 20.0f,
+            OffsetRight = -24.0f,
+            OffsetBottom = 84.0f
+        };
+        screen.AddChild(topBar);
+
+        HBoxContainer topRow = new()
+        {
+            Name = "HudTopRow",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+        };
+        topRow.AddThemeConstantOverride("separation", 10);
+        topBar.AddChild(topRow);
+
         HBoxContainer hudRow = new()
         {
             Name = "HudTopLeft",
-            MouseFilter = Control.MouseFilterEnum.Ignore
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 1.15f,
+            Alignment = BoxContainer.AlignmentMode.Begin
         };
-        hudRow.AnchorLeft = 0.0f;
-        hudRow.AnchorTop = 0.0f;
-        hudRow.OffsetLeft = 32.0f;
-        hudRow.OffsetTop = 32.0f;
-        hudRow.OffsetRight = 550.0f;
-        hudRow.OffsetBottom = 92.0f;
-        hudRow.AddThemeConstantOverride("separation", 6);
-        screen.AddChild(hudRow);
+        hudRow.AddThemeConstantOverride("separation", 8);
+        topRow.AddChild(hudRow);
 
         // Orbitron draws zero as a slashed box, so every numeric readout reads as a broken glyph.
         // Numeric pills use the body font instead; the display faces stay on headings only.
         _scoreLabel = MakeLabel("$0", _fontBody, 34, Colors.White, HorizontalAlignment.Center);
-        hudRow.AddChild(WrapPill("ScorePill", _scoreLabel, Hex("f5c451"), 170.0f, 60.0f));
+        hudRow.AddChild(WrapPill("ScorePill", _scoreLabel, Hex("f5c451"), 150.0f, 54.0f));
 
         _healthLabel = MakeLabel("HP 100%", _fontBody, 34, Colors.White, HorizontalAlignment.Center);
-        hudRow.AddChild(WrapPill("BoostPill", _healthLabel, Hex("ff77a2"), 150.0f, 60.0f));
+        hudRow.AddChild(WrapPill("BoostPill", _healthLabel, Hex("8fd8c6"), 118.0f, 48.0f));
 
         _timerLabel = MakeLabel("03:00", _fontBody, 34, Colors.White, HorizontalAlignment.Center);
-        hudRow.AddChild(WrapPill("TimerPill", _timerLabel, Hex("79f5fa"), 156.0f, 60.0f));
+        hudRow.AddChild(WrapPill("TimerPill", _timerLabel, Hex("79d8e8"), 136.0f, 54.0f));
 
         _districtHudLabel = MakeLabel("DOWNTOWN CORE", _fontOrbitron, 18, Hex("79f5fa"), HorizontalAlignment.Left);
         _districtHudLabel.Name = "DistrictHudLabel";
@@ -1458,59 +1479,63 @@ public partial class RetroNeonCabShell : CanvasLayer
         _districtHudLabel.AddThemeColorOverride("font_outline_color", Hex("080c20"));
         _districtHudLabel.AddThemeConstantOverride("outline_size", 5);
 
-        HBoxContainer hudRowRight = new()
+        CenterContainer objectiveCenter = new()
         {
-            Name = "HudTopRight",
-            Alignment = BoxContainer.AlignmentMode.End,
-            MouseFilter = Control.MouseFilterEnum.Ignore
+            Name = "ObjectiveCenter",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 0.95f
         };
-        hudRowRight.AnchorLeft = 1.0f;
-        hudRowRight.AnchorRight = 1.0f;
-        hudRowRight.AnchorTop = 0.0f;
-        hudRowRight.AnchorBottom = 0.0f;
-        hudRowRight.OffsetLeft = -570.0f;
-        hudRowRight.OffsetRight = -230.0f;
-        hudRowRight.OffsetTop = 32.0f;
-        hudRowRight.OffsetBottom = 92.0f;
-        hudRowRight.AddThemeConstantOverride("separation", 6);
-        screen.AddChild(hudRowRight);
-
-        _rankLabel = MakeLabel("RANK", _fontBody, 34, Colors.White, HorizontalAlignment.Center);
-        hudRowRight.AddChild(WrapPill("RankPill", _rankLabel, Hex("35e7f2"), 150.0f, 60.0f));
-
-        _weaponLabel = MakeLabel("LOADOUT: READY", _fontBody, 24, Colors.White, HorizontalAlignment.Center);
-        _weaponLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _weaponLabel.ClipText = true;
-        hudRowRight.AddChild(WrapPill("WeaponPill", _weaponLabel, Hex("00f0ff"), 176.0f, 60.0f));
+        topRow.AddChild(objectiveCenter);
 
         PanelContainer objectivePanel = new()
         {
             Name = "ObjectiveIndicator",
-            CustomMinimumSize = new Vector2(360.0f, 60.0f),
-            MouseFilter = Control.MouseFilterEnum.Ignore
+            CustomMinimumSize = new Vector2(260.0f, 52.0f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter
         };
-        objectivePanel.AddThemeStyleboxOverride("panel", MakePillStyle(Hex("35e7f2")));
-        objectivePanel.AnchorLeft = 0.5f;
-        objectivePanel.AnchorRight = 0.5f;
-        objectivePanel.AnchorTop = 0.0f;
-        objectivePanel.AnchorBottom = 0.0f;
-        objectivePanel.OffsetLeft = -180.0f;
-        objectivePanel.OffsetRight = 180.0f;
-        objectivePanel.OffsetTop = 32.0f;
-        objectivePanel.OffsetBottom = 92.0f;
-        HBoxContainer objectiveRow = new() { Alignment = BoxContainer.AlignmentMode.Center };
-        _objectiveDirectionLabel = MakeLabel("▲", _fontOrbitron, 40, Hex("35e7f2"), HorizontalAlignment.Center);
+        objectivePanel.AddThemeStyleboxOverride("panel", MakePillStyle(Hex("79d8e8")));
+        HBoxContainer objectiveRow = new() { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+        objectiveRow.AddThemeConstantOverride("separation", 4);
+        _objectiveDirectionLabel = MakeLabel("▲", _fontOrbitron, 34, Hex("79d8e8"), HorizontalAlignment.Center);
         _objectiveDirectionLabel.Name = "HeadingArrow";
-        _objectiveDirectionLabel.CustomMinimumSize = new Vector2(52, 52);
+        _objectiveDirectionLabel.CustomMinimumSize = new Vector2(40, 40);
         _objectiveDirectionLabel.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         _objectiveDirectionLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         _objectiveDirectionLabel.Resized += () => _objectiveDirectionLabel.PivotOffset = _objectiveDirectionLabel.Size * 0.5f;
-        _checkpointLabel = MakeLabel("", _condensed, 29, Colors.White, HorizontalAlignment.Center);
+        _checkpointLabel = MakeLabel("", _condensed, 26, Colors.White, HorizontalAlignment.Center);
         _checkpointLabel.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         objectiveRow.AddChild(_objectiveDirectionLabel);
         objectiveRow.AddChild(_checkpointLabel);
         objectivePanel.AddChild(objectiveRow);
-        screen.AddChild(objectivePanel);
+        objectiveCenter.AddChild(objectivePanel);
+
+        HBoxContainer hudRowRight = new()
+        {
+            Name = "HudTopRight",
+            Alignment = BoxContainer.AlignmentMode.End,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsStretchRatio = 1.0f
+        };
+        hudRowRight.AddThemeConstantOverride("separation", 8);
+        topRow.AddChild(hudRowRight);
+
+        _rankLabel = MakeLabel("RANK", _fontBody, 34, Colors.White, HorizontalAlignment.Center);
+        hudRowRight.AddChild(WrapPill("RankPill", _rankLabel, Hex("79d8e8"), 112.0f, 48.0f));
+
+        _weaponLabel = MakeLabel("LOADOUT: READY", _fontBody, 24, Colors.White, HorizontalAlignment.Center);
+        _weaponLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _weaponLabel.ClipText = true;
+        hudRowRight.AddChild(WrapPill("WeaponPill", _weaponLabel, Hex("8fd8c6"), 150.0f, 48.0f));
+
+        Button pause = MakePixelButton("PAUSE", false, 96.0f, 40.0f);
+        pause.Name = "PauseButton";
+        pause.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        pause.AddThemeFontSizeOverride("font_size", 20);
+        pause.Pressed += TogglePause;
+        hudRowRight.AddChild(pause);
 
         VBoxContainer statusContainer = new VBoxContainer();
         statusContainer.Alignment = BoxContainer.AlignmentMode.End;
@@ -1628,11 +1653,6 @@ public partial class RetroNeonCabShell : CanvasLayer
         routeInfo.AddChild(_paceLabel);
         screen.AddChild(routeInfo);
 
-        Button pause = MakePixelButton("PAUSE [ESC]", false, 148.0f, 40.0f);
-        pause.Name = "PauseButton";
-        AnchorTopRight(pause, 32.0f, 32.0f, 180.0f, 60.0f);
-        pause.Pressed += TogglePause;
-        screen.AddChild(pause);
 
         _countdownLabel = MakeLabel("", _fontOrbitron, 112, Hex("fcd34d"), HorizontalAlignment.Center);
         _countdownLabel.Name = "CountdownLabel";
@@ -2398,7 +2418,11 @@ public partial class RetroNeonCabShell : CanvasLayer
         _slipstream.SetActive(false);
         _panicBar.Visible = OnHighway;
         if (OnHighway)
-            _panicFill.BgColor = Hex("00f0ff");
+        {
+            _panicBar.Value = 100;
+            _panicFill.BgColor = Hex("79f5fa");
+        }
+        _healthLabel?.AddThemeColorOverride("font_color", OnHighway ? Hex("79f5fa") : Hex("8fd8c6"));
         _timerLabel.GetParent<Control>().Visible = !OnHighway;
         _cachedGear = null;
         _weaponLabel.GetParent<Control>().Visible = false;
@@ -2423,6 +2447,10 @@ public partial class RetroNeonCabShell : CanvasLayer
         _lastPassengerSpeechText = string.Empty;
         _speechTween?.Kill();
         _speechTween = null;
+        _rewardPulseTween?.Kill();
+        _rewardPulseTween = null;
+        if (_scoreLabel != null)
+            _scoreLabel.Scale = Vector2.One;
         _rewardTime = 1.6f;
         _floatingCashLabel.Visible = _passengerSpeechPanel.Visible = _stopLabel.Visible = _countdownLabel.Visible = false;
     }
@@ -2474,11 +2502,14 @@ public partial class RetroNeonCabShell : CanvasLayer
             {
                 _cachedHealth = healthER;
                 _healthLabel.Text = $"HP {healthER}%";
+                Color healthColor = healthER <= 30 ? Hex("ff5f7a") : healthER <= 60 ? Hex("f5c451") : Hex("79f5fa");
+                _healthLabel.AddThemeColorOverride("font_color", healthColor);
+                _panicBar.Value = healthER;
+                _panicFill.BgColor = healthColor;
             }
             if (boostPctER != _cachedBoostPct)
             {
                 _cachedBoostPct = boostPctER;
-                _panicBar.Value = boostPctER;
             }
             if (erState != _cachedErState)
                 _countdownLabel.Visible = erState == EndlessRoadMode.RunState.Countdown;
@@ -2583,6 +2614,8 @@ public partial class RetroNeonCabShell : CanvasLayer
         {
             _cachedHealth = health;
             _healthLabel.Text = $"HP {health}%";
+            Color healthColor = health <= 30 ? Hex("ff5f7a") : health <= 60 ? Hex("f5c451") : Hex("8fd8c6");
+            _healthLabel.AddThemeColorOverride("font_color", healthColor);
         }
         if (_timerLabel != null && mode != null)
         {
@@ -2680,10 +2713,10 @@ public partial class RetroNeonCabShell : CanvasLayer
                         "duplicate" => $"+{drop.ScrapBonus} SCRAP  +{drop.XpBonus} XP",
                         _ => $"+{drop.ScrapBonus} SCRAP  +{drop.NeonBonus} NEON"
                     };
-                    ShowReward($"+${payout.FinalPayout} GOLDEN FARE\n{bonus}", Hex("fcd34d"));
+                    ShowReward($"+${payout.FinalPayout} GOLDEN FARE\n{bonus}", Hex("fcd34d"), pulseFare: true);
                 }
                 else
-                    ShowReward($"+${payout.FinalPayout} FARE PAID!", Hex("00ff88"));
+                    ShowReward($"+${payout.FinalPayout} FARE PAID!", Hex("00ff88"), pulseFare: true);
                 string receipt = $"BASE ${payout.BaseFare}";
                 if (payout.CleanDrivingBonus > 0) receipt += $"   CLEAN +${payout.CleanDrivingBonus}";
                 if (payout.StyleTip > 0) receipt += $"   STYLE +${payout.StyleTip}";
@@ -2952,7 +2985,7 @@ public partial class RetroNeonCabShell : CanvasLayer
     }
 
     // Fare completion already plays the cash cue on the kart.
-    private void ShowReward(string text, Color color)
+    private void ShowReward(string text, Color color, bool pulseFare = false)
     {
         if (_floatingCashLabel == null) return;
         _floatingCashLabel.Text = text;
@@ -2960,6 +2993,19 @@ public partial class RetroNeonCabShell : CanvasLayer
         _floatingCashLabel.Visible = true;
         _rewardTime = 0;
         AnimateReward(0);
+
+        if (pulseFare && !AccessibilitySettings.ReducedMotion && _scoreLabel != null && IsInstanceValid(_scoreLabel))
+        {
+            _rewardPulseTween?.Kill();
+            _scoreLabel.PivotOffset = _scoreLabel.Size * 0.5f;
+            _scoreLabel.Scale = Vector2.One;
+            _rewardPulseTween = CreateTween();
+            _rewardPulseTween.SetPauseMode(Tween.TweenPauseMode.Stop);
+            _rewardPulseTween.TweenProperty(_scoreLabel, "scale", new Vector2(1.08f, 1.08f), 0.08f)
+                .SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+            _rewardPulseTween.TweenProperty(_scoreLabel, "scale", Vector2.One, 0.2f)
+                .SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        }
     }
 
     // The label has one animation clock. A second reward restarts it, so an
@@ -3787,31 +3833,36 @@ public partial class RetroNeonCabShell : CanvasLayer
 
     private PanelContainer WrapPill(string name, Label label, Color accentColor, float minimumWidth = 126.0f, float minimumHeight = 42.0f)
     {
+        bool primary = name is "ScorePill" or "TimerPill";
+        bool secondary = name == "BoostPill";
         PanelContainer panel = new()
         {
             Name = name,
             CustomMinimumSize = new Vector2(minimumWidth, minimumHeight),
-            MouseFilter = Control.MouseFilterEnum.Ignore
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
         };
-        var style = MakePillStyle(accentColor);
+        var style = MakePillStyle(accentColor, primary);
         string glyph = name switch { "TimerPill" => "timer", "ScorePill" => "cash", _ => "" };
         if (glyph.Length > 0)
         {
-            style.ContentMarginLeft = 52;
-            panel.Draw += () => CabGlyphs.Draw(panel, glyph, new Vector2(31, panel.Size.Y * .5f), 28, Hex("ffcf45"));
+            style.ContentMarginLeft = 48;
+            panel.Draw += () => CabGlyphs.Draw(panel, glyph, new Vector2(28, panel.Size.Y * .5f), 24, Hex("ffcf45"));
         }
         panel.AddThemeStyleboxOverride("panel", style);
-        if (name is "ScorePill" or "TimerPill")
+        if (primary)
         {
             label.AddThemeFontOverride("font", _arcade);
-            label.AddThemeFontSizeOverride("font_size", 40);
+            label.AddThemeFontSizeOverride("font_size", 38);
         }
-        else if (name is "BoostPill" or "RankPill" or "StatusPill" or "WeaponPill")
+        else
         {
             label.AddThemeFontOverride("font", _condensed);
-            label.AddThemeFontSizeOverride("font_size", name is "StatusPill" ? 26 : 30);
+            label.AddThemeFontSizeOverride("font_size", name == "StatusPill" ? 24 : secondary ? 24 : 26);
+            label.Modulate = name == "StatusPill" ? Colors.White : new Color(1f, 1f, 1f, 0.92f);
         }
         label.AddThemeColorOverride("font_color", accentColor);
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         panel.AddChild(label);
         return panel;
     }
@@ -4159,20 +4210,23 @@ public partial class RetroNeonCabShell : CanvasLayer
         return style;
     }
 
-    private static StyleBoxFlat MakePillStyle(Color accentColor)
+    private static StyleBoxFlat MakePillStyle(Color accentColor, bool primary = false)
     {
         var pill = new StyleBoxFlat
         {
-            BgColor = new Color("1b102bf2"),
-            Skew = new Vector2(.21f, 0),
-            BorderColor = accentColor.Lerp(new Color("ff52a3"), .36f),
-            ShadowColor = new Color("160c24be"),
-            ShadowOffset = new Vector2(0, 4), ShadowSize = 4,
-            ContentMarginLeft = 16, ContentMarginRight = 14,
-            ContentMarginTop = 4, ContentMarginBottom = 4
+            BgColor = new Color(primary ? "17102ae8" : "130d22d8"),
+            Skew = new Vector2(.16f, 0),
+            BorderColor = accentColor.Lerp(new Color("ff52a3"), .22f) * new Color(1, 1, 1, primary ? 0.9f : 0.42f),
+            ShadowColor = new Color("10081acc"),
+            ShadowOffset = new Vector2(0, primary ? 3 : 2),
+            ShadowSize = primary ? 3 : 1,
+            ContentMarginLeft = 14,
+            ContentMarginRight = 12,
+            ContentMarginTop = 3,
+            ContentMarginBottom = 3
         };
-        pill.SetBorderWidthAll(3);
-        pill.SetCornerRadiusAll(10);
+        pill.SetBorderWidthAll(primary ? 2 : 1);
+        pill.SetCornerRadiusAll(8);
         return pill;
     }
 
