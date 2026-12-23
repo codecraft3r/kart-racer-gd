@@ -3,7 +3,9 @@ using Godot;
 /// <summary>
 /// One unshaded, two-sided vertex-color ArrayMesh: a stylish pair of low-poly
 /// adult beach tourists strolling together along local +Z (centered origin, y up).
-/// Caller applies HighwayBeacons.SignalMaterial. No textures, no animation, no physics.
+/// UV.x tags height and UV.y the pair phase for <see cref="SharedMaterial"/>;
+/// HighwayBeacons.SignalMaterial remains a static colour fallback. No textures
+/// or physics.
 /// </summary>
 internal static class PromenadeCrowd
 {
@@ -39,6 +41,41 @@ internal static class PromenadeCrowd
     private static readonly Color AquaDark = new(0.14f, 0.62f, 0.74f);
     private static readonly Color Linen = new(0.94f, 0.92f, 0.84f);
     private static readonly Color LinenDark = new(0.82f, 0.80f, 0.72f);
+
+    private const string ShaderPath = "res://assets/shader/promenade_crowd.gdshader";
+
+    private static ShaderMaterial _material;
+    private static bool _motionSet;
+    private static bool _reducedMotion;
+
+    // Captured while one tourist is emitted: UV.x is the height fraction (0 at
+    // the soles) and UV.y separates the pair's breathing phase.
+    private static float _tagHeight = 1.75f;
+    private static float _tagPhase;
+
+    /// <summary>
+    /// Shared breathing/sway material for all promenade batches. Callers that
+    /// keep the old unshaded signal material still render the same colours.
+    /// </summary>
+    internal static ShaderMaterial SharedMaterial => EnsureMaterial();
+
+    /// <summary>Reduced-motion hook; safe to call before the material exists.</summary>
+    internal static void SetMotion(bool reduced)
+    {
+        _motionSet = true;
+        _reducedMotion = reduced;
+        _material?.SetShaderParameter("motion", reduced ? 0f : 1f);
+    }
+
+    private static ShaderMaterial EnsureMaterial()
+    {
+        if (_material != null)
+            return _material;
+        bool reduced = _motionSet ? _reducedMotion : AccessibilitySettings.ReducedMotion;
+        _material = new ShaderMaterial { Shader = GD.Load<Shader>(ShaderPath) };
+        _material.SetShaderParameter("motion", reduced ? 0f : 1f);
+        return _material;
+    }
 
     internal static ArrayMesh Build() => BuildVariant(0);
 
@@ -236,6 +273,11 @@ internal static class PromenadeCrowd
         HeadAccessory headAccessory, Color accessoryColor, Color accessorySecondary,
         float shadowHalfW, float shadowHalfD)
     {
+        // UV tags for the crowd shader: height keeps the feet planted, and the
+        // left/right offset gives each half of the pair its own phase.
+        _tagHeight = Mathf.Max(0.5f, height);
+        _tagPhase = center.X < 0f ? 0f : 0.5f;
+
         float s = build;
         float hipY = 0.96f * height / 1.75f;
         float torsoH = 0.43f * s;
@@ -544,20 +586,27 @@ internal static class PromenadeCrowd
     private static void AddQuad(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
         Color ca, Color cb, Color cc, Color cd)
     {
-        st.SetColor(ca); st.AddVertex(a);
-        st.SetColor(cb); st.AddVertex(b);
-        st.SetColor(cc); st.AddVertex(c);
-        st.SetColor(ca); st.AddVertex(a);
-        st.SetColor(cc); st.AddVertex(c);
-        st.SetColor(cd); st.AddVertex(d);
+        AddTaggedVertex(st, a, ca);
+        AddTaggedVertex(st, b, cb);
+        AddTaggedVertex(st, c, cc);
+        AddTaggedVertex(st, a, ca);
+        AddTaggedVertex(st, c, cc);
+        AddTaggedVertex(st, d, cd);
     }
 
     private static void AddTriangle(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c,
         Color ca, Color cb, Color cc)
     {
-        st.SetColor(ca); st.AddVertex(a);
-        st.SetColor(cb); st.AddVertex(b);
-        st.SetColor(cc); st.AddVertex(c);
+        AddTaggedVertex(st, a, ca);
+        AddTaggedVertex(st, b, cb);
+        AddTaggedVertex(st, c, cc);
+    }
+
+    private static void AddTaggedVertex(SurfaceTool st, Vector3 point, Color color)
+    {
+        st.SetUV(new Vector2(Mathf.Clamp(point.Y / _tagHeight, 0f, 1f), _tagPhase));
+        st.SetColor(color);
+        st.AddVertex(point);
     }
 
     private static Color Darken(Color c, float factor)

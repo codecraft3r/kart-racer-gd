@@ -1,18 +1,30 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
+// 0 = reduced motion (frozen), 1 = full wind. DistantSkyline drives this.
 uniform float wind_strength = 1.0;
 
 void vertex() {
-	// Local UV follows the frond from its stem to its tip. The trunks stay
-	// anchored and the tapered motion never changes collision or lighting cost.
-	float tip = UV.x * UV.x;
+	// Local UV.x follows the frond from its stem (0) to its tip (1). Trunks
+	// are a separate surface/material, so they stay rooted while the crown
+	// moves; no extra geometry or CPU work is involved.
+	float along = clamp(UV.x, 0.0, 1.0);
+	float tip = along * along;
 	vec3 origin = MODEL_MATRIX[3].xyz;
-	float time = TIME * 1.4 + dot(origin.xz, vec2(.11, .17));
-	float gust = sin(time) + .27 * sin(time * 1.87 + UV.x * 2.6);
-	float deflect = wind_strength * tip * gust;
-	VERTEX.xz += deflect * vec2(.14, .08);
-	VERTEX.y += deflect * .11;
+	float phase = dot(origin.xz, vec2(.11, .17));
+
+	// Two slow, incommensurate gusts beat together for an irregular cadence,
+	// with a faster ripple travelling out along each frond.
+	float t = TIME * 1.15 + phase;
+	float gust = sin(t) * .62 + sin(t * .43 + 1.7) * .38;
+	float ripple = sin(t * 2.35 + along * 3.4 + phase);
+
+	// The crown leans as a unit (small base weight), then each tip whips
+	// further out. The trunk top stays covered by the frond stems.
+	float lean = mix(.10, 1.0, tip);
+	float deflect = wind_strength * lean * (gust * .78 + ripple * .22);
+	VERTEX.xz += deflect * vec2(.16, .09);
+	VERTEX.y += wind_strength * tip * (gust * .10 + ripple * .03);
 }
 
 void fragment() {
