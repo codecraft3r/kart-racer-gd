@@ -360,6 +360,10 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         return _buildings[index].ApplyDamage(hit);
     }
 
+    /// <summary>Godot-callable int wrapper for smoke scripts (enum/default args are not exported).</summary>
+    public int DamageForTest(int index, int damage, int damageType, int shotId)
+        => ApplyDamageToIndexForTest(index, damage, (DamageType)Mathf.Clamp(damageType, 0, (int)DamageType.Fall), shotId).AppliedDamage;
+
     public Vector3 GetBuildingPosition(int index)
     {
         if (index < 0 || index >= _buildings.Count) return Vector3.Zero;

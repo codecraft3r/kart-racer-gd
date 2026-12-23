@@ -91,7 +91,6 @@ public partial class CityStructureProbe : RefCounted
         field.RegisterDetailedGroup(detail1, new List<int> { 1 });
         field.RegisterDetailedGroup(detail2, new List<int> { 2 });
         field.RegisterProxyGroup(proxy, new List<int> { 0, 1, 2 });
-        GD.Print($"DEBUG bindings d0={field.DebugHasDetailedBinding(0)} d1={field.DebugHasDetailedBinding(1)} d2={field.DebugHasDetailedBinding(2)} p0={field.DebugHasProxyBinding(0)} idx0={field.DebugDetailedInstanceIndex(0)}");
         // Manual registration for point-aware resolver (probe is not in tree _Ready-driven in this context).
         DamageService.RegisterPointResolver(field);
 
@@ -162,6 +161,7 @@ public partial class CityStructureProbe : RefCounted
 
         // Blast cap/falloff against structures.
         var blastField = BuildBlastField(out StaticBody3D blastBody, out ConcavePolygonShape3D blastShape, out List<Vector3> blastFaces, out List<VancouverMap.Building> blastBuildings);
+        Node blastRoot = blastField.GetParent();
         DamageService.RegisterPointResolver(blastField);
         var blast = new BlastResolver();
         blast.DamageService = service;
@@ -191,7 +191,11 @@ public partial class CityStructureProbe : RefCounted
         DamageService.UnregisterPointResolver(field2);
         DamageService.UnregisterPointResolver(blastField);
 
+        blast.Free();
+        service.Free();
+        CityBlockStageKit.ReleaseCaches();
         collisionShape.Dispose();
+        blastRoot.Free();
         root.Free();
     }
 

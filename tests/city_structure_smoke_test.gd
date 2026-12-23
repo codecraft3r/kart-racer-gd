@@ -1,6 +1,6 @@
 extends SceneTree
 
-const MAIN_SCENE := "res://default_3d.tscn"
+const MAIN_SCENE := "res://downtown_vancouver.tscn"
 const AudioDrain := preload("res://tests/harness/audio_drain.gd")
 
 var _failures: Array[String] = []
@@ -26,6 +26,7 @@ func _run() -> void:
 	_probe.call("SetSetupMode", "fixture")
 	root.add_child(_probe)
 	root.add_child(_scene)
+	current_scene = _scene
 	await _wait_frames(4)
 
 	var track := _scene.find_child("TrackBuilder", true, false) as Node
@@ -42,9 +43,7 @@ func _run() -> void:
 		await _finish()
 		return
 
-	var building_count := int(field.call("get", "BuildingCount"))
-	# property access via C# getter style
-	building_count = int(field.get("BuildingCount"))
+	var building_count := int(field.get("BuildingCount"))
 	_check(building_count > 0, "all original city buildings are registered (%d)" % building_count)
 
 	# At least one real ray/physics hit reaches a building stage.
@@ -73,9 +72,9 @@ func _run() -> void:
 			var idx := int(field.call("ResolveBuildingIndexAtPoint", hit_pos))
 			_check(idx >= 0, "ray hit point resolves to a city building index (%d)" % idx)
 			var stage_before := int(field.call("GetStageForIndex", 0))
-			field.call("ApplyDamageToIndexForTest", 0, 120, 0, 7777) # Ballistic
+			var dealt := int(field.call("DamageForTest", 0, 300, 0, 7777)) # Ballistic
 			var stage_after := int(field.call("GetStageForIndex", 0))
-			_check(stage_after >= 1 or stage_after != stage_before, "real hit path damages original city building (stage=%d)" % stage_after)
+			_check(dealt > 0 and stage_after >= 1 and stage_after != stage_before, "real hit path damages original city building (dealt=%d stage=%d)" % [dealt, stage_after])
 
 	await _finish()
 
