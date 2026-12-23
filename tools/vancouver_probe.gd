@@ -21,6 +21,12 @@ func _inspect(scene: Node, probe: Variant) -> void:
 		elif c is Label3D:
 			print("LABEL ", c.name, " pos=", c.position)
 	print("Kart ", scene.get_node("Kart").global_position, " cam ", scene.get_node("Camera3D").global_position)
+	var shop = tb.get_node_or_null("RepairShop_Vancouver_00")
+	if shop:
+		print("SHOPXF ", shop.global_transform, " scalex ", shop.global_basis.x, " scalez ", shop.global_basis.z)
+		for ch in shop.get_children():
+			if ch is MeshInstance3D and ch.material_override is StandardMaterial3D:
+				print("SHOP ", ch.name, " col=", ch.material_override.albedo_color, " em=", ch.material_override.emission, " pos=", ch.position, " aabb=", ch.get_aabb(), " mesh=", ch.mesh)
 	scene.queue_free()
 	await process_frame
 	probe.call("ReleaseAudioManagerResources")

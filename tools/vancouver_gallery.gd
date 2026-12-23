@@ -12,6 +12,7 @@ var hide_water := false
 var hide_ground := false
 var quick := false
 var debug_road := false
+var hide_shops := false
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -22,6 +23,7 @@ func _initialize() -> void:
 		if arg == "--hide-ground": hide_ground = true
 		if arg == "--quick": quick = true
 		if arg == "--debug-road": debug_road = true
+		if arg == "--hide-shops": hide_shops = true
 	call_deferred("_run")
 
 func _run() -> void:
@@ -62,6 +64,10 @@ func _run() -> void:
 		red.albedo_color = Color(1.0, 0.12, 0.18)
 		red.cull_mode = BaseMaterial3D.CULL_DISABLED
 		tb.get_node("DowntownVancouverRoads").material_override = red
+	if hide_shops:
+		for child in tb.get_children():
+			if String(child.name).begins_with("RepairShop_Vancouver"):
+				child.visible = false
 	var start: Transform3D = tb.call("GetCoastalStart")
 	print("VANCOUVER spawn ", start.origin, " yaw ", start.basis.get_euler().y)
 	var map_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/maps/downtown_vancouver.json"))
@@ -91,6 +97,14 @@ func _run() -> void:
 	if landmarks.has("steam_clock"):
 		var p: Vector3 = landmarks["steam_clock"]
 		await _shot(camera, p + Vector3(12.5, 4.7, 3.5), p + Vector3(0.0, 4.4, 0.0), 52.0, "gastown")
+	var bays: Array = map_data.get("repair_bays", [])
+	if bays.size() > 0:
+		var bay: Dictionary = bays[0]
+		var b := Vector3(float(bay["x"]), 0.0, float(bay["z"]))
+		var yaw := float(bay["yaw"])
+		var toward_road := Vector3(-sin(yaw), 0.0, -cos(yaw))
+		var road_offset := float(bay.get("road_offset", 19.0))
+		await _shot(camera, b + toward_road * road_offset + Vector3(0.0, 3.8, 0.0), b + Vector3(0.0, 2.4, 0.0), 58.0, "pit-bay")
 
 	await _finish(scene, shell, probe)
 

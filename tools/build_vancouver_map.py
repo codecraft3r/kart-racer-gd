@@ -17,6 +17,7 @@ import shapely
 from shapely.geometry import shape, Point, LineString, Polygon, MultiLineString
 from shapely.ops import transform, unary_union
 from shapely import affinity
+from scipy.spatial import cKDTree
 
 ROOT = Path(__file__).resolve().parents[1]
 GEO = ROOT / "tools" / "geodata"
@@ -212,6 +213,7 @@ rng = random.Random(20261222)
 bay_targets = [(-250.0, 170.0), (340.0, 650.0), (560.0, -95.0)]
 repair_bays = []
 bay_corridors = []
+junction_tree = cKDTree([(pt[0], pt[1]) for r in roads for pt in (r["p"][0], r["p"][-1])])
 for target_x, target_z in bay_targets:
     best = None
     for r in roads:
@@ -219,6 +221,10 @@ for target_x, target_z in bay_targets:
             continue
         line = LineString(r["p"])
         for px, pz, tx, tz in sample_line(line, 9.0, 4.5):
+            # Keep the bay mouth well away from corners so its approach stays
+            # aligned with the hosting avenue instead of a cramped junction.
+            if junction_tree.query((px, pz), k=1)[0] < 29.0:
+                continue
             for side in (-1.0, 1.0):
                 nx, nz = tz * side, -tx * side
                 off = r["width"] * 0.5 + 2.65 + 12.6
@@ -232,11 +238,11 @@ for target_x, target_z in bay_targets:
                     continue
                 score = math.hypot(cx - target_x, cz - target_z)
                 if best is None or score < best[0]:
-                    best = (score, corridor, cx, cz, math.atan2(nx, nz))
+                    best = (score, corridor, cx, cz, math.atan2(nx, nz), off)
     if best is not None:
-        _, corridor, cx, cz, yaw = best
+        _, corridor, cx, cz, yaw, road_offset = best
         bay_corridors.append(corridor)
-        repair_bays.append({"x": round(cx, 2), "z": round(cz, 2), "yaw": round(yaw, 4)})
+        repair_bays.append({"x": round(cx, 2), "z": round(cz, 2), "yaw": round(yaw, 4), "road_offset": round(road_offset, 2)})
 
 candidates = []
 for r in roads:
@@ -293,7 +299,8 @@ for cx, cz, tx, tz, nx, nz, road_class in candidates:
         kind = "tower" if roll < .20 else "mid" if roll < .58 else "shop"
         groups = {"shop": [0, 1, 2, 3], "mid": [4, 5, 6, 7], "tower": [8, 9, 10, 11]}
     model = rng.choice(groups[kind])
-    # Front (-Z) faces the road: local -Z maps to -normal.
+    # Godot's +Y basis maps local +Z to (sin, cos). The kit's front is local
+    # -Z, so choosing yaw=n points the shopfront back toward the road.
     yaw = math.atan2(nx, nz)
     buildings.append({"m": model, "x": round(cx, 2), "z": round(cz, 2), "yaw": round(yaw, 4)})
 
@@ -310,7 +317,7 @@ for b in buildings:
     ox = rng.uniform(-max(0.0, half_x - 1.95), max(0.0, half_x - 1.95))
     oz = rng.uniform(-max(0.0, half_z - 1.85), max(0.0, half_z - 1.85))
     c, s = math.cos(b["yaw"]), math.sin(b["yaw"])
-    # Godot Y rotation: x' = c*x + s*z, z' = -s*x + c*z.
+    # Godot +Y rotation: x' = c*x + s*z, z' = -s*x + c*z.
     x = b["x"] + c * ox + s * oz
     z = b["z"] - s * ox + c * oz
     props.append({"m": rng.randrange(6), "x": round(x, 2), "z": round(z, 2), "y": top, "yaw": round(rng.uniform(0, math.tau), 4)})

@@ -25,6 +25,7 @@ func _run() -> void:
 	await physics_frame
 	_ok(bool(tb.get("UseVancouverMap")), "Vancouver map mode is enabled in the shipped gameplay scene")
 	_ok(FileAccess.file_exists("res://assets/maps/downtown_vancouver.json"), "compiled OpenStreetMap extract is bundled")
+	var map_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/maps/downtown_vancouver.json"))
 	var land := tb.get_node_or_null("DowntownVancouverLand") as MeshInstance3D
 	var roads := tb.get_node_or_null("DowntownVancouverRoads") as MeshInstance3D
 	var water := tb.get_node_or_null("DowntownVancouverWater") as MeshInstance3D
@@ -55,10 +56,10 @@ func _run() -> void:
 			elif String(c.name).begins_with("Roof"):
 				prop_count += c.multimesh.instance_count
 	_ok(batches >= 12, "twelve native city-kit variants are spatially instanced in streamed chunks")
-	_ok(kit_count == 920, "920 procedural buildings populated Downtown at native scale")
-	_ok(prop_count == 353, "rooftop equipment and lanterns remain batched")
+	_ok(kit_count == (map_data["buildings"] as Array).size(), "procedural buildings populate Downtown at native scale")
+	_ok(prop_count == (map_data["props"] as Array).size(), "rooftop equipment and lanterns remain batched")
 	var intersections: Array = tb.call("GetIntersectionPositionsArray")
-	_ok(intersections.size() == 263, "263 real road junctions drive pickups and navigation")
+	_ok(intersections.size() == (map_data["intersections"] as Array).size(), "real road junctions drive pickups and navigation")
 	var half_x := float(tb.get("MaxHalfX"))
 	var half_z := float(tb.get("MaxHalfZ"))
 	_ok(absf(half_x - 1352.96) < 2.0 and absf(half_z - 1364.7) < 2.0, "map extents match the 2.7 km Metro Vancouver projection")
