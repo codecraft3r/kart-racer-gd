@@ -222,6 +222,12 @@ public partial class LandmarkDestructionProbe : RefCounted
         LandmarkStageKit.ReleaseCaches();
         Check(LandmarkStageKit.CachedMeshCount == 0, "ReleaseCaches clears landmark stage mesh cache after warm");
 
+        var emptyField = new LandmarkDestruction();
+        Check(emptyField.IsStageMeshCacheWarmed(), "empty landmark field reports prewarm complete");
+        Check(emptyField.PrewarmStageMeshes(2) == 0 && emptyField.DamageStageMeshTargetCount() == 0,
+            "empty landmark field has no prewarm work");
+        emptyField.Free();
+
         DamageService.UnregisterPointResolver(field);
         DamageService.UnregisterPointResolver(field2);
 

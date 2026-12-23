@@ -322,7 +322,19 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
             LandmarkRecord l = _landmarks[idx];
             if (string.IsNullOrEmpty(l.Kind) || LandmarkStageKit.HasAllDamageStages(l.Kind))
                 continue;
-            builtNow += LandmarkStageKit.PrewarmKind(l.Kind, l.SourceBounds, budget - builtNow);
+            // Match CreateStageBatch, which keys the shared mesh by kind and uses the
+            // first landmark of that kind's bounds. Using the cursor landmark's bounds
+            // would bake a wrong-size mesh when duplicate kinds have different AABBs.
+            Aabb bounds = l.SourceBounds;
+            for (int i = 0; i < _landmarks.Count; i++)
+            {
+                if (string.Equals(_landmarks[i].Kind, l.Kind, StringComparison.Ordinal))
+                {
+                    bounds = _landmarks[i].SourceBounds;
+                    break;
+                }
+            }
+            builtNow += LandmarkStageKit.PrewarmKind(l.Kind, bounds, budget - builtNow);
         }
 
         return builtNow;
@@ -337,7 +349,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
             if (!string.IsNullOrEmpty(kind) && !LandmarkStageKit.HasAllDamageStages(kind))
                 return false;
         }
-        return _landmarks.Count > 0;
+        return true;
     }
 
     /// <summary>Number of cached landmark damage-stage meshes (stages 1-3).</summary>
