@@ -1,11 +1,11 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, depth_draw_never, cull_disabled;
 
-// One logical 3D grid: at 1920x1080, pixel_size=3 yields 640x360 blocks (16:9).
-// The shell may also render the world into a low-res SubViewport (grid mode); in
-// that case the viewport is already small and we skip block sampling to avoid
-// double pixelation while keeping the same grade/haze/vignette finish.
-uniform int pixel_size : hint_range(1, 16) = 3;
+// Default 2x grid: 1280x720 renders the world at 640x360 and 1920x1080 at
+// 960x540 through the shell's PixelWorld SubViewport. When that low-res path is
+// active the post pass keeps grade/haze/vignette but skips block sampling to
+// avoid double pixelation.
+uniform int pixel_size : hint_range(1, 16) = 2;
 uniform int grid_scale = 1;
 uniform int treatment = 0;
 uniform float color_steps : hint_range(4.0, 48.0) = 32.0;

@@ -41,7 +41,7 @@ fog_sky_affect = 0.015
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_erduv"]
 render_priority = -1
 shader = ExtResource("3_4swda")
-shader_parameter/pixel_size = 3
+shader_parameter/pixel_size = 2
 shader_parameter/color_steps = 32.0
 shader_parameter/dither_strength = 0.06
 shader_parameter/contrast = 1.04
@@ -166,4 +166,4 @@ script = ExtResource("8_rain_vfx")
 [node name="RetroNeonCabShell" parent="." instance=ExtResource("5_vrua2")]
 KartPath = NodePath("../Kart")
 PostProcessMeshPath = NodePath("../Camera3D/MeshInstance3D")
-DefaultPixelation = 3
+DefaultPixelation = 2
