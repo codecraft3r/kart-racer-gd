@@ -1,6 +1,6 @@
 # PAIN TAXI — Visual Direction Proposal
 
-Status: proposal for the next visual pass  
+Status: first implementation pass landed on `codex/visual-quality-pass`; see [`visual-quality-pass-report.md`](visual-quality-pass-report.md) for shipped scope, measurements, fixes and remaining gaps  
 Goal: make the existing low-poly, low-resolution combat slice read as a deliberate, high-craft arcade game without adding expensive rendering work.
 
 ## Thesis: Neon Fare
