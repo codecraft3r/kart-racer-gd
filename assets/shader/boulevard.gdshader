@@ -29,9 +29,9 @@ void fragment() {
 		edge = max(edges.x, edges.y);
 		across = edges.x > edges.y ? rel.x : rel.y;
 	}
-	vec3 neon = mix(vec3(.028,.75,.99), vec3(1.,.036,.27), step(0.,across));
+	vec3 neon = mix(vec3(.024,.66,.90), vec3(.92,.05,.30), step(0.,across));
 	float line = 1. - smoothstep(.026, .032 + max(.01, fwidth(edge)), abs(edge - .2));
-	float curb = 1. / (1. + edge * (.55 + edge * .23));
+	float curb = 1. / (1. + edge * (.62 + edge * .24));
 	vec4 pools = texture(street_light_map, (world_pos.xz - map_bounds.xy) * map_bounds.z);
 
 	// Dry tire lanes: two worn tracks displace water and stay matte/darker.
@@ -44,20 +44,24 @@ void fragment() {
 	float wear = junction ? (.04 + .05 * shoulder) : (track_mask * .22 + shoulder * .03);
 	float polish = clamp(1.0 - wear, .74, 1.0);
 
-	vec3 bounce = neon * curb * .92 + pools.rgb * .40;
+	vec3 bounce = neon * curb * .72 + pools.rgb * .30;
 	float shade = pools.a * top;
 	// One aggregate sample in wet_surface already drives the grain; keep the
 	// tarmac base analytic so this pass adds only the basin lookup.
-	vec3 base = vec3(.057, .061, .113);
-	base *= 1.0 - shade * .50;
+	vec3 world_n = normalize((mat3(INV_VIEW_MATRIX) * NORMAL));
+	float fake_form = clamp(dot(world_n, normalize(vec3(0.18, 1.0, 0.10))), 0.0, 1.0);
+	float form = mix(0.90, 1.0, mix(top, fake_form, 0.35));
+	vec3 base = vec3(.046, .052, .094);
+	base *= 1.0 - shade * .54;
 	// Tire rubber darkens the surface slightly; puddles remain in wet_surface.
 	base *= mix(1.0, .86, wear);
+	base *= form;
 
 	ALBEDO = base;
 	SPECULAR = 0.;
 	ROUGHNESS = 1.;
 	vec3 reflected = wet_surface(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish);
-	vec3 markings = neon * (curb * .085 + line * .46);
-	vec3 street = pools.rgb * (.040 + .015 * (1.0 - daylight));
-	EMISSION = min((reflected + markings + street) * top, vec3(2.0));
+	vec3 markings = neon * (curb * .065 + line * .36);
+	vec3 street = pools.rgb * (.032 + .012 * (1.0 - daylight));
+	EMISSION = min((reflected + markings + street) * top, vec3(1.7));
 }

@@ -18,6 +18,7 @@ public partial class BumperCrate : Area3D, IDamageReceiver
     private bool _collected;
     private int _health = 18;
     private int _damageRootId = -1;
+    private ContactShadow _contactShadow;
 
     public bool IsAvailable => !_collected;
     public int DamageRootId => _damageRootId;
@@ -77,6 +78,10 @@ public partial class BumperCrate : Area3D, IDamageReceiver
         });
 
         BodyEntered += OnBodyEntered;
+
+        _contactShadow = ContactShadow.Create(1.0f, 0.9f);
+        AddChild(_contactShadow);
+        _contactShadow.SnapToFlat(GlobalPosition);
     }
 
     public override void _Process(double delta)
@@ -85,7 +90,10 @@ public partial class BumperCrate : Area3D, IDamageReceiver
             _visual.RotateY((float)delta * 1.4f);
 
         if (!_collected)
+        {
+            _contactShadow?.SnapToFlat(GlobalPosition);
             return;
+        }
 
         _respawnTimer -= (float)delta;
         if (_respawnTimer <= 0.0f)
@@ -120,6 +128,11 @@ public partial class BumperCrate : Area3D, IDamageReceiver
             _hitShape.SetDeferred(CollisionShape3D.PropertyName.Disabled, collected);
         if (_visual != null)
             _visual.Visible = !collected;
+        if (_contactShadow != null)
+        {
+            if (collected) _contactShadow.HideShadow();
+            else _contactShadow.SnapToFlat(GlobalPosition);
+        }
     }
 
     public DamageResult ApplyDamage(in HitInfo hit)

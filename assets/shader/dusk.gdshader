@@ -33,17 +33,17 @@ void sky() {
 	float cloud_cover = .80;
 	if (atmosphere == 0) {
 		// Four distinct bands: apricot horizon, vermilion, violet, midnight blue.
-		air = mix(vec3(1., .38, .29), vec3(.87, .085, .34), smoothstep(0., .19, h));
-		air = mix(air, vec3(.156, .083, .39), smoothstep(.09, .36, h));
-		air = mix(air, vec3(.01, .047, .20), smoothstep(.28, .62, h));
-		air += vec3(.56, .34, .04) * sunward + vec3(.31, .23, .015) * exp(-10. * abs(d - .115));
+		air = mix(vec3(.98, .36, .28), vec3(.80, .09, .32), smoothstep(0., .19, h));
+		air = mix(air, vec3(.14, .078, .34), smoothstep(.09, .36, h));
+		air = mix(air, vec3(.012, .042, .17), smoothstep(.28, .62, h));
+		air += vec3(.50, .30, .04) * sunward + vec3(.26, .20, .015) * exp(-10. * abs(d - .115));
 		// Broken, warm undersides above the bright side of the bay.
-		vec3 shadow = mix(vec3(.44,.037,.20), vec3(.043,.053,.20), smoothstep(.05,.39,h));
-		vec3 pink = mix(vec3(.98,.066,.216), vec3(.47,.03,.25), smoothstep(.17,.51,h));
-		vec3 fire = mix(vec3(1.,.19,.25), vec3(1.,.68,.14), sunward);
-		cloud = mix(shadow, pink, clamp(light * .55 + sunward * .66, 0., 1.));
-		cloud = mix(cloud, fire, light * (.27 + sunward * .57));
-		air += wisps * reach * vec3(.14,.025,.026);
+		vec3 shadow = mix(vec3(.40,.04,.18), vec3(.04,.05,.18), smoothstep(.05,.39,h));
+		vec3 pink = mix(vec3(.90,.09,.22), vec3(.42,.04,.23), smoothstep(.17,.51,h));
+		vec3 fire = mix(vec3(.98,.20,.24), vec3(1.,.66,.16), sunward);
+		cloud = mix(shadow, pink, clamp(light * .52 + sunward * .62, 0., 1.));
+		cloud = mix(cloud, fire, light * (.24 + sunward * .52));
+		air += wisps * reach * vec3(.12,.024,.024);
 		float radius = .125;
 		float disc = 1. - smoothstep(radius - .001, radius + .0015, d);
 		float y = (EYEDIR.y - sun.y) / radius;

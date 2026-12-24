@@ -16,6 +16,7 @@ public partial class WeaponPickup : Area3D, IDamageReceiver
     private float _respawnTimer;
     private int _health = 24;
     private int _damageRootId = -1;
+    private ContactShadow _contactShadow;
 
     public int DamageRootId => _damageRootId;
     public int PickupHealth => _health;
@@ -95,6 +96,11 @@ public partial class WeaponPickup : Area3D, IDamageReceiver
         _visual.AddChild(label);
 
         BodyEntered += OnBodyEntered;
+
+        _contactShadow = ContactShadow.Create(1.05f, 0.9f);
+        AddChild(_contactShadow);
+        // Placed at ground level by TrackBuilder; snap once.
+        _contactShadow.SnapToFlat(GlobalPosition);
     }
 
     public override void _Process(double delta)
@@ -117,6 +123,9 @@ public partial class WeaponPickup : Area3D, IDamageReceiver
         {
             _visual.RotateY(dt * 2.2f);
         }
+
+        // Keep shadow grounded if placement was deferred by the spawner.
+        _contactShadow?.SnapToFlat(GlobalPosition);
     }
 
     private bool IsAuthority => !Multiplayer.HasMultiplayerPeer() || Multiplayer.IsServer();
@@ -150,6 +159,11 @@ public partial class WeaponPickup : Area3D, IDamageReceiver
             _hitShape.SetDeferred(CollisionShape3D.PropertyName.Disabled, !available);
         SetDeferred(PropertyName.Monitoring, available);
         _respawnTimer = available ? 0.0f : RespawnTimeSeconds;
+        if (_contactShadow != null)
+        {
+            if (available) _contactShadow.SnapToFlat(GlobalPosition);
+            else _contactShadow.HideShadow();
+        }
     }
 
     /// <summary>
