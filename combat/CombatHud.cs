@@ -102,11 +102,13 @@ public partial class CombatHudDraw : Control
     private CombatTouchControls _touchControls;
     private float _hitConfirmTimer;
     private bool _hitConfirmLethal;
+    private float _firePulseTimer;
     private float _touchHintTimer;
     private bool _touchHintShown;
 
     public const float HitConfirmDuration = 0.18f;
     public const float TouchHintDuration = 4.5f;
+    public const float FirePulseDuration = 0.08f;
 
     // Cached strings/state to avoid per-frame allocations.
     private int _cachedMag = int.MinValue;
@@ -157,6 +159,8 @@ public partial class CombatHudDraw : Control
 
         if (_hitConfirmTimer > 0.0f)
             _hitConfirmTimer = Mathf.Max(0.0f, _hitConfirmTimer - dt);
+        if (_firePulseTimer > 0.0f)
+            _firePulseTimer = Mathf.Max(0.0f, _firePulseTimer - dt);
         if (_touchHintTimer > 0.0f)
             _touchHintTimer = Mathf.Max(0.0f, _touchHintTimer - dt);
 
@@ -205,6 +209,10 @@ public partial class CombatHudDraw : Control
         bool reloading,
         float spreadDegrees)
     {
+        // Subtle fire pulse when ammo count drops (shot fired).
+        if (_combatVisible && !reloading && !_reloading && magazine < _magazine && _magazine != int.MinValue)
+            _firePulseTimer = FirePulseDuration;
+
         _combatVisible = true;
         _solution = solution;
         _stats = stats;
@@ -236,6 +244,7 @@ public partial class CombatHudDraw : Control
         _cachedGadgetCooldownPct = int.MinValue;
         _stanceText = string.Empty;
         _cachedStance = (CombatStance)(-1);
+        _firePulseTimer = 0.0f;
     }
 
     public void ResetState()
@@ -244,6 +253,7 @@ public partial class CombatHudDraw : Control
         _breathTime = 0.0f;
         _touchHintTimer = 0.0f;
         _touchHintShown = false;
+        _firePulseTimer = 0.0f;
         ClearHitConfirmation();
     }
 
@@ -336,8 +346,9 @@ public partial class CombatHudDraw : Control
         ReticleState state = _solution.Reticle;
         float spread = Mathf.Clamp(_spreadDegrees, 0.0f, 12.0f);
         float hitT = _hitConfirmTimer > 0.0f ? Mathf.Clamp(_hitConfirmTimer / HitConfirmDuration, 0.0f, 1.0f) : 0.0f;
-        // Subtle fire/hit pop: expand on confirm then settle.
-        float pop = hitT * 5.0f;
+        float fireT = _firePulseTimer > 0.0f ? Mathf.Clamp(_firePulseTimer / FirePulseDuration, 0.0f, 1.0f) : 0.0f;
+        // Subtle fire/hit pop: expand on confirm/fire then settle.
+        float pop = (hitT * 5.0f) + (fireT * 3.0f);
         float radius = 16.0f + (spread * 1.8f) + breath + pop;
 
         switch (state)
@@ -536,46 +547,50 @@ public partial class CombatHudDraw : Control
 
     private void DrawTouchButton(Rect2 rect, string label, bool pressed, bool fire, Font font)
     {
-        Color bg = fire ? (pressed ? FireBgPressed : FireBg) : (pressed ? TouchBgPressed : TouchBg);
-        Color edge = fire ? (pressed ? FireEdgePressed : FireEdge) : (pressed ? TouchEdgePressed : TouchEdge);
+        Color bg = fire
+            ? (pressed ? new Color(1.0f, 0.31f, 0.39f, 0.52f) : new Color(0.24f, 0.05f, 0.09f, 0.82f))
+            : (pressed ? new Color(0.21f, 0.90f, 1.0f, 0.28f) : TouchBg);
+        Color edge = fire ? (pressed ? VisualTheme.WhiteHot : FireEdge) : (pressed ? TouchEdgePressed : TouchEdge);
         Color text = pressed ? TouchTextPressed : TouchText;
-        VisualTheme.DrawPanel(this, rect, bg, edge, fire ? 12.0f : 8.0f, fire ? 2.5f : 2.0f);
+        VisualTheme.DrawPanel(this, rect, bg, edge, fire ? 14.0f : 8.0f, fire ? 2.5f : 2.0f);
 
         // Corner notches for a game-styled control surface.
         float notch = Mathf.Min(10.0f, rect.Size.X * 0.12f);
         Vector2 tl = rect.Position;
         Vector2 br = rect.Position + rect.Size;
-        Color notchColor = new Color(edge, edge.A * 0.7f);
-        DrawLine(tl + new Vector2(6.0f, 6.0f), tl + new Vector2(6.0f + notch, 6.0f), notchColor, 1.4f, true);
-        DrawLine(tl + new Vector2(6.0f, 6.0f), tl + new Vector2(6.0f, 6.0f + notch), notchColor, 1.4f, true);
-        DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f + notch, 6.0f), notchColor, 1.4f, true);
-        DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f, 6.0f + notch), notchColor, 1.4f, true);
+        Color notchColor = new Color(edge, pressed ? 0.95f : 0.65f);
+        DrawLine(tl + new Vector2(6.0f, 6.0f), tl + new Vector2(6.0f + notch, 6.0f), notchColor, 1.5f, true);
+        DrawLine(tl + new Vector2(6.0f, 6.0f), tl + new Vector2(6.0f, 6.0f + notch), notchColor, 1.5f, true);
+        DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f + notch, 6.0f), notchColor, 1.5f, true);
+        DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f, 6.0f + notch), notchColor, 1.5f, true);
 
         if (fire)
         {
             // Unmistakable FIRE pad: crosshair mark + big label.
             Vector2 c = rect.GetCenter();
-            float r = Mathf.Min(rect.Size.X, rect.Size.Y) * 0.18f;
-            Color mark = new Color(edge, pressed ? 0.95f : 0.55f);
-            DrawArc(c + new Vector2(0, -8.0f), r, 0.0f, Mathf.Tau, 18, mark, 2.0f, true);
-            DrawLine(c + new Vector2(-r - 5.0f, -8.0f), c + new Vector2(-r + 3.0f, -8.0f), mark, 2.0f, true);
-            DrawLine(c + new Vector2(r - 3.0f, -8.0f), c + new Vector2(r + 5.0f, -8.0f), mark, 2.0f, true);
-            DrawLine(c + new Vector2(0, -8.0f - r - 5.0f), c + new Vector2(0, -8.0f - r + 3.0f), mark, 2.0f, true);
-            DrawLine(c + new Vector2(0, -8.0f + r - 3.0f), c + new Vector2(0, -8.0f + r + 5.0f), mark, 2.0f, true);
-            DrawCircle(c + new Vector2(0, -8.0f), 2.5f, mark);
+            float r = Mathf.Min(rect.Size.X, rect.Size.Y) * 0.20f;
+            Color mark = new Color(edge, pressed ? 1.0f : 0.72f);
+            // Outer ring makes it read as the primary action.
+            DrawArc(c + new Vector2(0, -10.0f), r + 8.0f, 0.0f, Mathf.Tau, 24, new Color(edge, pressed ? 0.38f : 0.18f), 2.0f, true);
+            DrawArc(c + new Vector2(0, -10.0f), r, 0.0f, Mathf.Tau, 20, mark, 2.4f, true);
+            DrawLine(c + new Vector2(-r - 7.0f, -10.0f), c + new Vector2(-r + 4.0f, -10.0f), mark, 2.2f, true);
+            DrawLine(c + new Vector2(r - 4.0f, -10.0f), c + new Vector2(r + 7.0f, -10.0f), mark, 2.2f, true);
+            DrawLine(c + new Vector2(0, -10.0f - r - 7.0f), c + new Vector2(0, -10.0f - r + 4.0f), mark, 2.2f, true);
+            DrawLine(c + new Vector2(0, -10.0f + r - 4.0f), c + new Vector2(0, -10.0f + r + 7.0f), mark, 2.2f, true);
+            DrawCircle(c + new Vector2(0, -10.0f), 3.0f, mark);
         }
         else
         {
             // Compact icon-like glyph for cab/reload/gadget strip.
             Vector2 iconCenter = new Vector2(rect.GetCenter().X, rect.Position.Y + rect.Size.Y * 0.36f);
-            Color icon = new Color(edge, pressed ? 0.95f : 0.62f);
+            Color icon = new Color(edge, pressed ? 1.0f : 0.68f);
             if (label == "CAB")
             {
                 // exit arrow + door
                 DrawLine(iconCenter + new Vector2(8, -6), iconCenter + new Vector2(-6, -6), icon, 2.0f, true);
                 DrawLine(iconCenter + new Vector2(-6, -6), iconCenter + new Vector2(-1, -11), icon, 2.0f, true);
                 DrawLine(iconCenter + new Vector2(-6, -6), iconCenter + new Vector2(-1, -1), icon, 2.0f, true);
-                DrawRect(new Rect2(iconCenter.X + 2, iconCenter.Y - 12, 8, 14), new Color(icon, icon.A * 0.6f), false, 1.6f);
+                DrawRect(new Rect2(iconCenter.X + 2, iconCenter.Y - 12, 8, 14), new Color(icon, icon.A * 0.7f), false, 1.6f);
             }
             else if (label == "RLD")
             {
@@ -593,16 +608,13 @@ public partial class CombatHudDraw : Control
             }
         }
 
-        int fontSize = Mathf.Clamp(Mathf.RoundToInt(rect.Size.Y * (fire ? 0.22f : 0.22f)), 12, fire ? 22 : 18);
-        float textY = rect.End.Y - (fire ? 16.0f : 12.0f);
+        int fontSize = Mathf.Clamp(Mathf.RoundToInt(rect.Size.Y * 0.20f), 12, fire ? 24 : 18);
+        float textY = rect.End.Y - (fire ? 18.0f : 12.0f);
         DrawString(font, new Vector2(rect.Position.X, textY), label, HorizontalAlignment.Center, rect.Size.X, fontSize, text);
 
-        if (pressed)
-        {
-            // Pressed-state inner bar gives immediate feedback without animation allocations.
-            Rect2 inner = new Rect2(rect.Position.X + 10.0f, rect.End.Y - 6.0f, rect.Size.X - 20.0f, 3.0f);
-            DrawRect(inner, new Color(edge, 0.85f));
-        }
+        // Strong pressed/idle contrast indicator.
+        Rect2 inner = new Rect2(rect.Position.X + 10.0f, rect.End.Y - 6.0f, rect.Size.X - 20.0f, 3.0f);
+        DrawRect(inner, new Color(edge, pressed ? 0.95f : 0.25f));
     }
     private void DrawReadout(Vector2 size)
     {
