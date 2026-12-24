@@ -525,8 +525,8 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         float dx = worldPoint.X - l.WorldPosition.X;
         float dz = worldPoint.Z - l.WorldPosition.Z;
         Vector3 local = new Vector3(c * dx - s * dz, worldPoint.Y - l.WorldPosition.Y, s * dx + c * dz);
-        float radius = type == DamageType.Explosive ? 4.2f : (type == DamageType.Pellet ? 1.4f : 2.6f);
-        radius += Mathf.Clamp(appliedDamage / 140f, 0f, 1.4f);
+        float radius = type == DamageType.Explosive ? 3.2f : (type == DamageType.Pellet ? 1.1f : 2.0f);
+        radius += Mathf.Clamp(appliedDamage / 180f, 0f, 1.0f);
         if (l.HitMaskCount <= 0 || radius >= l.HitRadius0 * 0.85f)
         {
             l.HitLocal1 = l.HitLocal0; l.HitRadius1 = l.HitRadius0;

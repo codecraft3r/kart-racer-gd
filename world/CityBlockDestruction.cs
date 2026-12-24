@@ -549,8 +549,8 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
             Mathf.Clamp(local.X, -VancouverMap.BuildingCollisionHalfX - 0.5f, VancouverMap.BuildingCollisionHalfX + 0.5f),
             Mathf.Clamp(local.Y, 0f, b.FullHeight),
             Mathf.Clamp(local.Z, -VancouverMap.BuildingCollisionHalfZ - 0.5f, VancouverMap.BuildingCollisionHalfZ + 0.5f));
-        float radius = type == DamageType.Explosive ? 3.8f : (type == DamageType.Pellet ? 1.2f : 2.2f);
-        radius += Mathf.Clamp(appliedDamage / 120f, 0f, 1.2f);
+        float radius = type == DamageType.Explosive ? 3.0f : (type == DamageType.Pellet ? 1.0f : 1.8f);
+        radius += Mathf.Clamp(appliedDamage / 160f, 0f, 1.0f);
         if (b.HitMaskCount <= 0 || radius >= b.HitRadius0 * 0.85f)
         {
             b.HitLocal1 = b.HitLocal0; b.HitRadius1 = b.HitRadius0;
