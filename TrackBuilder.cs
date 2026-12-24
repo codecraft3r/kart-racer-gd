@@ -300,6 +300,7 @@ public partial class TrackBuilder : Node3D
         lighting.Finish(this, _roadMaterial, _intersectionMaterial);
         GenerateCornerBeacons();
         GenerateTaxiStands();
+        ForegroundFraming.AddDefaultCity(this, _intersectionPositions, CityMinX(), CityMaxX(), CityMinZ(), CityMaxZ(), TrackWidth);
         FlushInstancedBatches();
         FlushSceneMeshBatches();
         GenerateNeonLandmarks();
@@ -623,6 +624,7 @@ public partial class TrackBuilder : Node3D
             AddChild(shop);
         }
         GenerateVancouverStreetSigns();
+        ForegroundFraming.AddVancouver(this, _vancouverMap);
 
         var collisionTriangles = new List<Vector3>(_vancouverMap.Buildings.Count * 12 + _vancouverMap.Boundary.Count * 6);
         var collisionInfos = new List<VancouverMap.BuildingCollisionInfo>(_vancouverMap.Buildings.Count);
