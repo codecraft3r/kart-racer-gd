@@ -268,9 +268,7 @@ public partial class CombatHudDraw : Control
             _cachedMag = _magazine;
             _cachedReserve = _reserve;
             _cachedReloading = _reloading;
-            _ammoText = _reloading
-                ? string.Concat(_magazine.ToString(), " / ", _reserve.ToString(), "  RELOADING")
-                : string.Concat(_magazine.ToString(), " / ", _reserve.ToString());
+            _ammoText = string.Concat(_magazine.ToString(), " / ", _reserve.ToString());
         }
 
         int cooldownPct = Mathf.Clamp(Mathf.RoundToInt(_gadgetCooldown01 * 100.0f), 0, 100);
@@ -616,7 +614,7 @@ public partial class CombatHudDraw : Control
             return;
 
         // Bottom-right weapon/ammo cluster, sitting above the speedometer.
-        float panelWidth = 292.0f;
+        float panelWidth = 316.0f;
         float panelHeight = 92.0f;
         float marginRight = 28.0f;
         float marginBottom = 306.0f;
@@ -641,15 +639,17 @@ public partial class CombatHudDraw : Control
         string ammo = string.IsNullOrEmpty(_ammoText) ? "-- / --" : _ammoText;
         Color ammoColor = _reloading ? Amber : TextMain;
         DrawString(font, new Vector2(x + 12.0f, y + 60.0f), ammo, HorizontalAlignment.Left, 190.0f, 34, ammoColor);
+        if (_reloading)
+            DrawString(font, new Vector2(x + 12.0f, y + 78.0f), "RELOADING", HorizontalAlignment.Left, 150.0f, 12, Amber);
 
         // Gadget status (compact, right side).
         string gadget = string.IsNullOrEmpty(_gadgetText) ? "GADGET 0" : _gadgetText;
-        DrawString(font, new Vector2(x + 184.0f, y + 44.0f), gadget, HorizontalAlignment.Left, 96.0f, 11, TextDim);
+        DrawString(font, new Vector2(x + 204.0f, y + 44.0f), gadget, HorizontalAlignment.Left, 100.0f, 11, TextDim);
 
         // Gadget recharge bar.
-        float barX = x + 184.0f;
+        float barX = x + 204.0f;
         float barY = y + 52.0f;
-        float barW = 92.0f;
+        float barW = 98.0f;
         float barH = 4.0f;
         DrawRect(new Rect2(barX, barY, barW, barH), new Color(1.0f, 1.0f, 1.0f, 0.10f));
         float fill = 1.0f - Mathf.Clamp(_gadgetCooldown01, 0.0f, 1.0f);
