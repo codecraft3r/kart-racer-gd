@@ -146,16 +146,21 @@ internal static class CityBlockKit
     {
         Palette p = s.Pal;
         float h = s.Top;
-        float mid = Mathf.Lerp(fromY, h, 0.62f);
-        // Lower body darker, upper body slightly lighter for a clear value block.
+        float mid = Mathf.Lerp(fromY, h, 0.58f);
+        float cap = Mathf.Max(fromY + 0.8f, h - 1.15f);
+        // Lower body darker, middle lighter, top cap darker again for a readable value stack.
         b.Wall(Side.Front, -s.Hw, s.Hw, fromY, mid, p.WallDark, p.WallShade);
-        b.Wall(Side.Front, -s.Hw, s.Hw, mid, h, p.WallShade, p.WallLight);
+        b.Wall(Side.Front, -s.Hw, s.Hw, mid, cap, p.WallShade, p.WallLight);
+        b.Wall(Side.Front, -s.Hw, s.Hw, cap, h, p.WallShade * 0.92f, p.Wall * 0.88f);
         b.Wall(Side.Back, s.Hw, -s.Hw, fromY, mid, p.WallDark, p.WallShade * 0.96f);
-        b.Wall(Side.Back, s.Hw, -s.Hw, mid, h, p.WallShade, p.Wall);
-        b.Wall(Side.Left, -s.Hd, s.Hd, fromY, mid, p.WallShade * 0.92f, p.Wall * 0.96f);
-        b.Wall(Side.Left, -s.Hd, s.Hd, mid, h, p.Wall * 0.96f, p.WallLight * 0.96f);
-        b.Wall(Side.Right, s.Hd, -s.Hd, fromY, mid, p.WallShade * 0.92f, p.Wall * 0.96f);
-        b.Wall(Side.Right, s.Hd, -s.Hd, mid, h, p.Wall * 0.96f, p.WallLight * 0.96f);
+        b.Wall(Side.Back, s.Hw, -s.Hw, mid, cap, p.WallShade, p.Wall);
+        b.Wall(Side.Back, s.Hw, -s.Hw, cap, h, p.WallShade * 0.90f, p.Wall * 0.86f);
+        b.Wall(Side.Left, -s.Hd, s.Hd, fromY, mid, p.WallShade * 0.90f, p.Wall * 0.94f);
+        b.Wall(Side.Left, -s.Hd, s.Hd, mid, cap, p.Wall * 0.94f, p.WallLight * 0.94f);
+        b.Wall(Side.Left, -s.Hd, s.Hd, cap, h, p.WallShade * 0.88f, p.Wall * 0.86f);
+        b.Wall(Side.Right, s.Hd, -s.Hd, fromY, mid, p.WallShade * 0.90f, p.Wall * 0.94f);
+        b.Wall(Side.Right, s.Hd, -s.Hd, mid, cap, p.Wall * 0.94f, p.WallLight * 0.94f);
+        b.Wall(Side.Right, s.Hd, -s.Hd, cap, h, p.WallShade * 0.88f, p.Wall * 0.86f);
         // Roof deck inside the parapet.
         b.QuadN(new Vector3(-s.Hw, h, -s.Hd), new Vector3(s.Hw, h, -s.Hd),
             new Vector3(s.Hw, h, s.Hd), new Vector3(-s.Hw, h, s.Hd), Vector3.Up,
@@ -362,6 +367,22 @@ internal static class CityBlockKit
             b.Box(new Vector3(-s.Hw - 0.05f, y - 0.15f, -s.Hd - 0.05f), new Vector3(s.Hw + 0.05f, y + 0.02f, s.Hd + 0.05f),
                 p.AccentDark, p.Accent, p.Accent);
         }
+
+        // Strong top cornice band: reads as a value cap and groups the silhouette.
+        float topBandY = s.Top - 0.34f;
+        b.Box(new Vector3(-s.Hw - 0.07f, topBandY, -s.Hd - 0.07f), new Vector3(s.Hw + 0.07f, topBandY + 0.22f, s.Hd + 0.07f),
+            p.TrimDark, p.Trim, p.AccentDark);
+        // Family-specific mid-face sign/awning band on the front for storefront/civic families.
+        if (s.Id is 0 or 1 or 2 or 4 or 5)
+        {
+            float bandY = s.Ground + s.FloorH * 0.55f;
+            float bandH = 0.34f;
+            float bandW = s.Hw * 0.72f;
+            Color band = (s.Id % 2 == 0) ? p.AwningDark : p.AccentDark;
+            Color band2 = (s.Id % 2 == 0) ? p.Awning : p.Accent;
+            b.Box(new Vector3(-bandW, bandY, -s.Hd - 0.10f), new Vector3(bandW, bandY + bandH, -s.Hd + 0.02f),
+                band, band2, band);
+        }
         Side[] faces = { Side.Front, Side.Back, Side.Left, Side.Right };
         for (int sideIndex = 0; sideIndex < faces.Length; sideIndex++)
         {
@@ -390,6 +411,19 @@ internal static class CityBlockKit
                     float u = cols == 1 ? 0f : -usable + 2f * usable * c / (cols - 1);
                     // Fins own the outer columns on narrow facades.
                     if (s.CenterFin && front && cols % 2 == 1 && c == cols / 2) continue;
+                    // Grouped facade rhythm: some families use paired bays / solid piers.
+                    bool groupedBlank = false;
+                    if (s.Id is 5 or 7 or 9 or 11)
+                        groupedBlank = (f % 2 == 0) && (c == 0 || c == cols - 1) && cols > 2;
+                    else if (s.Id is 1 or 3)
+                        groupedBlank = front && (f % 2 == 1) && (c % 2 == 1);
+                    if (groupedBlank)
+                    {
+                        // Solid spandrel panel keeps value mass without a bright window.
+                        b.Panel(side, u, sill - 0.06f, ww + 0.28f, wh + 0.18f, 0.03f, p.WallShade, p.WallDark);
+                        b.Panel(side, u, sill + wh * 0.45f, ww * 0.55f, 0.10f, 0.04f, p.AccentDark, p.Accent);
+                        continue;
+                    }
                     bool lit = IsLit(s.Id, f, c, sideIndex);
                     AddWindow(b, s, side, u, sill, ww, wh, lit);
                     if (flank && !s.Eyebrows)
@@ -481,18 +515,29 @@ internal static class CityBlockKit
 
     private static bool IsLit(int id, int floor, int cell, int face)
     {
-        // Cluster lights into a few floor/column runs per facade so buildings read
-        // as occupied blocks, not a uniform grid. Higher floors stay calmer.
-        int seed = id * 131 + face * 17;
-        int band = (floor + (seed & 3)) / 2;
-        int cluster = (seed >> 3) + band * 5 + (cell / 2);
-        int h = (cluster ^ (cluster >> 2)) * 13 + cell * 3 + floor * 7;
-        bool on = ((h >> 1) & 7) < 3;
-        // A small anchor cluster near the middle keeps the facade alive.
-        bool anchor = floor % 3 == 1 && (cell == 1 || cell == 2) && ((id + face) % 3 == 0);
-        // Thin out top floors to reduce equal bright density.
-        if (floor > 4 && ((id + floor + cell) % 3 == 0)) on = false;
-        return on || anchor;
+        // Cluster lights into a few occupied blocks per facade instead of a uniform grid.
+        // The pattern is deterministic per building/face so batches stay stable.
+        int seed = id * 131 + face * 37;
+        int blockX = cell / 2;
+        int blockY = floor / 2;
+        int cluster = (seed >> 2) + blockX * 7 + blockY * 11;
+        int h = (cluster ^ (cluster >> 3)) * 17 + (seed & 7);
+
+        // Base: only some blocks are active.
+        bool activeBlock = ((h >> 1) & 7) < 2;
+        // Within an active block, light most windows to form a readable patch.
+        bool inBlock = activeBlock && (((h + cell + floor) & 3) != 0);
+        // One small anchor strip keeps very dark facades legible.
+        bool anchor = !activeBlock && floor == 1 && blockX == ((seed >> 4) & 1) && (cell % 2 == 0) && ((id + face) % 2 == 0);
+
+        // Upper floors are calmer and darker; top bands read as silhouette/value blocks.
+        if (floor >= 4) inBlock = inBlock && ((h + floor) & 3) == 0;
+        if (floor >= 6) inBlock = false;
+
+        // Keep some family variation: office/lilac towers are sparser, storefronts warmer.
+        if (id is 7 or 9 or 11) inBlock = inBlock && ((cell + floor + id) % 3 != 0);
+
+        return inBlock || anchor;
     }
 
     private static void AddWindow(KitBrush b, Spec s, Side side, float u, float sill, float w, float h, bool lit)
@@ -942,74 +987,74 @@ internal static class CityBlockKit
     {
         public static Palette Pink() => new()
         {
-            // Warm storefront family: dusty rose body, cream trim, controlled neon.
-            Wall = new Color(0.90f, 0.68f, 0.72f), WallLight = new Color(0.97f, 0.80f, 0.82f), WallDark = new Color(0.66f, 0.44f, 0.50f), WallShade = new Color(0.78f, 0.56f, 0.62f),
-            Accent = new Color(0.82f, 0.46f, 0.52f), AccentLight = new Color(0.92f, 0.62f, 0.64f), AccentDark = new Color(0.56f, 0.30f, 0.38f),
-            Trim = new Color(0.94f, 0.89f, 0.82f), TrimLight = new Color(0.98f, 0.95f, 0.90f), TrimDark = new Color(0.72f, 0.64f, 0.60f),
-            Fin = new Color(0.92f, 0.76f, 0.78f), FinLight = new Color(0.98f, 0.88f, 0.88f), FinDark = new Color(0.70f, 0.50f, 0.56f),
-            Roof = new Color(0.62f, 0.42f, 0.50f), RoofDark = new Color(0.46f, 0.30f, 0.38f),
-            NeonA = new Color(0.34f, 0.92f, 0.94f), NeonB = new Color(0.96f, 0.42f, 0.68f),
-            Glass = new Color(0.96f, 0.80f, 0.52f), GlassDark = new Color(0.54f, 0.30f, 0.22f, 0.22f),
-            GlassOff = new Color(0.20f, 0.24f, 0.42f), GlassOffDark = new Color(0.08f, 0.10f, 0.22f),
-            ShopGlass = new Color(0.94f, 0.72f, 0.46f), ShopGlassDark = new Color(0.40f, 0.22f, 0.16f, 0.28f),
-            Door = new Color(0.58f, 0.54f, 0.48f), DoorDark = new Color(0.24f, 0.18f, 0.16f),
-            Awning = new Color(0.88f, 0.56f, 0.64f), AwningDark = new Color(0.64f, 0.38f, 0.48f), AwningStripe = new Color(0.96f, 0.92f, 0.86f),
-            Ink = new Color(0.10f, 0.06f, 0.14f), InkLight = new Color(0.22f, 0.14f, 0.28f), Base = new Color(0.46f, 0.30f, 0.36f),
-            SignLit = new Color(0.98f, 0.86f, 0.58f),
+            // Storefront family: dusty rose body, cream trim, warm shop windows.
+            Wall = new Color(0.84f, 0.64f, 0.66f), WallLight = new Color(0.90f, 0.74f, 0.74f), WallDark = new Color(0.58f, 0.40f, 0.45f), WallShade = new Color(0.72f, 0.52f, 0.56f),
+            Accent = new Color(0.74f, 0.42f, 0.48f), AccentLight = new Color(0.86f, 0.58f, 0.60f), AccentDark = new Color(0.50f, 0.28f, 0.34f),
+            Trim = new Color(0.90f, 0.84f, 0.78f), TrimLight = new Color(0.96f, 0.92f, 0.86f), TrimDark = new Color(0.66f, 0.58f, 0.54f),
+            Fin = new Color(0.86f, 0.70f, 0.72f), FinLight = new Color(0.94f, 0.82f, 0.82f), FinDark = new Color(0.62f, 0.44f, 0.50f),
+            Roof = new Color(0.54f, 0.38f, 0.44f), RoofDark = new Color(0.40f, 0.27f, 0.33f),
+            NeonA = new Color(0.30f, 0.78f, 0.82f), NeonB = new Color(0.86f, 0.40f, 0.60f),
+            Glass = new Color(0.88f, 0.72f, 0.46f), GlassDark = new Color(0.46f, 0.28f, 0.20f, 0.22f),
+            GlassOff = new Color(0.28f, 0.30f, 0.38f), GlassOffDark = new Color(0.16f, 0.16f, 0.24f),
+            ShopGlass = new Color(0.90f, 0.68f, 0.42f), ShopGlassDark = new Color(0.38f, 0.22f, 0.16f, 0.28f),
+            Door = new Color(0.56f, 0.52f, 0.46f), DoorDark = new Color(0.22f, 0.17f, 0.15f),
+            Awning = new Color(0.78f, 0.46f, 0.52f), AwningDark = new Color(0.56f, 0.32f, 0.40f), AwningStripe = new Color(0.92f, 0.86f, 0.78f),
+            Ink = new Color(0.10f, 0.06f, 0.13f), InkLight = new Color(0.20f, 0.13f, 0.24f), Base = new Color(0.40f, 0.28f, 0.32f),
+            SignLit = new Color(0.96f, 0.82f, 0.54f),
         };
 
         public static Palette Mint() => new()
         {
-            // Cool civic family: sea-glass body, pale trim, restrained cyan.
-            Wall = new Color(0.66f, 0.84f, 0.80f), WallLight = new Color(0.80f, 0.94f, 0.90f), WallDark = new Color(0.44f, 0.62f, 0.60f), WallShade = new Color(0.56f, 0.74f, 0.72f),
-            Accent = new Color(0.42f, 0.70f, 0.68f), AccentLight = new Color(0.60f, 0.84f, 0.80f), AccentDark = new Color(0.28f, 0.50f, 0.50f),
-            Trim = new Color(0.92f, 0.94f, 0.92f), TrimLight = new Color(0.98f, 0.99f, 0.98f), TrimDark = new Color(0.70f, 0.76f, 0.74f),
-            Fin = new Color(0.74f, 0.90f, 0.86f), FinLight = new Color(0.86f, 0.96f, 0.94f), FinDark = new Color(0.50f, 0.68f, 0.66f),
-            Roof = new Color(0.46f, 0.62f, 0.62f), RoofDark = new Color(0.34f, 0.48f, 0.48f),
-            NeonA = new Color(0.94f, 0.46f, 0.72f), NeonB = new Color(0.40f, 0.88f, 0.92f),
-            Glass = new Color(0.94f, 0.82f, 0.58f), GlassDark = new Color(0.48f, 0.30f, 0.24f, 0.22f),
-            GlassOff = new Color(0.18f, 0.28f, 0.44f), GlassOffDark = new Color(0.07f, 0.12f, 0.22f),
-            ShopGlass = new Color(0.92f, 0.74f, 0.52f), ShopGlassDark = new Color(0.36f, 0.22f, 0.18f, 0.28f),
-            Door = new Color(0.60f, 0.58f, 0.52f), DoorDark = new Color(0.24f, 0.20f, 0.16f),
-            Awning = new Color(0.52f, 0.76f, 0.74f), AwningDark = new Color(0.34f, 0.56f, 0.56f), AwningStripe = new Color(0.94f, 0.96f, 0.94f),
-            Ink = new Color(0.06f, 0.12f, 0.16f), InkLight = new Color(0.14f, 0.26f, 0.30f), Base = new Color(0.32f, 0.48f, 0.48f),
-            SignLit = new Color(0.98f, 0.88f, 0.60f),
+            // Civic family: sea-glass body, pale trim, restrained cyan accents.
+            Wall = new Color(0.60f, 0.74f, 0.72f), WallLight = new Color(0.72f, 0.84f, 0.82f), WallDark = new Color(0.40f, 0.54f, 0.54f), WallShade = new Color(0.50f, 0.64f, 0.64f),
+            Accent = new Color(0.38f, 0.60f, 0.60f), AccentLight = new Color(0.54f, 0.74f, 0.72f), AccentDark = new Color(0.26f, 0.44f, 0.44f),
+            Trim = new Color(0.86f, 0.88f, 0.86f), TrimLight = new Color(0.94f, 0.96f, 0.94f), TrimDark = new Color(0.62f, 0.68f, 0.66f),
+            Fin = new Color(0.66f, 0.80f, 0.78f), FinLight = new Color(0.78f, 0.88f, 0.86f), FinDark = new Color(0.44f, 0.60f, 0.58f),
+            Roof = new Color(0.40f, 0.54f, 0.54f), RoofDark = new Color(0.30f, 0.42f, 0.42f),
+            NeonA = new Color(0.78f, 0.44f, 0.62f), NeonB = new Color(0.36f, 0.76f, 0.80f),
+            Glass = new Color(0.86f, 0.74f, 0.52f), GlassDark = new Color(0.42f, 0.28f, 0.22f, 0.22f),
+            GlassOff = new Color(0.24f, 0.32f, 0.40f), GlassOffDark = new Color(0.14f, 0.18f, 0.24f),
+            ShopGlass = new Color(0.84f, 0.68f, 0.48f), ShopGlassDark = new Color(0.34f, 0.22f, 0.18f, 0.28f),
+            Door = new Color(0.56f, 0.54f, 0.48f), DoorDark = new Color(0.22f, 0.18f, 0.15f),
+            Awning = new Color(0.46f, 0.66f, 0.64f), AwningDark = new Color(0.30f, 0.48f, 0.48f), AwningStripe = new Color(0.90f, 0.92f, 0.90f),
+            Ink = new Color(0.06f, 0.11f, 0.14f), InkLight = new Color(0.14f, 0.24f, 0.28f), Base = new Color(0.28f, 0.42f, 0.42f),
+            SignLit = new Color(0.94f, 0.84f, 0.58f),
         };
 
         public static Palette Peach() => new()
         {
-            // Sun-baked hotel family: apricot plaster, terracotta accents, warm signs.
-            Wall = new Color(0.92f, 0.74f, 0.62f), WallLight = new Color(0.98f, 0.86f, 0.74f), WallDark = new Color(0.72f, 0.52f, 0.42f), WallShade = new Color(0.82f, 0.64f, 0.52f),
-            Accent = new Color(0.84f, 0.54f, 0.40f), AccentLight = new Color(0.94f, 0.70f, 0.56f), AccentDark = new Color(0.60f, 0.36f, 0.28f),
-            Trim = new Color(0.96f, 0.90f, 0.80f), TrimLight = new Color(0.99f, 0.96f, 0.90f), TrimDark = new Color(0.76f, 0.66f, 0.58f),
-            Fin = new Color(0.96f, 0.80f, 0.68f), FinLight = new Color(0.99f, 0.90f, 0.82f), FinDark = new Color(0.74f, 0.56f, 0.46f),
-            Roof = new Color(0.68f, 0.48f, 0.40f), RoofDark = new Color(0.50f, 0.36f, 0.30f),
-            NeonA = new Color(0.36f, 0.88f, 0.94f), NeonB = new Color(0.96f, 0.56f, 0.34f),
-            Glass = new Color(0.96f, 0.80f, 0.50f), GlassDark = new Color(0.56f, 0.30f, 0.20f, 0.22f),
-            GlassOff = new Color(0.22f, 0.22f, 0.42f), GlassOffDark = new Color(0.09f, 0.09f, 0.22f),
-            ShopGlass = new Color(0.94f, 0.72f, 0.44f), ShopGlassDark = new Color(0.42f, 0.22f, 0.14f, 0.28f),
-            Door = new Color(0.62f, 0.54f, 0.46f), DoorDark = new Color(0.28f, 0.20f, 0.14f),
-            Awning = new Color(0.90f, 0.62f, 0.48f), AwningDark = new Color(0.68f, 0.42f, 0.32f), AwningStripe = new Color(0.98f, 0.92f, 0.82f),
-            Ink = new Color(0.16f, 0.07f, 0.06f), InkLight = new Color(0.30f, 0.15f, 0.12f), Base = new Color(0.50f, 0.34f, 0.28f),
-            SignLit = new Color(0.98f, 0.88f, 0.62f),
+            // Hotel family: apricot plaster, terracotta accents, warm signage.
+            Wall = new Color(0.86f, 0.70f, 0.58f), WallLight = new Color(0.94f, 0.80f, 0.68f), WallDark = new Color(0.64f, 0.46f, 0.38f), WallShade = new Color(0.76f, 0.58f, 0.48f),
+            Accent = new Color(0.76f, 0.48f, 0.36f), AccentLight = new Color(0.88f, 0.64f, 0.50f), AccentDark = new Color(0.54f, 0.32f, 0.26f),
+            Trim = new Color(0.92f, 0.86f, 0.76f), TrimLight = new Color(0.98f, 0.94f, 0.86f), TrimDark = new Color(0.70f, 0.60f, 0.52f),
+            Fin = new Color(0.90f, 0.74f, 0.62f), FinLight = new Color(0.96f, 0.86f, 0.76f), FinDark = new Color(0.68f, 0.50f, 0.42f),
+            Roof = new Color(0.60f, 0.42f, 0.36f), RoofDark = new Color(0.44f, 0.32f, 0.27f),
+            NeonA = new Color(0.32f, 0.76f, 0.82f), NeonB = new Color(0.90f, 0.52f, 0.32f),
+            Glass = new Color(0.88f, 0.72f, 0.46f), GlassDark = new Color(0.48f, 0.28f, 0.20f, 0.22f),
+            GlassOff = new Color(0.30f, 0.28f, 0.36f), GlassOffDark = new Color(0.16f, 0.14f, 0.22f),
+            ShopGlass = new Color(0.88f, 0.66f, 0.42f), ShopGlassDark = new Color(0.40f, 0.22f, 0.14f, 0.28f),
+            Door = new Color(0.58f, 0.50f, 0.42f), DoorDark = new Color(0.26f, 0.18f, 0.13f),
+            Awning = new Color(0.82f, 0.56f, 0.44f), AwningDark = new Color(0.60f, 0.38f, 0.30f), AwningStripe = new Color(0.94f, 0.88f, 0.78f),
+            Ink = new Color(0.14f, 0.07f, 0.06f), InkLight = new Color(0.28f, 0.14f, 0.12f), Base = new Color(0.44f, 0.30f, 0.25f),
+            SignLit = new Color(0.96f, 0.84f, 0.58f),
         };
 
         public static Palette Lilac() => new()
         {
-            // Night office family: muted lavender body, cool trim, sparse neon.
-            Wall = new Color(0.72f, 0.68f, 0.86f), WallLight = new Color(0.84f, 0.80f, 0.94f), WallDark = new Color(0.50f, 0.46f, 0.68f), WallShade = new Color(0.62f, 0.58f, 0.78f),
-            Accent = new Color(0.56f, 0.48f, 0.80f), AccentLight = new Color(0.70f, 0.62f, 0.92f), AccentDark = new Color(0.38f, 0.32f, 0.60f),
-            Trim = new Color(0.92f, 0.90f, 0.96f), TrimLight = new Color(0.98f, 0.97f, 0.99f), TrimDark = new Color(0.72f, 0.68f, 0.80f),
-            Fin = new Color(0.80f, 0.76f, 0.92f), FinLight = new Color(0.90f, 0.88f, 0.98f), FinDark = new Color(0.56f, 0.50f, 0.74f),
-            Roof = new Color(0.54f, 0.48f, 0.72f), RoofDark = new Color(0.38f, 0.34f, 0.56f),
-            NeonA = new Color(0.38f, 0.90f, 0.94f), NeonB = new Color(0.94f, 0.48f, 0.72f),
-            Glass = new Color(0.96f, 0.82f, 0.56f), GlassDark = new Color(0.52f, 0.30f, 0.22f, 0.22f),
-            GlassOff = new Color(0.20f, 0.26f, 0.46f), GlassOffDark = new Color(0.08f, 0.11f, 0.24f),
-            ShopGlass = new Color(0.94f, 0.76f, 0.50f), ShopGlassDark = new Color(0.40f, 0.22f, 0.16f, 0.28f),
-            Door = new Color(0.60f, 0.58f, 0.54f), DoorDark = new Color(0.24f, 0.20f, 0.18f),
-            Awning = new Color(0.66f, 0.58f, 0.86f), AwningDark = new Color(0.46f, 0.38f, 0.66f), AwningStripe = new Color(0.96f, 0.94f, 0.98f),
-            Ink = new Color(0.10f, 0.08f, 0.22f), InkLight = new Color(0.22f, 0.18f, 0.38f), Base = new Color(0.36f, 0.30f, 0.50f),
-            SignLit = new Color(0.98f, 0.88f, 0.64f),
+            // Office family: muted lavender body, cool trim, sparse warm windows.
+            Wall = new Color(0.66f, 0.64f, 0.76f), WallLight = new Color(0.76f, 0.74f, 0.84f), WallDark = new Color(0.44f, 0.42f, 0.58f), WallShade = new Color(0.56f, 0.54f, 0.68f),
+            Accent = new Color(0.50f, 0.44f, 0.70f), AccentLight = new Color(0.64f, 0.58f, 0.82f), AccentDark = new Color(0.34f, 0.30f, 0.52f),
+            Trim = new Color(0.86f, 0.84f, 0.90f), TrimLight = new Color(0.94f, 0.93f, 0.96f), TrimDark = new Color(0.64f, 0.62f, 0.72f),
+            Fin = new Color(0.72f, 0.70f, 0.82f), FinLight = new Color(0.84f, 0.82f, 0.90f), FinDark = new Color(0.50f, 0.46f, 0.64f),
+            Roof = new Color(0.46f, 0.42f, 0.60f), RoofDark = new Color(0.34f, 0.30f, 0.48f),
+            NeonA = new Color(0.34f, 0.76f, 0.82f), NeonB = new Color(0.82f, 0.44f, 0.64f),
+            Glass = new Color(0.86f, 0.74f, 0.52f), GlassDark = new Color(0.44f, 0.28f, 0.20f, 0.22f),
+            GlassOff = new Color(0.26f, 0.28f, 0.40f), GlassOffDark = new Color(0.14f, 0.16f, 0.26f),
+            ShopGlass = new Color(0.84f, 0.68f, 0.46f), ShopGlassDark = new Color(0.36f, 0.22f, 0.16f, 0.28f),
+            Door = new Color(0.56f, 0.54f, 0.50f), DoorDark = new Color(0.22f, 0.18f, 0.17f),
+            Awning = new Color(0.58f, 0.52f, 0.76f), AwningDark = new Color(0.40f, 0.34f, 0.58f), AwningStripe = new Color(0.92f, 0.90f, 0.94f),
+            Ink = new Color(0.09f, 0.08f, 0.18f), InkLight = new Color(0.20f, 0.17f, 0.34f), Base = new Color(0.32f, 0.28f, 0.44f),
+            SignLit = new Color(0.94f, 0.84f, 0.60f),
         };
     }
 }

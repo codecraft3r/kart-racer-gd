@@ -13,25 +13,25 @@ internal static class PlazaArcade
     private const float H = 7.0f;
 
     // Deep-blue / plum stucco body with warm trim for long-range contrast.
-    private static readonly Color Stucco = new(0.16f, 0.18f, 0.44f);
-    private static readonly Color StuccoLight = new(0.28f, 0.24f, 0.56f);
-    private static readonly Color StuccoDark = new(0.10f, 0.10f, 0.28f);
-    private static readonly Color Plum = new(0.34f, 0.12f, 0.36f);
-    private static readonly Color PlumDark = new(0.20f, 0.07f, 0.22f);
-    private static readonly Color Trim = new(0.98f, 0.92f, 0.78f);
-    private static readonly Color Coral = new(0.96f, 0.44f, 0.48f);
-    private static readonly Color Rose = new(0.82f, 0.26f, 0.46f);
-    private static readonly Color Ink = new(0.10f, 0.05f, 0.16f);
-    private static readonly Color Cyan = new(0.34f, 0.97f, 1.00f);
-    private static readonly Color Pink = new(1.00f, 0.36f, 0.74f);
-    private static readonly Color Amber = new(1.00f, 0.72f, 0.30f);
-    private static readonly Color Sunset = new(1.00f, 0.42f, 0.26f);
+    private static readonly Color Stucco = new(0.15f, 0.17f, 0.38f);
+    private static readonly Color StuccoLight = new(0.24f, 0.22f, 0.48f);
+    private static readonly Color StuccoDark = new(0.09f, 0.10f, 0.24f);
+    private static readonly Color Plum = new(0.30f, 0.12f, 0.32f);
+    private static readonly Color PlumDark = new(0.18f, 0.07f, 0.20f);
+    private static readonly Color Trim = new(0.94f, 0.88f, 0.74f);
+    private static readonly Color Coral = new(0.86f, 0.42f, 0.44f);
+    private static readonly Color Rose = new(0.74f, 0.26f, 0.42f);
+    private static readonly Color Ink = new(0.09f, 0.05f, 0.14f);
+    private static readonly Color Cyan = new(0.32f, 0.84f, 0.88f);
+    private static readonly Color Pink = new(0.90f, 0.36f, 0.66f);
+    private static readonly Color Amber = new(0.94f, 0.68f, 0.32f);
+    private static readonly Color Sunset = new(0.92f, 0.42f, 0.28f);
     private static readonly Color Vinyl = new(0.08f, 0.06f, 0.12f);
     // Glowing window tones (read as lit glass at driving distance).
-    private static readonly Color GlassLow = new(0.18f, 0.92f, 0.98f);
-    private static readonly Color GlassHigh = new(0.78f, 1.00f, 0.96f);
-    private static readonly Color GlassWarmLow = new(1.00f, 0.42f, 0.62f);
-    private static readonly Color GlassWarmHigh = new(1.00f, 0.86f, 0.62f);
+    private static readonly Color GlassLow = new(0.20f, 0.78f, 0.84f);
+    private static readonly Color GlassHigh = new(0.70f, 0.92f, 0.88f);
+    private static readonly Color GlassWarmLow = new(0.90f, 0.44f, 0.56f);
+    private static readonly Color GlassWarmHigh = new(0.96f, 0.80f, 0.58f);
 
     internal static ArrayMesh Build()
     {
