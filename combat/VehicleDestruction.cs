@@ -328,6 +328,18 @@ public sealed class VehicleDestruction
         if (stage == VehicleDestructionStage.Wrecked)
             return PartMask;
         int forced = 0;
+        // Stage 2 (Stripped) should read as a broken silhouette without erasing
+        // hit-localization: force the roof sign (big top silhouette) and any
+        // already-stressed shell/glass pieces, but keep front/rear/side choice
+        // driven by the recorded impact stress.
+        if (stage >= VehicleDestructionStage.Stripped)
+            forced |= (int)VehicleDamagePart.RoofSign;
+        if (stage >= VehicleDestructionStage.Cracked)
+        {
+            for (int part = 7; part <= 11; part++)
+                if (_stress[part] >= 20)
+                    forced |= 1 << part;
+        }
         for (int part = 1; part <= 11; part++)
             if (_stress[part] >= 35)
                 forced |= 1 << part;

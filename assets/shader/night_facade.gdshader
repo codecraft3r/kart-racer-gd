@@ -153,19 +153,24 @@ vec3 apply_hit_damage_n(vec3 base, vec3 lp, vec4 hit, float seed, float dmg) {
 	float nd = length(d) / max(hit.w, 0.001);
 	float falloff = 1.0 - smoothstep(0.0, 1.0, nd);
 	if (falloff <= 0.001) return base;
+	float n0 = noise3n(lp * 2.4 + vec3(seed * 1.7));
+	float n1 = noise3n(lp * 7.5 - vec3(seed * 0.9));
 	float ang = atan(d.y, d.x + d.z * 0.35);
-	float rays = abs(sin(ang * 7.0 + seed * 2.3 + noise3n(lp * 2.5 + vec3(seed)) * 2.0));
-	float rays2 = abs(sin(ang * 13.0 - seed * 1.7 + lp.y * 0.8));
-	float crack = (smoothstep(0.92,0.995,rays)*0.7 + smoothstep(0.95,0.998,rays2)*0.5) * smoothstep(0.08,0.95,nd) * (1.0 - smoothstep(0.75,1.0,nd));
-	float edge = smoothstep(0.72,0.90,nd) * (1.0 - smoothstep(0.90,1.05,nd));
+	float rays = abs(sin(ang * 7.0 + seed * 2.3 + n0 * 2.4));
+	float rays2 = abs(sin(ang * 13.0 - seed * 1.7 + lp.y * 0.9 + n1 * 1.5));
+	float branch = abs(sin(ang * 23.0 + d.y * 0.35 + seed));
+	float crack = (smoothstep(0.92,0.995,rays)*0.75 + smoothstep(0.95,0.998,rays2)*0.55);
+	crack += smoothstep(0.965, 0.999, branch) * 0.25 * smoothstep(0.2, 0.85, nd);
+	crack *= smoothstep(0.06,0.92,nd) * (1.0 - smoothstep(0.78,1.02,nd));
+	float edge = smoothstep(0.68,0.88,nd) * (1.0 - smoothstep(0.88,1.06,nd));
 	float n = noise3n(lp * 4.0 + vec3(seed * 3.1));
 	float n2 = noise3n(lp * 11.0 - vec3(seed * 1.3));
-	vec3 soot = mix(base, vec3(0.08,0.07,0.08), 0.78);
-	soot = mix(soot, vec3(0.18,0.12,0.10), n2 * 0.25);
-	vec3 outc = mix(base, soot, clamp(falloff * (0.75 + dmg * 0.35), 0.0, 0.95));
-	outc *= mix(1.0, 0.35, falloff * (0.55 + 0.45 * n) * 0.55);
-	outc = mix(outc, vec3(0.04,0.035,0.04), clamp(crack * (0.7 + dmg * 0.4), 0.0, 0.9));
-	outc += mix(vec3(1.0,0.72,0.45), vec3(0.75,0.88,0.95), 0.25) * edge * (0.35 + 0.35 * n2) * (0.6 + dmg * 0.5);
+	vec3 soot = mix(vec3(0.10,0.09,0.10), vec3(0.16,0.15,0.17), 0.6 + 0.4 * n2);
+	vec3 outc = mix(base, soot, clamp(falloff * (0.82 + dmg * 0.30), 0.0, 0.96));
+	outc *= mix(1.0, 0.32, falloff * (0.60 + 0.40 * n) * 0.62);
+	outc = mix(outc, vec3(0.05,0.045,0.05), clamp(crack * (0.75 + dmg * 0.35), 0.0, 0.92));
+	vec3 edge_col = mix(vec3(0.95,0.52,0.46), vec3(0.42,0.86,0.88), step(0.5, fract(seed * 0.17 + nd * 1.3)));
+	outc += edge_col * edge * (0.28 + 0.28 * n2) * (0.7 + dmg * 0.4);
 	return outc;
 }
 

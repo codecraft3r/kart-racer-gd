@@ -203,6 +203,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
     {
         if (mm == null || buildingIndices == null)
             return;
+        mm.UseCustomData = true;
         int limit = Mathf.Min(buildingIndices.Count, mm.InstanceCount);
         for (int i = 0; i < limit; i++)
         {
@@ -525,8 +526,13 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         b.Stage = newStage;
 
         // Update wound mask on current stage batch even when stage doesn't change.
-        if (!stageChanged && b.CurrentStageBatch >= 0)
-            RefreshStageBatchInstance(b);
+        if (!stageChanged)
+        {
+            if (b.CurrentStageBatch >= 0)
+                RefreshStageBatchInstance(b);
+            else
+                RefreshDetailedInstance(b);
+        }
 
         if (stageChanged)
         {
@@ -579,6 +585,14 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         batch.MultiMesh.SetInstanceCustomData(b.StageVisualSlot, HitMaskCustomData(b));
     }
 
+    private void RefreshDetailedInstance(BuildingRecord b)
+    {
+        if (b.DetailedMultiMesh == null || b.DetailedInstanceIndex < 0 || b.DetailedInstanceIndex >= b.DetailedMultiMesh.InstanceCount)
+            return;
+        b.DetailedMultiMesh.UseCustomData = true;
+        b.DetailedMultiMesh.SetInstanceCustomData(b.DetailedInstanceIndex, HitMaskCustomData(b));
+    }
+
     private static int ComputeStage(int health, int maxHealth)
     {
         if (health <= 0) return 3;
@@ -604,7 +618,10 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         if (b.DetailedMultiMesh != null && b.DetailedInstanceIndex >= 0 && b.DetailedInstanceIndex < b.DetailedMultiMesh.InstanceCount)
         {
             if (b.Stage == 0)
+            {
                 b.DetailedMultiMesh.SetInstanceTransform(b.DetailedInstanceIndex, b.OriginalDetailedTransform);
+                b.DetailedMultiMesh.SetInstanceCustomData(b.DetailedInstanceIndex, HitMaskCustomData(b));
+            }
             else
                 b.DetailedMultiMesh.SetInstanceTransform(b.DetailedInstanceIndex, new Transform3D(Basis.Identity.Scaled(Vector3.Zero), new Vector3(0f, -10000f, 0f)));
         }
@@ -832,7 +849,10 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
     private void RestoreVisual(BuildingRecord b)
     {
         if (b.DetailedMultiMesh != null && b.DetailedInstanceIndex >= 0 && b.DetailedInstanceIndex < b.DetailedMultiMesh.InstanceCount)
+        {
             b.DetailedMultiMesh.SetInstanceTransform(b.DetailedInstanceIndex, b.OriginalDetailedTransform);
+            b.DetailedMultiMesh.SetInstanceCustomData(b.DetailedInstanceIndex, new Color(0f, 0f, 0f, 0f));
+        }
         if (b.ProxyMultiMesh != null && b.ProxyInstanceIndex >= 0 && b.ProxyInstanceIndex < b.ProxyMultiMesh.InstanceCount)
         {
             b.ProxyMultiMesh.SetInstanceTransform(b.ProxyInstanceIndex, b.OriginalProxyTransform);
