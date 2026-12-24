@@ -31,18 +31,23 @@ void fragment() {
 
 	// Rain darkens porous stone and deepens joints; lamp/inlay read richer.
 	float damp = rainfall * (0.55 + 0.45 * (1.0 - variation * 0.35));
-	float wet_dark = mix(1.0, 0.72, damp);
-	float joint_dark = mix(0.28, 0.46, damp);
-	vec3 stone_wet = stone.rgb * (0.94 + 0.12 * variation - joint_dark * grout) * wet_dark;
-	vec3 inlay_wet = mix(inlay.rgb, inlay.rgb * vec3(0.82, 0.90, 0.96), damp * 0.35);
-	vec3 paved = mix(stone_wet, inlay_wet, trim * 0.82);
+	float wet_dark = mix(1.0, 0.74, damp);
+	float joint_dark = mix(0.28, 0.44, damp);
+	vec3 stone_wet = stone.rgb * (0.90 + 0.10 * variation - joint_dark * grout) * wet_dark;
+	vec3 inlay_wet = mix(inlay.rgb, inlay.rgb * vec3(0.80, 0.88, 0.95), damp * 0.30);
+	vec3 paved = mix(stone_wet, inlay_wet, trim * 0.72);
+
+	// Subtle fake top/front/side value separation for flat pavers.
+	vec3 world_n = normalize((mat3(INV_VIEW_MATRIX) * NORMAL));
+	float fake_form = clamp(dot(world_n, normalize(vec3(0.18, 1.0, 0.10))), 0.0, 1.0);
+	paved *= mix(0.92, 1.0, fake_form);
 
 	// Subtle damp sheen in sheltered micro-lows (emission-only, no screen copy).
-	float puddle = smoothstep(0.72, 0.93, variation);
+	float puddle = smoothstep(0.74, 0.94, variation);
 	puddle *= (1.0 - grout) * (1.0 - trim);
-	float sheen = damp * puddle * 0.018;
+	float sheen = damp * puddle * 0.012;
 
 	ALBEDO = paved;
 	ROUGHNESS = 1.0;
-	EMISSION = lamp.rgb * stripe * mix(0.09, 0.16, damp) + vec3(0.10, 0.12, 0.16) * sheen;
+	EMISSION = lamp.rgb * stripe * mix(0.07, 0.13, damp) + vec3(0.08, 0.10, 0.14) * sheen;
 }

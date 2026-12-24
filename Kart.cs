@@ -217,6 +217,9 @@ public partial class Kart : RigidBody3D, IDamageReceiver
     private ulong _lastCollisionAudioMs;
     private ulong _lastPanicWarningMs;
     private Node3D _passengerCabinVisual;
+    private ContactShadow _contactShadow;
+    private Vector3 _groundContactPoint;
+    private bool _hasGroundContactPoint;
 
     private const float InputDeadzone = 0.05f;
 
@@ -247,6 +250,8 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         EnsureLocalPlayerFeatures();
         ApplyVehicleStats();
         ApplyVehicleVisual();
+        _contactShadow = ContactShadow.Create(1.45f, 0.95f);
+        AddChild(_contactShadow);
     }
 
     public override void _Process(double delta)
@@ -273,6 +278,7 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         }
 
         AlignVisualsWithGround((float)delta);
+        UpdateContactShadow();
 
         if (IsLocalPlayer && ActivePassenger.HasValue && PanicMeter >= 75.0f)
         {
@@ -833,6 +839,9 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         _groundGraceTimer = 0.0f;
         _groundNormal = Vector3.Up;
         _isGrounded = false;
+        _hasGroundContactPoint = false;
+        _groundContactPoint = Vector3.Zero;
+        _contactShadow?.HideShadow();
         PlantWheels(Basis.Identity, Vector3.Up);
         _driftTimer = 0.0f;
         DriftAmount = 0.0f;
@@ -1004,10 +1013,28 @@ public partial class Kart : RigidBody3D, IDamageReceiver
         return blended.LengthSquared() > 1e-8f ? blended.Normalized() : current;
     }
 
+    private void UpdateContactShadow()
+    {
+        if (_contactShadow == null) return;
+        if (!IsVisibleInTree() || !_hasGroundContactPoint)
+        {
+            _contactShadow.HideShadow();
+            return;
+        }
+        float height = (GlobalPosition - _groundContactPoint).Dot(_groundNormal);
+        if (height > 2.2f)
+        {
+            _contactShadow.HideShadow();
+            return;
+        }
+        _contactShadow.SnapTo(_groundContactPoint, _groundNormal);
+    }
+
     private void UpdateGroundContact(float delta)
     {
         using var perf = PerfProbe.Measure(PerfHotspot.KartGroundRaycasts);
         Vector3 normalSum = Vector3.Zero;
+        Vector3 pointSum = Vector3.Zero;
         int contactCount = 0;
         bool centerContact = false;
 
@@ -1019,11 +1046,13 @@ public partial class Kart : RigidBody3D, IDamageReceiver
             if (!ray.IsColliding())
                 continue;
 
-            float hitDistance = ray.GlobalPosition.DistanceTo(ray.GetCollisionPoint());
+            Vector3 hitPoint = ray.GetCollisionPoint();
+            float hitDistance = ray.GlobalPosition.DistanceTo(hitPoint);
             if (hitDistance > GroundContactDistance)
                 continue;
 
             normalSum += ray.GetCollisionNormal();
+            pointSum += hitPoint;
             contactCount++;
             centerContact |= i == 0;
         }
@@ -1034,10 +1063,14 @@ public partial class Kart : RigidBody3D, IDamageReceiver
             _groundGraceTimer = GroundGraceTime;
             float normalBlend = 1.0f - Mathf.Exp(-GroundNormalSmoothing * delta);
             _groundNormal = BlendGroundNormal(_groundNormal, normalSum, normalBlend);
+            _groundContactPoint = pointSum / contactCount;
+            _hasGroundContactPoint = true;
         }
         else
         {
             _groundGraceTimer = Mathf.Max(0.0f, _groundGraceTimer - delta);
+            if (_groundGraceTimer <= 0.0f)
+                _hasGroundContactPoint = false;
         }
 
         _isGrounded = hasStableContact || _groundGraceTimer > 0.0f;
