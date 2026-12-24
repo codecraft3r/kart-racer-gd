@@ -54,8 +54,14 @@ func _run() -> void:
 		_record_failure("RESET_FAIL: %s" % failure)
 
 	probe.call("Cleanup")
-	await process_frame
+	probe = null
+	current_scene = null
 	var harness := preload("res://tests/harness/HarnessProbe.cs").new()
+	harness.call("ReleaseAudioManagerResources")
+	var audio_manager := root.get_node_or_null("AudioManager")
+	if audio_manager != null:
+		audio_manager.queue_free()
+	await preload("res://tests/harness/audio_drain.gd").wait_for_release(self)
 	harness.call("CollectManagedResources")
 	harness.free()
 
