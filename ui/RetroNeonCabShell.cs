@@ -1635,25 +1635,27 @@ public partial class RetroNeonCabShell : CanvasLayer
         _passengerSpeechPanel.AddChild(_passengerSpeechLabel);
         screen.AddChild(_passengerSpeechPanel);
 
-        Label shiftTag = _shiftTag = MakeLabel("", _fontBody, 32, Hex("fcd34d"), HorizontalAlignment.Left);
+        Label shiftTag = _shiftTag = MakeLabel("", _fontBody, 18, VisualTheme.Cream, HorizontalAlignment.Left);
         shiftTag.Name = "ShiftTag";
-        shiftTag.AddThemeColorOverride("font_outline_color", Hex("05030c"));
-        shiftTag.AddThemeConstantOverride("outline_size", 10);
-        var routeInfo = new VBoxContainer
+        shiftTag.AddThemeColorOverride("font_outline_color", Hex("100b26"));
+        shiftTag.AddThemeConstantOverride("outline_size", 4);
+        var routeInfo = new HBoxContainer
         {
             Name = "RouteInfo",
-            MouseFilter = Control.MouseFilterEnum.Ignore
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin
         };
-        routeInfo.AddThemeConstantOverride("separation", 4);
+        routeInfo.AddThemeConstantOverride("separation", 10);
         routeInfo.AddChild(shiftTag);
-        _districtHudLabel.AddThemeFontSizeOverride("font_size", 22);
-        _districtHudLabel.AddThemeColorOverride("font_outline_color", Hex("05030c"));
-        _districtHudLabel.AddThemeConstantOverride("outline_size", 7);
+        _districtHudLabel.AddThemeFontOverride("font", _fontBody);
+        _districtHudLabel.AddThemeFontSizeOverride("font_size", 18);
+        _districtHudLabel.AddThemeColorOverride("font_outline_color", Hex("100b26"));
+        _districtHudLabel.AddThemeConstantOverride("outline_size", 4);
         routeInfo.AddChild(_districtHudLabel);
-        _paceLabel = MakeLabel("", _fontBody, 34, Hex("79f5fa"), HorizontalAlignment.Left);
+        _paceLabel = MakeLabel("", _fontBody, 18, VisualTheme.Cyan, HorizontalAlignment.Left);
         _paceLabel.Name = "RoadSplit";
-        _paceLabel.AddThemeColorOverride("font_outline_color", Hex("05030c"));
-        _paceLabel.AddThemeConstantOverride("outline_size", 8);
+        _paceLabel.AddThemeColorOverride("font_outline_color", Hex("100b26"));
+        _paceLabel.AddThemeConstantOverride("outline_size", 4);
         routeInfo.AddChild(_paceLabel);
 
         PanelContainer routeInfoPanel = new()
@@ -1664,28 +1666,14 @@ public partial class RetroNeonCabShell : CanvasLayer
             AnchorTop = 0.0f,
             AnchorRight = 0.0f,
             AnchorBottom = 0.0f,
-            OffsetLeft = 32.0f,
-            OffsetTop = 101.0f
+            OffsetLeft = 24.0f,
+            OffsetTop = 86.0f
         };
-        StyleBoxFlat routeInfoStyle = new()
-        {
-            BgColor = new Color(0.055f, 0.04f, 0.11f, 0.62f),
-            BorderWidthLeft = 0,
-            BorderWidthTop = 0,
-            BorderWidthRight = 0,
-            BorderWidthBottom = 0,
-            CornerRadiusTopLeft = 8,
-            CornerRadiusTopRight = 8,
-            CornerRadiusBottomLeft = 8,
-            CornerRadiusBottomRight = 8,
-            ContentMarginLeft = 14,
-            ContentMarginRight = 16,
-            ContentMarginTop = 8,
-            ContentMarginBottom = 9,
-            ShadowColor = new Color(0.02f, 0.01f, 0.05f, 0.35f),
-            ShadowSize = 2,
-            ShadowOffset = new Vector2(0, 2)
-        };
+        StyleBoxFlat routeInfoStyle = VisualTheme.MakePanelStyle(VisualTheme.CabYellow);
+        routeInfoStyle.ContentMarginLeft = 10;
+        routeInfoStyle.ContentMarginRight = 12;
+        routeInfoStyle.ContentMarginTop = 3;
+        routeInfoStyle.ContentMarginBottom = 3;
         routeInfoPanel.AddThemeStyleboxOverride("panel", routeInfoStyle);
         routeInfoPanel.AddChild(routeInfo);
         screen.AddChild(routeInfoPanel);
@@ -3887,22 +3875,23 @@ public partial class RetroNeonCabShell : CanvasLayer
         string glyph = name switch { "TimerPill" => "timer", "ScorePill" => "cash", _ => "" };
         if (glyph.Length > 0)
         {
-            style.ContentMarginLeft = 48;
-            panel.Draw += () => CabGlyphs.Draw(panel, glyph, new Vector2(28, panel.Size.Y * .5f), 24, Hex("ffcf45"));
+            style.ContentMarginLeft = 46;
+            panel.Draw += () => CabGlyphs.Draw(panel, glyph, new Vector2(26, panel.Size.Y * .5f), 22, accentColor);
         }
         panel.AddThemeStyleboxOverride("panel", style);
         if (primary)
         {
             label.AddThemeFontOverride("font", _arcade);
-            label.AddThemeFontSizeOverride("font_size", 38);
+            label.AddThemeFontSizeOverride("font_size", 36);
+            label.AddThemeColorOverride("font_color", VisualTheme.Cream);
         }
         else
         {
             label.AddThemeFontOverride("font", _condensed);
             label.AddThemeFontSizeOverride("font_size", name == "StatusPill" ? 24 : secondary ? 24 : 26);
-            label.Modulate = name == "StatusPill" ? Colors.White : new Color(1f, 1f, 1f, 0.92f);
+            label.Modulate = Colors.White;
+            label.AddThemeColorOverride("font_color", name == "StatusPill" ? accentColor : VisualTheme.Cream);
         }
-        label.AddThemeColorOverride("font_color", accentColor);
         label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         panel.AddChild(label);
         return panel;
@@ -4253,21 +4242,22 @@ public partial class RetroNeonCabShell : CanvasLayer
 
     private static StyleBoxFlat MakePillStyle(Color accentColor, bool primary = false)
     {
+        // Taxi-cockpit: chamfered-feel ink panel, consistent 2px border, role accent.
         var pill = new StyleBoxFlat
         {
-            BgColor = new Color(primary ? "17102ae8" : "130d22d8"),
-            Skew = new Vector2(.16f, 0),
-            BorderColor = accentColor.Lerp(new Color("ff52a3"), .22f) * new Color(1, 1, 1, primary ? 0.9f : 0.42f),
-            ShadowColor = new Color("10081acc"),
-            ShadowOffset = new Vector2(0, primary ? 3 : 2),
-            ShadowSize = primary ? 3 : 1,
+            BgColor = VisualTheme.InkPanel,
+            Skew = new Vector2(.10f, 0),
+            BorderColor = accentColor * new Color(1, 1, 1, primary ? 0.92f : 0.62f),
+            ShadowColor = new Color(0, 0, 0, 0),
+            ShadowOffset = new Vector2(0, 0),
+            ShadowSize = 0,
             ContentMarginLeft = 14,
             ContentMarginRight = 12,
-            ContentMarginTop = 3,
-            ContentMarginBottom = 3
+            ContentMarginTop = 4,
+            ContentMarginBottom = 4
         };
-        pill.SetBorderWidthAll(primary ? 2 : 1);
-        pill.SetCornerRadiusAll(8);
+        pill.SetBorderWidthAll(2);
+        pill.SetCornerRadiusAll(2);
         return pill;
     }
 

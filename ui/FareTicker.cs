@@ -11,24 +11,24 @@ internal partial class FareTicker : Control
 	private static readonly Vector2 GaugeCenter = new Vector2(143f, 122f);
 	private const float ArcRadius = 98f;
 
-	// Arcade chrome palette, cached so _Draw allocates no colors.
-	private static readonly Color Ink = new Color(0.05f, 0.04f, 0.08f, 0.96f);
-	private static readonly Color Aubergine = new Color(0.16f, 0.07f, 0.14f, 0.96f);
-	private static readonly Color FaceInner = new Color(0.10f, 0.04f, 0.09f, 0.98f);
-	private static readonly Color Track = new Color(0.07f, 0.03f, 0.10f, 0.90f);
+	// Taxi-cockpit chrome palette, cached so _Draw allocates no colors.
+	private static readonly Color Ink = new Color(0.063f, 0.043f, 0.149f, 0.96f);
+	private static readonly Color Aubergine = new Color(0.082f, 0.055f, 0.180f, 0.96f);
+	private static readonly Color FaceInner = new Color(0.055f, 0.035f, 0.135f, 0.98f);
+	private static readonly Color Track = new Color(0.040f, 0.025f, 0.100f, 0.92f);
 	private static readonly Color HousingShadow = new Color(0f, 0f, 0f, 0.34f);
-	private static readonly Color Pink = new Color(1.0f, 0.38f, 0.78f, 0.95f);
-	private static readonly Color PinkDim = new Color(1.0f, 0.38f, 0.78f, 0.35f);
-	private static readonly Color ChromeLight = new Color(1.0f, 0.86f, 0.95f, 0.90f);
-	private static readonly Color BevelShadow = new Color(0.35f, 0.08f, 0.30f, 0.55f);
-	private static readonly Color Ivory = new Color(0.96f, 0.95f, 0.90f);
-	private static readonly Color Cream = new Color(0.98f, 0.96f, 0.90f);
-	private static readonly Color Gold = new Color(0.98f, 0.82f, 0.28f);
-	private static readonly Color Cyan = new Color(0.28f, 0.95f, 0.96f);
-	private static readonly Color BluePurple = new Color(0.42f, 0.34f, 1.0f);
-	private static readonly Color Magenta = new Color(0.96f, 0.28f, 0.72f);
-	private static readonly Color NeedleGlow = new Color(1f, 0.69f, 0.9f, 0.40f);
-	private static readonly Color NumberShadow = new Color(0.96f, 0.28f, 0.72f, 0.45f);
+	private static readonly Color Pink = new Color(1.0f, 0.953f, 0.839f, 0.92f); // cream trim (kept name for minimal churn)
+	private static readonly Color PinkDim = new Color(1.0f, 0.953f, 0.839f, 0.35f);
+	private static readonly Color ChromeLight = new Color(1.0f, 0.98f, 0.92f, 0.90f);
+	private static readonly Color BevelShadow = new Color(0.12f, 0.08f, 0.20f, 0.55f);
+	private static readonly Color Ivory = new Color(1.0f, 0.953f, 0.839f);
+	private static readonly Color Cream = new Color(1.0f, 0.953f, 0.839f);
+	private static readonly Color Gold = new Color(1.0f, 0.77f, 0.0f); // cab yellow
+	private static readonly Color Cyan = new Color(0.21f, 0.90f, 1.0f);
+	private static readonly Color BluePurple = new Color(0.30f, 0.55f, 1.0f);
+	private static readonly Color Magenta = new Color(1.0f, 0.31f, 0.39f); // coral accent (role: danger/heat)
+	private static readonly Color NeedleGlow = new Color(1.0f, 0.77f, 0.0f, 0.35f);
+	private static readonly Color NumberShadow = new Color(0.21f, 0.90f, 1.0f, 0.30f);
 	private const string DriveGear = "D";
 	private const string ReverseGear = "R";
 
