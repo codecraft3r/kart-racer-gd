@@ -41,13 +41,23 @@ fog_sky_affect = 0.015
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_erduv"]
 render_priority = -1
 shader = ExtResource("3_4swda")
-shader_parameter/pixel_size = 2
-shader_parameter/color_steps = 40.0
-shader_parameter/dither_strength = 0.18
-shader_parameter/contrast = 1.03
-shader_parameter/saturation = 1.08
+shader_parameter/pixel_size = 3
+shader_parameter/color_steps = 32.0
+shader_parameter/dither_strength = 0.06
+shader_parameter/contrast = 1.04
+shader_parameter/saturation = 1.06
 shader_parameter/shadow_tint = Vector3(0.22, 0.14, 0.42)
-shader_parameter/shadow_tint_strength = 0.1
+shader_parameter/shadow_tint_strength = 0.08
+shader_parameter/haze_strength = 0.52
+shader_parameter/haze_start = 28.0
+shader_parameter/haze_end = 210.0
+shader_parameter/haze_desaturate = 0.28
+shader_parameter/vignette_strength = 0.18
+shader_parameter/shadow_lift = 0.24
+shader_parameter/shadow_lift_color = Vector3(0.1, 0.07, 0.2)
+shader_parameter/highlight_knee = 0.74
+shader_parameter/highlight_rolloff = 0.55
+shader_parameter/highlight_desaturate = 0.18
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial_ground"]
 albedo_color = Color(0.012, 0.015, 0.035, 1)
@@ -157,4 +167,4 @@ script = ExtResource("8_rain_vfx")
 [node name="RetroNeonCabShell" parent="." instance=ExtResource("5_vrua2")]
 KartPath = NodePath("../Kart")
 PostProcessMeshPath = NodePath("../Camera3D/MeshInstance3D")
-DefaultPixelation = 1
+DefaultPixelation = 3
