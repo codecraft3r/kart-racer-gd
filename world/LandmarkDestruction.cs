@@ -236,7 +236,12 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         foreach (StageBatch batch in _stageBatches.Values)
         {
             if (batch?.Node != null)
-                batch.Node.MaterialOverride = _batchMaterial;
+            {
+                Material batchMat = _batchMaterial;
+                if (batchMat is ShaderMaterial shaderMat)
+                    batchMat = (ShaderMaterial)shaderMat.Duplicate();
+                batch.Node.MaterialOverride = batchMat;
+            }
         }
     }
 
@@ -311,6 +316,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         var shader = GD.Load<Shader>("res://assets/shader/facade_finish.gdshader");
         _landmarkDamageMaterial = new ShaderMaterial { Shader = shader };
         _landmarkDamageMaterial.SetShaderParameter("atmosphere", 0);
+        _landmarkDamageMaterial.SetShaderParameter("preserve_vertex_color", true);
         _landmarkDamageMaterial.SetShaderParameter("damage_visual", 0.0f);
         return _landmarkDamageMaterial;
     }
@@ -490,10 +496,18 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         }
     }
 
-    private static Color HitMaskCustomData(LandmarkRecord l)
+    private static void ApplyBatchHitMask(StageBatch batch, LandmarkRecord single)
     {
-        if (l.HitRadius0 <= 0.001f) return new Color(0f, 0f, 0f, 0f);
-        return new Color(l.HitLocal0.X, l.HitLocal0.Y, l.HitLocal0.Z, l.HitRadius0);
+        if (batch?.Node == null || batch.Node.MaterialOverride is not ShaderMaterial material)
+            return;
+        bool active = single != null && batch.LandmarkIndices.Count == 1 && single.HitRadius0 > 0.001f;
+        material.SetShaderParameter("hit_local_0", active
+            ? new Vector4(single.HitLocal0.X, single.HitLocal0.Y, single.HitLocal0.Z, single.HitRadius0)
+            : Vector4.Zero);
+        material.SetShaderParameter("hit_local_1", active && single.HitRadius1 > 0.001f
+            ? new Vector4(single.HitLocal1.X, single.HitLocal1.Y, single.HitLocal1.Z, single.HitRadius1)
+            : Vector4.Zero);
+        material.SetShaderParameter("damage_seed", active ? single.HitSeed : 0f);
     }
 
     private void RefreshStageBatchInstance(LandmarkRecord l)
@@ -501,7 +515,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         if (string.IsNullOrEmpty(l.CurrentStageBatchKey) || l.StageVisualSlot < 0) return;
         if (!_stageBatches.TryGetValue(l.CurrentStageBatchKey, out StageBatch batch) || batch?.MultiMesh == null) return;
         if (l.StageVisualSlot >= batch.MultiMesh.InstanceCount) return;
-        batch.MultiMesh.SetInstanceCustomData(l.StageVisualSlot, HitMaskCustomData(l));
+        ApplyBatchHitMask(batch, l);
     }
 
     private static void RecordHitMask(LandmarkRecord l, Vector3 worldPoint, DamageType type, int appliedDamage)
@@ -666,7 +680,6 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         var mm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            UseCustomData = true,
             InstanceCount = 0,
             Mesh = LandmarkStageKit.GetMesh(kind, stage, bounds)
         };
@@ -674,7 +687,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         {
             Name = $"LandmarkDamageStage_{SanitizeName(kind)}_S{stage}",
             Multimesh = mm,
-            MaterialOverride = _batchMaterial ?? _pendingStageMaterial,
+            MaterialOverride = CreateBatchMaterial(_batchMaterial ?? _pendingStageMaterial),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Visible = !_hiddenByPresentation
         };
@@ -697,11 +710,17 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
                 ? l.OriginalNode.Transform
                 : new Transform3D(new Basis(Vector3.Up, l.Yaw), l.WorldPosition);
             batch.MultiMesh.SetInstanceTransform(i, t);
-            batch.MultiMesh.SetInstanceCustomData(i, HitMaskCustomData(l));
         }
+        LandmarkRecord single = count == 1 && batch.LandmarkIndices[0] >= 0 && batch.LandmarkIndices[0] < _landmarks.Count
+            ? _landmarks[batch.LandmarkIndices[0]]
+            : null;
+        ApplyBatchHitMask(batch, single);
         if (batch.Node != null)
             batch.Node.Visible = !_hiddenByPresentation && count > 0;
     }
+
+    private static Material CreateBatchMaterial(Material source)
+        => source is ShaderMaterial shaderMat ? (ShaderMaterial)shaderMat.Duplicate() : source;
 
     private void UpdateCollisionForLandmark(LandmarkRecord l)
     {

@@ -564,11 +564,18 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         if (b.HitSeed == 0f) b.HitSeed = (b.Index * 1.37f) % 19.0f + 1.0f;
     }
 
-    private static Color HitMaskCustomData(BuildingRecord b)
+    private static void ApplyBatchHitMask(StageBatch batch, BuildingRecord single)
     {
-        if (b.HitRadius0 <= 0.001f)
-            return new Color(0f, 0f, 0f, 0f);
-        return new Color(b.HitLocal0.X, b.HitLocal0.Y, b.HitLocal0.Z, b.HitRadius0);
+        if (batch?.Node == null || batch.Node.MaterialOverride is not ShaderMaterial material)
+            return;
+        bool active = single != null && batch.BuildingIndices.Count == 1 && single.HitRadius0 > 0.001f;
+        material.SetShaderParameter("hit_local_0", active
+            ? new Vector4(single.HitLocal0.X, single.HitLocal0.Y, single.HitLocal0.Z, single.HitRadius0)
+            : Vector4.Zero);
+        material.SetShaderParameter("hit_local_1", active && single.HitRadius1 > 0.001f
+            ? new Vector4(single.HitLocal1.X, single.HitLocal1.Y, single.HitLocal1.Z, single.HitRadius1)
+            : Vector4.Zero);
+        material.SetShaderParameter("damage_seed", active ? single.HitSeed : 0f);
     }
 
     private void RefreshStageBatchInstance(BuildingRecord b)
@@ -576,7 +583,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         if (b.CurrentStageBatch < 0 || b.StageVisualSlot < 0) return;
         if (!_stageBatches.TryGetValue(b.CurrentStageBatch, out StageBatch batch) || batch?.MultiMesh == null) return;
         if (b.StageVisualSlot >= batch.MultiMesh.InstanceCount) return;
-        batch.MultiMesh.SetInstanceCustomData(b.StageVisualSlot, HitMaskCustomData(b));
+        ApplyBatchHitMask(batch, b);
     }
 
     private static int ComputeStage(int health, int maxHealth)
@@ -695,7 +702,6 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         var mm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            UseCustomData = true,
             InstanceCount = 0,
             Mesh = CityBlockStageKit.GetMesh(model, stage)
         };
@@ -703,7 +709,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         {
             Name = $"CityDamageStage_{model:00}_S{stage}",
             Multimesh = mm,
-            MaterialOverride = _pendingStageMaterial,
+            MaterialOverride = CreateBatchMaterial(_pendingStageMaterial),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Visible = false
         };
@@ -723,17 +729,23 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
                 continue;
             BuildingRecord b = _buildings[bi];
             batch.MultiMesh.SetInstanceTransform(i, b.OriginalDetailedTransform);
-            batch.MultiMesh.SetInstanceCustomData(i, HitMaskCustomData(b));
         }
+        BuildingRecord single = count == 1 && batch.BuildingIndices[0] >= 0 && batch.BuildingIndices[0] < _buildings.Count
+            ? _buildings[batch.BuildingIndices[0]]
+            : null;
+        ApplyBatchHitMask(batch, single);
         batch.Node.Visible = count > 0;
     }
+
+    private static Material CreateBatchMaterial(Material source)
+        => source is ShaderMaterial shaderMat ? (ShaderMaterial)shaderMat.Duplicate() : source;
 
     public void SetStageBatchMaterial(Material material)
     {
         foreach (StageBatch batch in _stageBatches.Values)
         {
             if (batch?.Node != null)
-                batch.Node.MaterialOverride = material;
+                batch.Node.MaterialOverride = CreateBatchMaterial(material);
         }
         _pendingStageMaterial = material;
     }
@@ -743,7 +755,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
     private void EnsureStageBatchMaterial(StageBatch batch)
     {
         if (batch?.Node != null && _pendingStageMaterial != null)
-            batch.Node.MaterialOverride = _pendingStageMaterial;
+            batch.Node.MaterialOverride = CreateBatchMaterial(_pendingStageMaterial);
     }
 
     private void UpdateCollisionForBuilding(BuildingRecord b)

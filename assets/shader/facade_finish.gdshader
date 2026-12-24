@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 uniform int atmosphere = 0;
+// Landmark stage meshes already carry authored final colors in vertex COLOR.
+// Preserve those colors and apply only the localized hit mask on top.
+uniform bool preserve_vertex_color = false;
 // Local-space hit mask (xyz = hit center in mesh local coords, w = radius). w<=0 disables.
 uniform vec4 hit_local_0 = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 hit_local_1 = vec4(0.0, 0.0, 0.0, 0.0);
@@ -49,12 +52,20 @@ void vertex() {
 	neon_mask = pure_neon;
 	float building_phase = dot(MODEL_MATRIX[3].xz, vec2(0.37, 0.21));
 	neon_pulse = 0.89 + 0.11 * sin(TIME * 1.6 + building_phase);
+	if (preserve_vertex_color) {
+		finish_color = pigment;
+		glow_mask = 0.0;
+		glass_mask = 0.0;
+		neon_mask = 0.0;
+		neon_pulse = 1.0;
+	}
 
 	local_pos = VERTEX;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
-	// Per-instance hit mask (MultiMesh custom data). Falls back to material uniforms.
-	v_hit0 = INSTANCE_CUSTOM.w > 0.001 ? INSTANCE_CUSTOM : hit_local_0;
+	// Material uniforms carry the bounded hit mask. MultiMesh custom data is not
+	// used because it is multiplied into vertex colour and corrupts stage palettes.
+	v_hit0 = hit_local_0;
 	v_hit1 = hit_local_1;
 }
 
@@ -124,35 +135,37 @@ void fragment() {
 		n = -n;
 		facing = -facing;
 	}
+	vec3 base = finish_color;
+	if (!preserve_vertex_color) {
+		float wall = 1.0 - smoothstep(0.30, 0.82, n.y);
+		vec3 key_direction = normalize(vec3(0.28, 0.78, 0.56));
+		float diffuse = clamp(dot(n, key_direction), 0.0, 1.0);
+		float daylight = atmosphere == 0 ? 1.0 : 0.0;
+		float shade = mix(mix(0.64, 0.80, daylight), mix(1.06, 1.08, daylight), diffuse);
+		vec3 cool_fill = vec3(0.76, 0.84, 1.12);
+		vec3 warm_key = vec3(1.06, 1.00, 0.94);
+		vec3 face_tint = mix(cool_fill, warm_key, diffuse);
 
-	float wall = 1.0 - smoothstep(0.30, 0.82, n.y);
-	vec3 key_direction = normalize(vec3(0.28, 0.78, 0.56));
-	float diffuse = clamp(dot(n, key_direction), 0.0, 1.0);
-	float daylight = atmosphere == 0 ? 1.0 : 0.0;
-	float shade = mix(mix(0.64, 0.80, daylight), mix(1.06, 1.08, daylight), diffuse);
-	vec3 cool_fill = vec3(0.76, 0.84, 1.12);
-	vec3 warm_key = vec3(1.06, 1.00, 0.94);
-	vec3 face_tint = mix(cool_fill, warm_key, diffuse);
+		base = finish_color * shade * mix(vec3(1.0), face_tint, 0.72);
+		float plaster = 0.972 + 0.028 * sin(world_pos.x * 2.3 + sin(world_pos.y * 3.1 + world_pos.z * 0.8));
+		base *= mix(1.0, plaster, wall * (1.0 - glow_mask));
 
-	vec3 base = finish_color * shade * mix(vec3(1.0), face_tint, 0.72);
-	float plaster = 0.972 + 0.028 * sin(world_pos.x * 2.3 + sin(world_pos.y * 3.1 + world_pos.z * 0.8));
-	base *= mix(1.0, plaster, wall * (1.0 - glow_mask));
+		float fresnel = pow(1.0 - clamp(facing, 0.0, 1.0), 3.0);
+		float wet = atmosphere == 2 ? 1.0 : (atmosphere == 0 ? 0.12 : 0.48);
+		vec3 half_vector = normalize(key_direction + to_camera);
+		float sheen = pow(max(dot(n, half_vector), 0.0), mix(16.0, 42.0, glass_mask));
+		vec3 sheen_color = vec3(0.64, 0.86, 1.0);
+		base += sheen_color * sheen * wet * mix(0.10, 0.42, glass_mask) * mix(0.25, 1.0, wall);
+		base += sheen_color * fresnel * mix(0.028, 0.085, 1.0 - daylight) * wall * (1.0 - 0.65 * glass_mask);
 
-	float fresnel = pow(1.0 - clamp(facing, 0.0, 1.0), 3.0);
-	float wet = atmosphere == 2 ? 1.0 : (atmosphere == 0 ? 0.12 : 0.48);
-	vec3 half_vector = normalize(key_direction + to_camera);
-	float sheen = pow(max(dot(n, half_vector), 0.0), mix(16.0, 42.0, glass_mask));
-	vec3 sheen_color = vec3(0.64, 0.86, 1.0);
-	base += sheen_color * sheen * wet * mix(0.10, 0.42, glass_mask) * mix(0.25, 1.0, wall);
-	base += sheen_color * fresnel * mix(0.028, 0.085, 1.0 - daylight) * wall * (1.0 - 0.65 * glass_mask);
+		// Grazing sky reflections separate unlit panes from painted glass.
+		base = mix(base, base * vec3(0.64, 0.80, 1.18), glass_mask * 0.72);
+		base += sheen_color * fresnel * wet * glass_mask * 0.25;
 
-	// Grazing sky reflections separate unlit panes from painted glass.
-	base = mix(base, base * vec3(0.64, 0.80, 1.18), glass_mask * 0.72);
-	base += sheen_color * fresnel * wet * glass_mask * 0.25;
-
-	float glow_strength = atmosphere == 0 ? 0.16 : (atmosphere == 3 ? 0.72 : 1.0);
-	float tube_pulse = mix(1.0, neon_pulse, neon_mask);
-	base += finish_color * glow_mask * glow_strength * tube_pulse * 0.52;
+		float glow_strength = atmosphere == 0 ? 0.16 : (atmosphere == 3 ? 0.72 : 1.0);
+		float tube_pulse = mix(1.0, neon_pulse, neon_mask);
+		base += finish_color * glow_mask * glow_strength * tube_pulse * 0.52;
+	}
 
 	float dmg = clamp(damage_visual + (v_hit0.w > 0.001 ? 0.25 : 0.0) + (v_hit1.w > 0.001 ? 0.15 : 0.0), 0.0, 1.0);
 	base = apply_hit_damage(base, local_pos, n, v_hit0, damage_seed, dmg);
