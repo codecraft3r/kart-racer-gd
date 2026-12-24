@@ -2,8 +2,8 @@ shader_type canvas_item;
 
 // Lightweight 2D finish pass (used by the 2D/default scene path). Kept clean and
 // restrained to match the 3D post grade: light quantization, minimal dither.
-uniform float color_res : hint_range(1.0, 64.0) = 32.0;
-uniform float dither_spread : hint_range(0.0, 1.0) = 0.06;
+uniform float color_res : hint_range(1.0, 64.0) = 36.0;
+uniform float dither_spread : hint_range(0.0, 1.0) = 0.035;
 uniform float dither_size : hint_range(1.0, 10.0) = 2.0;
 
 // Explicit sampler breaks the infinite white feedback loop

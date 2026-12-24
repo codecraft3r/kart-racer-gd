@@ -8,34 +8,34 @@ render_mode unshaded, fog_disabled, depth_draw_never, cull_disabled;
 uniform int pixel_size : hint_range(1, 16) = 3;
 uniform int grid_scale = 1;
 uniform int treatment = 0;
-uniform float color_steps : hint_range(4.0, 48.0) = 32.0;
-uniform float dither_strength : hint_range(0.0, 1.0) = 0.06;
-uniform float contrast : hint_range(0.75, 1.5) = 1.04;
-uniform float saturation : hint_range(0.0, 2.0) = 1.06;
+uniform float color_steps : hint_range(4.0, 48.0) = 36.0;
+uniform float dither_strength : hint_range(0.0, 1.0) = 0.035;
+uniform float contrast : hint_range(0.75, 1.5) = 1.03;
+uniform float saturation : hint_range(0.0, 2.0) = 1.04;
 uniform vec3 shadow_tint : source_color = vec3(0.22, 0.14, 0.42);
-uniform float shadow_tint_strength : hint_range(0.0, 0.6) = 0.08;
+uniform float shadow_tint_strength : hint_range(0.0, 0.6) = 0.06;
 
 // Depth cues. Both are sampled once per pixel block, so the cost is one extra
 // texture fetch and a handful of ALU ops on top of a pass that is already running.
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 uniform vec3 haze_color : source_color = vec3(0.36, 0.13, 0.31);
-uniform float haze_strength : hint_range(0.0, 1.0) = 0.52;
+uniform float haze_strength : hint_range(0.0, 1.0) = 0.48;
 uniform float haze_start = 28.0;
 uniform float haze_end = 210.0;
-uniform float haze_desaturate : hint_range(0.0, 1.0) = 0.28;
-uniform float vignette_strength : hint_range(0.0, 0.8) = 0.18;
+uniform float haze_desaturate : hint_range(0.0, 1.0) = 0.24;
+uniform float vignette_strength : hint_range(0.0, 0.8) = 0.14;
 
 // Crushed blacks read as a void rather than shadow. This lifts the darkest values
 // slightly, keeping hue in the foreground instead of clipping the road to black.
-uniform float shadow_lift : hint_range(0.0, 1.0) = 0.24;
+uniform float shadow_lift : hint_range(0.0, 1.0) = 0.18;
 uniform vec3 shadow_lift_color : source_color = vec3(0.10, 0.07, 0.20);
 
 // Neon clips to the ceiling over ~7.6% of the frame, which flattens every sign and rail.
 // A hue-preserving shoulder above the knee restores gradient inside the bright areas
 // instead of letting them saturate to a solid block of colour.
 uniform float highlight_knee : hint_range(0.4, 0.95) = 0.74;
-uniform float highlight_rolloff : hint_range(0.0, 1.0) = 0.55;
-uniform float highlight_desaturate : hint_range(0.0, 0.6) = 0.18;
+uniform float highlight_rolloff : hint_range(0.0, 1.0) = 0.50;
+uniform float highlight_desaturate : hint_range(0.0, 0.6) = 0.14;
 
 uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_nearest;
 
