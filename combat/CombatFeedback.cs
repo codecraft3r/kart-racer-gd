@@ -20,6 +20,20 @@ public sealed class CombatFeedback : IDisposable
     /// <summary>Raised when an applied hit should be confirmed in the local HUD (arg: lethal).</summary>
     public Action<bool> LocalHitConfirmed;
 
+    /// <summary>Optional hook for camera/HUD hit pulse wiring (lethal).</summary>
+    public Action<bool> PulseHit;
+
+    /// <summary>Optional hook for camera/HUD pulse wiring with screen position.</summary>
+    public Action<Godot.Vector2, bool> PulseHitAt;
+
+    /// <summary>Simple integration hook for HUD/camera systems.</summary>
+    public void EmitPulseHit(Godot.Vector2 screenPosition, bool lethal)
+    {
+        PulseHitAt?.Invoke(screenPosition, lethal);
+        PulseHit?.Invoke(lethal);
+        LocalHitConfirmed?.Invoke(lethal);
+    }
+
     public CombatFeedback(CombatVfx vfx)
     {
         _vfx = vfx;
@@ -36,6 +50,7 @@ public sealed class CombatFeedback : IDisposable
         {
             _projectiles.ProjectileImpact += OnProjectileImpact;
             _projectiles.BlastResolved += OnBlastResolved;
+            _projectiles.ProjectileLaunched += OnProjectileLaunched;
         }
     }
 
@@ -47,6 +62,7 @@ public sealed class CombatFeedback : IDisposable
         {
             _projectiles.ProjectileImpact -= OnProjectileImpact;
             _projectiles.BlastResolved -= OnBlastResolved;
+            _projectiles.ProjectileLaunched -= OnProjectileLaunched;
         }
         _shots = null;
         _projectiles = null;
@@ -62,7 +78,10 @@ public sealed class CombatFeedback : IDisposable
         if (_vfx == null)
             return;
         bool pellets = pelletCount > 1;
-        _vfx.SpawnTracer(origin, point, pellets, pellets ? 0.034f : 0.06f);
+        Godot.Vector3 dir = point - origin;
+        Godot.Color accent = pellets ? CombatVfx.AccentForWeapon(WeaponCatalog.SideFlak) : CombatVfx.AccentForWeapon(WeaponCatalog.RattleMg);
+        _vfx.SpawnMuzzle(origin, dir, accent, pellets ? 0.95f : 1.0f);
+        _vfx.SpawnTracer(origin, point, accent, pellets ? 0.034f : 0.06f);
         _vfx.SpawnImpact(point, normal, surface, StrengthFor(type), pellets ? 2 : -1);
     }
 
@@ -84,6 +103,7 @@ public sealed class CombatFeedback : IDisposable
     {
         if (_vfx == null)
             return;
+        string canonical = WeaponCatalog.CanonicalId(weaponId ?? string.Empty);
         ResolvedWeaponStats stats = WeaponRules.Resolve(WeaponRules.CanonicalId(weaponId), 1);
         if (stats == null)
             return;
@@ -91,6 +111,8 @@ public sealed class CombatFeedback : IDisposable
         float gravity = lobbed ? 18.0f : 0.0f;
         float speed = stats.ProjectileSpeed > 0.0f ? stats.ProjectileSpeed : 20.0f;
         float lifetime = stats.ProjectileLifetimeSeconds > 0.0f ? stats.ProjectileLifetimeSeconds : 3.0f;
+        Godot.Vector3 dir = aimPoint - muzzle;
+        _vfx.SpawnMuzzle(muzzle, dir, CombatVfx.AccentForWeapon(canonical), lobbed ? 1.15f : 1.25f);
         _vfx.SpawnProjectile(muzzle, aimPoint, speed, lobbed, gravity, lifetime, shotId);
     }
 
@@ -99,12 +121,18 @@ public sealed class CombatFeedback : IDisposable
     private void OnShotImpact(ShotResolver.ShotImpactEvent evt)
     {
         if (evt.Applied && ConfirmHitscanImpacts)
+        {
             LocalHitConfirmed?.Invoke(evt.Destroyed);
+            PulseHit?.Invoke(evt.Destroyed);
+        }
 
         if (_vfx == null)
             return;
         bool pellets = evt.PelletCount > 1;
-        _vfx.SpawnTracer(evt.Origin, evt.Point, pellets, pellets ? 0.034f : 0.06f);
+        Godot.Color accent = CombatVfx.AccentForWeapon(evt.WeaponId);
+        if (evt.PelletIndex == 0)
+            _vfx.SpawnMuzzle(evt.Origin, evt.Direction, accent, pellets ? 0.95f : 1.1f);
+        _vfx.SpawnTracer(evt.Origin, evt.Point, accent, pellets ? 0.034f : 0.06f);
         if (!evt.DidHit)
             return;
         _vfx.SpawnImpact(evt.Point, evt.Normal, evt.Surface, StrengthFor(evt.DamageType), pellets ? 2 : -1);
@@ -113,13 +141,23 @@ public sealed class CombatFeedback : IDisposable
     private void OnProjectileImpact(ProjectilePool.ProjectileImpactEvent evt)
     {
         if (evt.DamageResult.Applied && (IsLocalSourcePeer == null || IsLocalSourcePeer(evt.SourcePeerId)))
+        {
             LocalHitConfirmed?.Invoke(evt.DamageResult.Destroyed);
+            PulseHit?.Invoke(evt.DamageResult.Destroyed);
+        }
         ReplayProjectileImpact(evt.ImpactPoint, evt.Direction, evt.DamageResult.Surface);
     }
 
     private void OnBlastResolved(ProjectilePool.BlastResolvedEvent evt)
     {
         ReplayBlast(evt.Origin);
+    }
+
+    private void OnProjectileLaunched(ProjectilePool.ProjectileLaunchedEvent evt)
+    {
+        if (_vfx == null)
+            return;
+        _vfx.SpawnMuzzle(evt.MuzzleOrigin, evt.Direction, CombatVfx.AccentForWeapon(evt.WeaponId), 1.2f);
     }
 
     private static float StrengthFor(DamageType type) => type switch

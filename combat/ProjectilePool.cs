@@ -47,8 +47,19 @@ public partial class ProjectilePool : Node3D
         public int TotalDamageApplied;
     }
 
+    public struct ProjectileLaunchedEvent
+    {
+        public int ShotId;
+        public int SourceActorId;
+        public int SourcePeerId;
+        public string WeaponId;
+        public Vector3 MuzzleOrigin;
+        public Vector3 Direction;
+    }
+
     public event Action<ProjectileImpactEvent> ProjectileImpact;
     public event Action<BlastResolvedEvent> BlastResolved;
+    public event Action<ProjectileLaunchedEvent> ProjectileLaunched;
 
     [Export] public NodePath DamageServicePath { get; set; } = default;
     [Export] public NodePath BlastResolverPath { get; set; } = default;
@@ -125,6 +136,15 @@ public partial class ProjectilePool : Node3D
         actor.Launch(config);
         EnsureLights();
         AssignTrailLight(actor.PoolIndex);
+        ProjectileLaunched?.Invoke(new ProjectileLaunchedEvent
+        {
+            ShotId = request.ShotId,
+            SourceActorId = request.ShooterActorId,
+            SourcePeerId = request.ShooterPeerId,
+            WeaponId = request.Stats.Id ?? string.Empty,
+            MuzzleOrigin = request.MuzzleOrigin,
+            Direction = request.Direction
+        });
         return new ProjectileHandle(request.ShotId, actor.PoolIndex);
     }
 
