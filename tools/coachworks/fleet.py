@@ -321,10 +321,11 @@ def cabriolet(m,v):
         m.box((s*.29,h+.215,-.19),(.435,.037,.11),"f6c698",INK,BODY,.048)
         m.box((s*.29,h+.257,-.19),(.232,.079,.095),"914049",INK,BODY,.033)
     m.face([(-.635,h,.603),(.635,h,.603),(.55,H-.034,.269),(-.55,H-.034,.269)],Z,"4b6275",GLASS,SCREEN)
-    # Driver in an ivory bowling shirt, dark quiff and wraparound shades.
+    # Driver in a deep amber work jacket, dark cap and shades.
     # Keep the baked seated driver in its own group so the shader can hide it
     # while the handheld DriverRig replaces the same person in combat stances.
-    m.box((.29,.919,.006),(.343,.31,.222),"ffe3bf",INK,DRIVER,.095)
+    m.box((.29,.919,.006),(.343,.31,.222),"bd7a2e",INK,DRIVER,.095)
+    m.box((.29,.995,.095),(.16,.12,.04),"f2e6c8",INK,DRIVER,.02)
     m.box((.29,1.073,.012),(.104,.128,.105),"b36645",INK,DRIVER,.035)
     m.box((.29,1.177,.034),(.18,.208,.192),"df9868",INK,DRIVER,.057)
     m.box((.29,1.222,-.014),(.197,.184,.173),"20162a",INK,DRIVER,.058)
