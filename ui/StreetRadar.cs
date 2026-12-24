@@ -124,8 +124,8 @@ internal partial class StreetRadar : Control
 		float innerR = r - 2.0f;
 
 		// Ground: navy chart with a lighter city shelf inside the rim.
-		DrawCircle(c, innerR, new Color(0.024f, 0.043f, 0.110f, 0.98f));
-		DrawCircle(c, innerR * 0.985f, new Color(0.043f, 0.082f, 0.188f, 0.98f));
+		DrawCircle(c, innerR, new Color(0.063f, 0.043f, 0.149f, 0.96f));
+		DrawCircle(c, innerR * 0.985f, new Color(0.082f, 0.055f, 0.180f, 0.96f));
 
 		// Rotate the map as a single canvas transform. The car stays nose-up.
 		DrawSetTransform(c, -_heading, Vector2.One);
@@ -416,9 +416,9 @@ internal partial class StreetRadar : Control
 			p = c + d * (limit / dist);
 		}
 
-		Color pink = new Color(1.0f, 0.42f, 0.74f, 1.0f);
-		Color pinkGlow = new Color(1.0f, 0.42f, 0.74f, 0.28f);
-		Color outline = new Color(0.09f, 0.08f, 0.19f, 1.0f);
+		Color pink = new Color(0.655f, 0.957f, 0.196f, 1.0f); // lime = go here
+		Color pinkGlow = new Color(0.655f, 0.957f, 0.196f, 0.28f);
+		Color outline = new Color(0.063f, 0.043f, 0.149f, 1.0f);
 
 		if (offMap)
 		{
@@ -489,11 +489,11 @@ internal partial class StreetRadar : Control
 
 	private void DrawRim(Vector2 c, float r)
 	{
-		Color rim = new Color(1.0f, 0.35f, 0.72f, 0.95f);
-		Color rimSoft = new Color(1.0f, 0.45f, 0.78f, 0.22f);
-		Color rimOuter = new Color(0.07f, 0.10f, 0.22f, 0.95f);
+		Color rim = new Color(1.0f, 0.953f, 0.839f, 0.82f); // cream
+		Color rimSoft = new Color(0.21f, 0.90f, 1.0f, 0.20f); // cyan glow
+		Color rimOuter = new Color(0.063f, 0.043f, 0.149f, 0.98f); // ink
 		DrawArc(c, r, 0.0f, Mathf.Tau, 72, rimOuter, 3.5f, true);
-		DrawArc(c, r - 1.5f, 0.0f, Mathf.Tau, 72, rim, 2.6f, true);
+		DrawArc(c, r - 1.5f, 0.0f, Mathf.Tau, 72, rim, 2.0f, true);
 		DrawArc(c, r - 4.0f, 0.0f, Mathf.Tau, 72, rimSoft, 1.4f, true);
 	}
 
@@ -508,9 +508,9 @@ internal partial class StreetRadar : Control
 		Vector2 textSize = font.GetStringSize(label, HorizontalAlignment.Left, -1, fontSize);
 		Vector2 badgeCenter = c + (Vector2.Up * (r - 8f)).Rotated(-_heading);
 		Vector2 pos = new Vector2(badgeCenter.X - textSize.X * 0.5f, badgeCenter.Y + textSize.Y * 0.32f);
-		DrawCircle(badgeCenter, 12f, new Color(0.05f, 0.08f, 0.18f, 0.95f));
-		DrawArc(badgeCenter, 12f, 0.0f, Mathf.Tau, 24, new Color(1.0f, 0.62f, 0.80f, 0.55f), 1.0f, true);
-		DrawString(font, pos, label, HorizontalAlignment.Left, -1, fontSize, new Color(1.0f, 0.76f, 0.88f, 0.96f));
+		DrawCircle(badgeCenter, 12f, new Color(0.063f, 0.043f, 0.149f, 0.96f));
+		DrawArc(badgeCenter, 12f, 0.0f, Mathf.Tau, 24, new Color(1.0f, 0.953f, 0.839f, 0.55f), 1.0f, true);
+		DrawString(font, pos, label, HorizontalAlignment.Left, -1, fontSize, new Color(1.0f, 0.953f, 0.839f, 0.96f));
 	}
 
 	private static Vector2 Rotate(Vector2 v, float angle)

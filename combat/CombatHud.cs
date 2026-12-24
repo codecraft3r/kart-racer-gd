@@ -66,26 +66,26 @@ public partial class CombatHudDraw : Control
 {
     private static readonly Color Ivory = new Color(0.97f, 0.95f, 0.88f, 0.96f);
     private static readonly Color IvoryDim = new Color(0.97f, 0.95f, 0.88f, 0.42f);
-    private static readonly Color Coral = new Color(1.0f, 0.42f, 0.36f, 0.98f);
-    private static readonly Color CoralDim = new Color(1.0f, 0.42f, 0.36f, 0.35f);
-    private static readonly Color Cyan = new Color(0.35f, 0.92f, 1.0f, 0.98f);
-    private static readonly Color CyanDim = new Color(0.35f, 0.92f, 1.0f, 0.30f);
-    private static readonly Color Amber = new Color(1.0f, 0.74f, 0.24f, 0.98f);
-    private static readonly Color AmberDim = new Color(1.0f, 0.74f, 0.24f, 0.30f);
-    private static readonly Color PanelBg = new Color(0.06f, 0.05f, 0.10f, 0.58f);
-    private static readonly Color PanelEdge = new Color(0.96f, 0.90f, 0.72f, 0.52f);
-    private static readonly Color TextMain = new Color(0.97f, 0.95f, 0.88f, 0.96f);
-    private static readonly Color TextDim = new Color(0.97f, 0.95f, 0.88f, 0.62f);
-    private static readonly Color TouchBg = new Color(0.06f, 0.05f, 0.10f, 0.58f);
-    private static readonly Color TouchBgPressed = new Color(0.28f, 0.16f, 0.04f, 0.72f);
-    private static readonly Color TouchEdge = new Color(0.97f, 0.95f, 0.88f, 0.82f);
-    private static readonly Color TouchEdgePressed = new Color(1.0f, 0.84f, 0.36f, 0.96f);
-    private static readonly Color TouchText = new Color(0.97f, 0.95f, 0.88f, 0.90f);
-    private static readonly Color TouchTextPressed = new Color(1.0f, 0.92f, 0.68f, 0.98f);
-    private static readonly Color FireBg = new Color(0.28f, 0.06f, 0.05f, 0.44f);
-    private static readonly Color FireBgPressed = new Color(0.64f, 0.14f, 0.10f, 0.62f);
-    private static readonly Color FireEdge = new Color(1.0f, 0.42f, 0.36f, 0.90f);
-    private static readonly Color FireEdgePressed = new Color(1.0f, 0.60f, 0.52f, 0.98f);
+    private static readonly Color Coral = new Color("ff4f64");
+    private static readonly Color CoralDim = new Color(1.0f, 0.31f, 0.39f, 0.35f);
+    private static readonly Color Cyan = new Color("35e6ff");
+    private static readonly Color CyanDim = new Color(0.21f, 0.90f, 1.0f, 0.30f);
+    private static readonly Color Amber = new Color("ffc400");
+    private static readonly Color AmberDim = new Color(1.0f, 0.77f, 0.0f, 0.30f);
+    private static readonly Color PanelBg = new Color(0.063f, 0.043f, 0.149f, 0.86f); // ink
+    private static readonly Color PanelEdge = new Color(1.0f, 0.953f, 0.839f, 0.72f); // cream
+    private static readonly Color TextMain = new Color("fff3d6");
+    private static readonly Color TextDim = new Color(1.0f, 0.953f, 0.839f, 0.64f);
+    private static readonly Color TouchBg = new Color(0.063f, 0.043f, 0.149f, 0.72f);
+    private static readonly Color TouchBgPressed = new Color(0.21f, 0.90f, 1.0f, 0.22f);
+    private static readonly Color TouchEdge = new Color(1.0f, 0.953f, 0.839f, 0.78f);
+    private static readonly Color TouchEdgePressed = new Color("35e6ff");
+    private static readonly Color TouchText = new Color("fff3d6");
+    private static readonly Color TouchTextPressed = new Color("fffdf2");
+    private static readonly Color FireBg = new Color(0.20f, 0.05f, 0.08f, 0.58f);
+    private static readonly Color FireBgPressed = new Color(1.0f, 0.31f, 0.39f, 0.42f);
+    private static readonly Color FireEdge = new Color("ff4f64");
+    private static readonly Color FireEdgePressed = new Color("fff3d6");
 
     private Font _font;
     private AimSolution _solution;
@@ -335,7 +335,10 @@ public partial class CombatHudDraw : Control
     {
         ReticleState state = _solution.Reticle;
         float spread = Mathf.Clamp(_spreadDegrees, 0.0f, 12.0f);
-        float radius = 16.0f + (spread * 1.8f) + breath;
+        float hitT = _hitConfirmTimer > 0.0f ? Mathf.Clamp(_hitConfirmTimer / HitConfirmDuration, 0.0f, 1.0f) : 0.0f;
+        // Subtle fire/hit pop: expand on confirm then settle.
+        float pop = hitT * 5.0f;
+        float radius = 16.0f + (spread * 1.8f) + breath + pop;
 
         switch (state)
         {
@@ -367,6 +370,11 @@ public partial class CombatHudDraw : Control
         float t = Mathf.Clamp(_hitConfirmTimer / HitConfirmDuration, 0.0f, 1.0f);
         Color color = _hitConfirmLethal ? Coral : Ivory;
         color.A = 0.55f + (0.43f * t);
+
+        // Expanding hit-pop ring.
+        float ringR = radius + (6.0f * (1.0f - t)) + 2.0f;
+        Color ring = new Color(color, (0.20f + (0.35f * t)) * (_hitConfirmLethal ? 1.0f : 0.8f));
+        DrawArc(center, ringR, 0.0f, Mathf.Tau, 20, ring, 1.8f, true);
 
         // Inward confirmation brackets/ticks.
         float gap = Mathf.Max(5.0f, (radius * 0.30f) - ((1.0f - t) * 2.0f));
@@ -491,8 +499,8 @@ public partial class CombatHudDraw : Control
 
         DrawTouchButton(_touchControls.FireRect, "FIRE", _touchControls.FireHeld, true, font);
         DrawTouchButton(_touchControls.ExitRect, "CAB", _touchControls.ExitHeld, false, font);
-        DrawTouchButton(_touchControls.ReloadRect, "RELOAD", _touchControls.IsPressed(CombatTouchControls.ControlKind.Reload), false, font);
-        DrawTouchButton(_touchControls.GadgetRect, "GADGET", _touchControls.IsPressed(CombatTouchControls.ControlKind.Gadget), false, font);
+        DrawTouchButton(_touchControls.ReloadRect, "RLD", _touchControls.IsPressed(CombatTouchControls.ControlKind.Reload), false, font);
+        DrawTouchButton(_touchControls.GadgetRect, "GAD", _touchControls.IsPressed(CombatTouchControls.ControlKind.Gadget), false, font);
 
         // Subtle "DRAG TO AIM" hint in the right aim area.
         float hintX = size.X * 0.72f;
@@ -531,8 +539,7 @@ public partial class CombatHudDraw : Control
         Color bg = fire ? (pressed ? FireBgPressed : FireBg) : (pressed ? TouchBgPressed : TouchBg);
         Color edge = fire ? (pressed ? FireEdgePressed : FireEdge) : (pressed ? TouchEdgePressed : TouchEdge);
         Color text = pressed ? TouchTextPressed : TouchText;
-        DrawRect(rect, bg);
-        DrawRect(rect, edge, false, pressed ? 2.6f : 2.0f);
+        VisualTheme.DrawPanel(this, rect, bg, edge, fire ? 12.0f : 8.0f, fire ? 2.5f : 2.0f);
 
         // Corner notches for a game-styled control surface.
         float notch = Mathf.Min(10.0f, rect.Size.X * 0.12f);
@@ -544,15 +551,57 @@ public partial class CombatHudDraw : Control
         DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f + notch, 6.0f), notchColor, 1.4f, true);
         DrawLine(br - new Vector2(6.0f, 6.0f), br - new Vector2(6.0f, 6.0f + notch), notchColor, 1.4f, true);
 
-        int fontSize = Mathf.Clamp(Mathf.RoundToInt(rect.Size.Y * (fire ? 0.27f : 0.25f)), 14, 26);
-        float textY = rect.GetCenter().Y + (fontSize * 0.34f);
+        if (fire)
+        {
+            // Unmistakable FIRE pad: crosshair mark + big label.
+            Vector2 c = rect.GetCenter();
+            float r = Mathf.Min(rect.Size.X, rect.Size.Y) * 0.18f;
+            Color mark = new Color(edge, pressed ? 0.95f : 0.55f);
+            DrawArc(c + new Vector2(0, -8.0f), r, 0.0f, Mathf.Tau, 18, mark, 2.0f, true);
+            DrawLine(c + new Vector2(-r - 5.0f, -8.0f), c + new Vector2(-r + 3.0f, -8.0f), mark, 2.0f, true);
+            DrawLine(c + new Vector2(r - 3.0f, -8.0f), c + new Vector2(r + 5.0f, -8.0f), mark, 2.0f, true);
+            DrawLine(c + new Vector2(0, -8.0f - r - 5.0f), c + new Vector2(0, -8.0f - r + 3.0f), mark, 2.0f, true);
+            DrawLine(c + new Vector2(0, -8.0f + r - 3.0f), c + new Vector2(0, -8.0f + r + 5.0f), mark, 2.0f, true);
+            DrawCircle(c + new Vector2(0, -8.0f), 2.5f, mark);
+        }
+        else
+        {
+            // Compact icon-like glyph for cab/reload/gadget strip.
+            Vector2 iconCenter = new Vector2(rect.GetCenter().X, rect.Position.Y + rect.Size.Y * 0.36f);
+            Color icon = new Color(edge, pressed ? 0.95f : 0.62f);
+            if (label == "CAB")
+            {
+                // exit arrow + door
+                DrawLine(iconCenter + new Vector2(8, -6), iconCenter + new Vector2(-6, -6), icon, 2.0f, true);
+                DrawLine(iconCenter + new Vector2(-6, -6), iconCenter + new Vector2(-1, -11), icon, 2.0f, true);
+                DrawLine(iconCenter + new Vector2(-6, -6), iconCenter + new Vector2(-1, -1), icon, 2.0f, true);
+                DrawRect(new Rect2(iconCenter.X + 2, iconCenter.Y - 12, 8, 14), new Color(icon, icon.A * 0.6f), false, 1.6f);
+            }
+            else if (label == "RLD")
+            {
+                DrawArc(iconCenter + new Vector2(0, -4), 8.0f, -2.4f, 1.8f, 12, icon, 2.0f, true);
+                DrawLine(iconCenter + new Vector2(7, -1), iconCenter + new Vector2(10, -6), icon, 2.0f, true);
+                DrawLine(iconCenter + new Vector2(7, -1), iconCenter + new Vector2(3, -4), icon, 2.0f, true);
+            }
+            else if (label == "GAD")
+            {
+                // star/bolt mark
+                DrawLine(iconCenter + new Vector2(0, -13), iconCenter + new Vector2(0, 3), icon, 2.0f, true);
+                DrawLine(iconCenter + new Vector2(-7, -5), iconCenter + new Vector2(7, -5), icon, 2.0f, true);
+                DrawLine(iconCenter + new Vector2(-4, -10), iconCenter + new Vector2(4, 0), icon, 1.6f, true);
+                DrawLine(iconCenter + new Vector2(4, -10), iconCenter + new Vector2(-4, 0), icon, 1.6f, true);
+            }
+        }
+
+        int fontSize = Mathf.Clamp(Mathf.RoundToInt(rect.Size.Y * (fire ? 0.22f : 0.22f)), 12, fire ? 22 : 18);
+        float textY = rect.End.Y - (fire ? 16.0f : 12.0f);
         DrawString(font, new Vector2(rect.Position.X, textY), label, HorizontalAlignment.Center, rect.Size.X, fontSize, text);
 
         if (pressed)
         {
             // Pressed-state inner bar gives immediate feedback without animation allocations.
-            Rect2 inner = new Rect2(rect.Position.X + 8.0f, rect.End.Y - 10.0f, rect.Size.X - 16.0f, 3.0f);
-            DrawRect(inner, new Color(edge, 0.75f));
+            Rect2 inner = new Rect2(rect.Position.X + 10.0f, rect.End.Y - 6.0f, rect.Size.X - 20.0f, 3.0f);
+            DrawRect(inner, new Color(edge, 0.85f));
         }
     }
     private void DrawReadout(Vector2 size)
@@ -566,12 +615,11 @@ public partial class CombatHudDraw : Control
         if (font == null)
             return;
 
-        // Lift the readout above the bottom-right speedometer so both instruments
-        // stay legible at 16:9 and ultrawide; the old bottom margin sat behind the dial.
-        float panelWidth = 310.0f;
-        float panelHeight = 74.0f;
-        float marginRight = 20.0f;
-        float marginBottom = 300.0f;
+        // Bottom-right weapon/ammo cluster, sitting above the speedometer.
+        float panelWidth = 292.0f;
+        float panelHeight = 92.0f;
+        float marginRight = 28.0f;
+        float marginBottom = 306.0f;
         float x = size.X - panelWidth - marginRight;
         float y = size.Y - panelHeight - marginBottom;
         if (x < 20.0f)
@@ -580,38 +628,28 @@ public partial class CombatHudDraw : Control
             y = 20.0f;
 
         Rect2 panel = new Rect2(x, y, panelWidth, panelHeight);
-        DrawRect(panel, PanelBg);
-        DrawRect(panel, PanelEdge, false, 2.0f);
+        Color accent = StanceColor(_stance);
+        VisualTheme.DrawPanelWithAccent(this, panel, PanelBg, PanelEdge, accent, 10.0f);
 
-        // Stance chip (top-left of panel).
+        // Stance + weapon label (small, top row).
         string stance = string.IsNullOrEmpty(_stanceText) ? "DRIVE" : _stanceText;
-        float chipX = x + 10.0f;
-        float chipY = y + 10.0f;
-        float chipW = 72.0f;
-        float chipH = 22.0f;
-        Rect2 chip = new Rect2(chipX, chipY, chipW, chipH);
-        Color chipColor = StanceColor(_stance);
-        DrawRect(chip, new Color(chipColor, 0.12f));
-        DrawRect(chip, new Color(chipColor, 0.80f), false, 1.5f);
-        DrawString(font, new Vector2(chipX + 6.0f, chipY + 15.0f), stance, HorizontalAlignment.Left, chipW - 12.0f, 12, chipColor);
-
-        // Weapon label.
         string weapon = string.IsNullOrEmpty(_weaponLabel) ? "ARMED" : _weaponLabel;
-        DrawString(font, new Vector2(chipX + chipW + 12.0f, chipY + 15.0f), weapon, HorizontalAlignment.Left, panelWidth - chipW - 30.0f, 14, TextMain);
+        DrawString(font, new Vector2(x + 12.0f, y + 20.0f), stance, HorizontalAlignment.Left, 84.0f, 12, accent);
+        DrawString(font, new Vector2(x + 96.0f, y + 20.0f), weapon, HorizontalAlignment.Left, panelWidth - 108.0f, 13, TextDim);
 
-        // Ammo.
+        // Ammo is the largest readout.
         string ammo = string.IsNullOrEmpty(_ammoText) ? "-- / --" : _ammoText;
         Color ammoColor = _reloading ? Amber : TextMain;
-        DrawString(font, new Vector2(x + 10.0f, y + 50.0f), ammo, HorizontalAlignment.Left, 170.0f, 15, ammoColor);
+        DrawString(font, new Vector2(x + 12.0f, y + 60.0f), ammo, HorizontalAlignment.Left, 190.0f, 34, ammoColor);
 
-        // Gadget status.
+        // Gadget status (compact, right side).
         string gadget = string.IsNullOrEmpty(_gadgetText) ? "GADGET 0" : _gadgetText;
-        DrawString(font, new Vector2(x + 168.0f, y + 50.0f), gadget, HorizontalAlignment.Left, 122.0f, 12, TextDim);
+        DrawString(font, new Vector2(x + 184.0f, y + 44.0f), gadget, HorizontalAlignment.Left, 96.0f, 11, TextDim);
 
         // Gadget recharge bar.
-        float barX = x + 168.0f;
-        float barY = y + 58.0f;
-        float barW = 118.0f;
+        float barX = x + 184.0f;
+        float barY = y + 52.0f;
+        float barW = 92.0f;
         float barH = 4.0f;
         DrawRect(new Rect2(barX, barY, barW, barH), new Color(1.0f, 1.0f, 1.0f, 0.10f));
         float fill = 1.0f - Mathf.Clamp(_gadgetCooldown01, 0.0f, 1.0f);
