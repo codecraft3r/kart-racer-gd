@@ -3,11 +3,16 @@ render_mode unshaded;
 
 uniform vec3 base_tint;
 uniform vec3 accent;
+uniform vec4 hit_local_0 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 hit_local_1 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform float damage_seed = 0.0;
+uniform float damage_visual = 0.0;
 varying vec2 grid;
 varying vec3 window_light;
 varying vec2 shading;
 varying vec3 wall_tint;
 varying flat vec3 facade;
+varying vec3 local_pos;
 
 void vertex() {
 	// Face-local dimensions keep window spacing independent of tower size.
@@ -46,6 +51,7 @@ void vertex() {
 	window_light = mix(accent, vec3(1.0, 0.68, 0.30), smoothstep(0.3, 0.85, seed));
 	window_light = mix(window_light, vec3(1.0, 0.32, 0.66), (1.0 - step(0.22, palette)) * 0.70);
 	shading = vec2(.55 + .45 * abs(NORMAL.z) + .12 * NORMAL.x, 1.0 - abs(NORMAL.y));
+	local_pos = VERTEX;
 }
 
 vec3 harbor(vec2 p, vec3 view_dir) {
@@ -126,19 +132,61 @@ vec3 building(vec2 uv) {
 	return mix(plaster + lights, window_light * .94 + vec3(.08,.02,.08), facade.z);
 }
 
+float hash13n(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+float noise3n(vec3 p){
+	vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	float n000 = hash13n(i + vec3(0.0,0.0,0.0)); float n100 = hash13n(i + vec3(1.0,0.0,0.0));
+	float n010 = hash13n(i + vec3(0.0,1.0,0.0)); float n110 = hash13n(i + vec3(1.0,1.0,0.0));
+	float n001 = hash13n(i + vec3(0.0,0.0,1.0)); float n101 = hash13n(i + vec3(1.0,0.0,1.0));
+	float n011 = hash13n(i + vec3(0.0,1.0,1.0)); float n111 = hash13n(i + vec3(1.0,1.0,1.0));
+	float nx00 = mix(n000,n100,f.x); float nx10 = mix(n010,n110,f.x);
+	float nx01 = mix(n001,n101,f.x); float nx11 = mix(n011,n111,f.x);
+	return mix(mix(nx00,nx10,f.y), mix(nx01,nx11,f.y), f.z);
+}
+vec3 apply_hit_damage_n(vec3 base, vec3 lp, vec4 hit, float seed, float dmg) {
+	if (hit.w <= 0.001) return base;
+	vec3 d = lp - hit.xyz;
+	float nd = length(d) / max(hit.w, 0.001);
+	float falloff = 1.0 - smoothstep(0.0, 1.0, nd);
+	if (falloff <= 0.001) return base;
+	float ang = atan(d.y, d.x + d.z * 0.35);
+	float rays = abs(sin(ang * 7.0 + seed * 2.3 + noise3n(lp * 2.5 + vec3(seed)) * 2.0));
+	float rays2 = abs(sin(ang * 13.0 - seed * 1.7 + lp.y * 0.8));
+	float crack = (smoothstep(0.92,0.995,rays)*0.7 + smoothstep(0.95,0.998,rays2)*0.5) * smoothstep(0.08,0.95,nd) * (1.0 - smoothstep(0.75,1.0,nd));
+	float edge = smoothstep(0.72,0.90,nd) * (1.0 - smoothstep(0.90,1.05,nd));
+	float n = noise3n(lp * 4.0 + vec3(seed * 3.1));
+	float n2 = noise3n(lp * 11.0 - vec3(seed * 1.3));
+	vec3 soot = mix(base, vec3(0.08,0.07,0.08), 0.78);
+	soot = mix(soot, vec3(0.18,0.12,0.10), n2 * 0.25);
+	vec3 outc = mix(base, soot, clamp(falloff * (0.75 + dmg * 0.35), 0.0, 0.95));
+	outc *= mix(1.0, 0.35, falloff * (0.55 + 0.45 * n) * 0.55);
+	outc = mix(outc, vec3(0.04,0.035,0.04), clamp(crack * (0.7 + dmg * 0.4), 0.0, 0.9));
+	outc += mix(vec3(1.0,0.72,0.45), vec3(0.75,0.88,0.95), 0.25) * edge * (0.35 + 0.35 * n2) * (0.6 + dmg * 0.5);
+	return outc;
+}
+
 void fragment() {
+	vec3 col;
 	if (abs(facade.z - 0.5) < 0.1) {
 		// North and south banks use the other axis for their light streaks.
 		vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
 		bool across_z = facade.y > .5;
-		ALBEDO = harbor(across_z ? grid.yx : grid, across_z ? eye.zyx : eye);
+		col = harbor(across_z ? grid.yx : grid, across_z ? eye.zyx : eye);
 	} else if (abs(facade.z - 0.25) < 0.1) {
-		ALBEDO = wall_tint * (0.81 + 0.19 * NORMAL.y);
+		col = wall_tint * (0.81 + 0.19 * NORMAL.y);
 	} else if (abs(facade.z - 0.75) < 0.1) {
 		float flute = 1.0 - smoothstep(0.09, 0.18, abs(fract(UV.x * 3.0) - 0.5));
 		float cap = step(UV.y, 0.095);
-		ALBEDO = wall_tint + window_light * (0.18 + 0.64 * max(flute, cap));
+		col = wall_tint + window_light * (0.18 + 0.64 * max(flute, cap));
 	} else {
-		ALBEDO = building(UV);
+		col = building(UV);
 	}
+	float dmg = clamp(damage_visual + (hit_local_0.w > 0.001 ? 0.25 : 0.0) + (hit_local_1.w > 0.001 ? 0.15 : 0.0), 0.0, 1.0);
+	col = apply_hit_damage_n(col, local_pos, hit_local_0, damage_seed, dmg);
+	col = apply_hit_damage_n(col, local_pos, hit_local_1, damage_seed + 17.3, dmg);
+	ALBEDO = clamp(col, vec3(0.0), vec3(2.0));
 }

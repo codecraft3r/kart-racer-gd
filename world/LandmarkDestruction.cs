@@ -40,6 +40,13 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         public int StageVisualSlot = -1;
         public string CurrentStageBatchKey = string.Empty;
 
+        public Vector3 HitLocal0;
+        public float HitRadius0;
+        public Vector3 HitLocal1;
+        public float HitRadius1;
+        public int HitMaskCount;
+        public float HitSeed;
+
         public bool IsStructure => true;
         public bool IsDestroyed => Stage >= 3 && Health <= 0;
         public bool IsDamaged => Health < MaxHealth || Stage > 0;
@@ -79,8 +86,12 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
     private bool _collisionShapeDirty;
     private Node _batchParent;
     private Material _pendingStageMaterial;
+    private Material _batchMaterial;
+    private ShaderMaterial _landmarkDamageMaterial;
+    private DebrisPool _debrisPool;
     private bool _hiddenByPresentation;
     private int _prewarmCursor;
+    private const int MaxHitMasks = 2;
 
     public int LandmarkCount => _landmarks.Count;
     public int DamagedCount
@@ -221,10 +232,11 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
     public void SetStageBatchMaterial(Material material)
     {
         _pendingStageMaterial = material;
+        _batchMaterial = EnsureLandmarkDamageMaterial() ?? material;
         foreach (StageBatch batch in _stageBatches.Values)
         {
             if (batch?.Node != null)
-                batch.Node.MaterialOverride = material;
+                batch.Node.MaterialOverride = _batchMaterial;
         }
     }
 
@@ -288,6 +300,40 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
     {
         LandmarkRecord rec = ResolveLandmarkRecordAtPoint(worldPoint);
         return rec?.Index ?? -1;
+    }
+
+    public void SetDebrisPool(DebrisPool pool) => _debrisPool = pool;
+
+    private ShaderMaterial EnsureLandmarkDamageMaterial()
+    {
+        if (_landmarkDamageMaterial != null && GodotObject.IsInstanceValid(_landmarkDamageMaterial))
+            return _landmarkDamageMaterial;
+        var shader = GD.Load<Shader>("res://assets/shader/facade_finish.gdshader");
+        _landmarkDamageMaterial = new ShaderMaterial { Shader = shader };
+        _landmarkDamageMaterial.SetShaderParameter("atmosphere", 0);
+        _landmarkDamageMaterial.SetShaderParameter("damage_visual", 0.0f);
+        return _landmarkDamageMaterial;
+    }
+
+    private DebrisPool ResolveDebrisPool()
+    {
+        if (_debrisPool != null && GodotObject.IsInstanceValid(_debrisPool)) return _debrisPool;
+        _debrisPool = GetNodeOrNull<DebrisPool>("../DebrisPool");
+        if (_debrisPool == null)
+        {
+            var world = GetNodeOrNull<DestructibleWorld>("../DestructibleWorld");
+            _debrisPool = world?.Debris;
+        }
+        return _debrisPool;
+    }
+
+    private void EmitStageDust(LandmarkRecord l, Vector3 worldPoint, Vector3 normal)
+    {
+        DebrisPool pool = ResolveDebrisPool();
+        if (pool == null) return;
+        Vector3 n = normal.LengthSquared() > 0.0001f ? normal.Normalized() : Vector3.Up;
+        float radius = l.HitRadius0 > 0.1f ? l.HitRadius0 : 2.5f;
+        pool.EmitDestructionDust(worldPoint, n, radius, l.Stage);
     }
 
     public IDamageReceiver ResolveDamageReceiverAtPoint(Vector3 worldPoint) => ResolveLandmarkRecordAtPoint(worldPoint);
@@ -418,6 +464,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
             UpdateCollisionForLandmark(l);
             _collisionShapeDirty = true;
             SetPhysicsProcess(true);
+            EmitStageDust(l, l.WorldCenter, Vector3.Up);
         }
         return true;
     }
@@ -443,6 +490,42 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         }
     }
 
+    private static Color HitMaskCustomData(LandmarkRecord l)
+    {
+        if (l.HitRadius0 <= 0.001f) return new Color(0f, 0f, 0f, 0f);
+        return new Color(l.HitLocal0.X, l.HitLocal0.Y, l.HitLocal0.Z, l.HitRadius0);
+    }
+
+    private void RefreshStageBatchInstance(LandmarkRecord l)
+    {
+        if (string.IsNullOrEmpty(l.CurrentStageBatchKey) || l.StageVisualSlot < 0) return;
+        if (!_stageBatches.TryGetValue(l.CurrentStageBatchKey, out StageBatch batch) || batch?.MultiMesh == null) return;
+        if (l.StageVisualSlot >= batch.MultiMesh.InstanceCount) return;
+        batch.MultiMesh.SetInstanceCustomData(l.StageVisualSlot, HitMaskCustomData(l));
+    }
+
+    private static void RecordHitMask(LandmarkRecord l, Vector3 worldPoint, DamageType type, int appliedDamage)
+    {
+        float c = Mathf.Cos(l.Yaw);
+        float s = Mathf.Sin(l.Yaw);
+        float dx = worldPoint.X - l.WorldPosition.X;
+        float dz = worldPoint.Z - l.WorldPosition.Z;
+        Vector3 local = new Vector3(c * dx - s * dz, worldPoint.Y - l.WorldPosition.Y, s * dx + c * dz);
+        float radius = type == DamageType.Explosive ? 4.2f : (type == DamageType.Pellet ? 1.4f : 2.6f);
+        radius += Mathf.Clamp(appliedDamage / 140f, 0f, 1.4f);
+        if (l.HitMaskCount <= 0 || radius >= l.HitRadius0 * 0.85f)
+        {
+            l.HitLocal1 = l.HitLocal0; l.HitRadius1 = l.HitRadius0;
+            l.HitLocal0 = local; l.HitRadius0 = radius;
+        }
+        else
+        {
+            l.HitLocal1 = local; l.HitRadius1 = radius;
+        }
+        l.HitMaskCount = Mathf.Clamp(l.HitMaskCount + 1, 1, MaxHitMasks);
+        if (l.HitSeed == 0f) l.HitSeed = (l.Index * 1.91f) % 17.0f + 1.0f;
+    }
+
     private DamageResult ApplyDamageToLandmark(LandmarkRecord l, in HitInfo hit)
     {
         if (l.Health <= 0)
@@ -463,12 +546,16 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         float scale = selfHit && hit.SelfDamageScale > 0f ? Mathf.Clamp(hit.SelfDamageScale, 0f, 2f) : 1f;
         int applied = Mathf.Max(1, Mathf.RoundToInt(hit.Damage * mult * scale));
         l.Health = Mathf.Max(0, l.Health - applied);
+        RecordHitMask(l, hit.ImpactPoint, hit.Type, applied);
         int newStage = ComputeStage(l.Health, l.MaxHealth);
         bool stageChanged = newStage != l.Stage;
         bool destroyed = l.Health <= 0;
         if (destroyed)
             newStage = 3;
         l.Stage = newStage;
+
+        if (!stageChanged && !string.IsNullOrEmpty(l.CurrentStageBatchKey))
+            RefreshStageBatchInstance(l);
 
         if (stageChanged)
         {
@@ -478,6 +565,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
             _collisionShapeDirty = true;
             SetPhysicsProcess(true);
             StageChanged?.Invoke(l.Index, l.Stage);
+            EmitStageDust(l, hit.ImpactPoint, hit.Normal);
         }
 
         return new DamageResult(true, false, destroyed, applied, l.Health, l.DamageRootId, hit.PartId, CombatSurface.Concrete);
@@ -578,6 +666,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         var mm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseCustomData = true,
             InstanceCount = 0,
             Mesh = LandmarkStageKit.GetMesh(kind, stage, bounds)
         };
@@ -585,7 +674,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
         {
             Name = $"LandmarkDamageStage_{SanitizeName(kind)}_S{stage}",
             Multimesh = mm,
-            MaterialOverride = _pendingStageMaterial,
+            MaterialOverride = _batchMaterial ?? _pendingStageMaterial,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Visible = !_hiddenByPresentation
         };
@@ -608,6 +697,7 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
                 ? l.OriginalNode.Transform
                 : new Transform3D(new Basis(Vector3.Up, l.Yaw), l.WorldPosition);
             batch.MultiMesh.SetInstanceTransform(i, t);
+            batch.MultiMesh.SetInstanceCustomData(i, HitMaskCustomData(l));
         }
         if (batch.Node != null)
             batch.Node.Visible = !_hiddenByPresentation && count > 0;
@@ -671,6 +761,12 @@ public partial class LandmarkDestruction : Node, IDamageReceiverAtPoint, IBlastT
             l.Health = l.MaxHealth;
             l.Stage = 0;
             l.VisualDirty = false;
+            l.HitMaskCount = 0;
+            l.HitRadius0 = 0f;
+            l.HitRadius1 = 0f;
+            l.HitLocal0 = Vector3.Zero;
+            l.HitLocal1 = Vector3.Zero;
+            l.HitSeed = 0f;
             RestoreVisual(l);
             RestoreCollision(l);
             any = true;

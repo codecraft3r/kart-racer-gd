@@ -2,14 +2,22 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 uniform int atmosphere = 0;
+// Local-space hit mask (xyz = hit center in mesh local coords, w = radius). w<=0 disables.
+uniform vec4 hit_local_0 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 hit_local_1 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform float damage_seed = 0.0;
+uniform float damage_visual = 0.0; // 0 intact .. 1 ruined
 
 varying vec3 finish_color;
 varying vec3 world_pos;
 varying vec3 world_normal;
+varying vec3 local_pos;
 varying float glow_mask;
 varying float glass_mask;
 varying float neon_pulse;
 varying float neon_mask;
+varying vec4 v_hit0;
+varying vec4 v_hit1;
 
 void vertex() {
 	vec3 pigment = COLOR.rgb;
@@ -42,8 +50,69 @@ void vertex() {
 	float building_phase = dot(MODEL_MATRIX[3].xz, vec2(0.37, 0.21));
 	neon_pulse = 0.89 + 0.11 * sin(TIME * 1.6 + building_phase);
 
+	local_pos = VERTEX;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	// Per-instance hit mask (MultiMesh custom data). Falls back to material uniforms.
+	v_hit0 = INSTANCE_CUSTOM.w > 0.001 ? INSTANCE_CUSTOM : hit_local_0;
+	v_hit1 = hit_local_1;
+}
+
+float hash13(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+
+float noise3(vec3 p){
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float n000 = hash13(i + vec3(0.0, 0.0, 0.0));
+	float n100 = hash13(i + vec3(1.0, 0.0, 0.0));
+	float n010 = hash13(i + vec3(0.0, 1.0, 0.0));
+	float n110 = hash13(i + vec3(1.0, 1.0, 0.0));
+	float n001 = hash13(i + vec3(0.0, 0.0, 1.0));
+	float n101 = hash13(i + vec3(1.0, 0.0, 1.0));
+	float n011 = hash13(i + vec3(0.0, 1.0, 1.0));
+	float n111 = hash13(i + vec3(1.0, 1.0, 1.0));
+	float nx00 = mix(n000, n100, f.x);
+	float nx10 = mix(n010, n110, f.x);
+	float nx01 = mix(n001, n101, f.x);
+	float nx11 = mix(n011, n111, f.x);
+	float nxy0 = mix(nx00, nx10, f.y);
+	float nxy1 = mix(nx01, nx11, f.y);
+	return mix(nxy0, nxy1, f.z);
+}
+
+vec3 apply_hit_damage(vec3 base, vec3 lp, vec3 nrm, vec4 hit, float seed, float dmg) {
+	if (hit.w <= 0.001) return base;
+	vec3 d = lp - hit.xyz;
+	float dist = length(d);
+	float r = hit.w;
+	float nd = dist / max(r, 0.001);
+	float falloff = 1.0 - smoothstep(0.0, 1.0, nd);
+	if (falloff <= 0.001) return base;
+	float ang = atan(d.y, d.x + d.z * 0.35);
+	float rays = abs(sin(ang * 7.0 + seed * 2.3 + noise3(lp * 2.5 + vec3(seed)) * 2.0));
+	float rays2 = abs(sin(ang * 13.0 - seed * 1.7 + lp.y * 0.8));
+	float crack = smoothstep(0.92, 0.995, rays) * 0.7 + smoothstep(0.95, 0.998, rays2) * 0.5;
+	crack *= smoothstep(0.08, 0.95, nd) * (1.0 - smoothstep(0.75, 1.0, nd));
+	float edge = smoothstep(0.72, 0.90, nd) * (1.0 - smoothstep(0.90, 1.05, nd));
+	float n = noise3(lp * 4.0 + vec3(seed * 3.1));
+	float n2 = noise3(lp * 11.0 - vec3(seed * 1.3));
+	float scorch = falloff * (0.55 + 0.45 * n);
+	vec3 soot = mix(base, vec3(0.08, 0.07, 0.08), 0.78);
+	soot = mix(soot, vec3(0.18, 0.12, 0.10), n2 * 0.25);
+	float interior = falloff * (0.65 + 0.35 * (1.0 - abs(nrm.y)));
+	vec3 outc = mix(base, soot, clamp(interior * (0.75 + dmg * 0.35), 0.0, 0.95));
+	outc *= mix(1.0, 0.35, scorch * 0.55);
+	outc = mix(outc, vec3(0.04, 0.035, 0.04), clamp(crack * (0.7 + dmg * 0.4), 0.0, 0.9));
+	vec3 edge_col = mix(vec3(1.0, 0.72, 0.45), vec3(0.75, 0.88, 0.95), 0.25);
+	outc += edge_col * edge * (0.35 + 0.35 * n2) * (0.6 + dmg * 0.5);
+	float chips = smoothstep(0.72, 0.78, n2) * falloff * 0.25;
+	outc = mix(outc, vec3(0.32, 0.28, 0.26), chips);
+	return outc;
 }
 
 void fragment() {
@@ -84,5 +153,9 @@ void fragment() {
 	float glow_strength = atmosphere == 0 ? 0.16 : (atmosphere == 3 ? 0.72 : 1.0);
 	float tube_pulse = mix(1.0, neon_pulse, neon_mask);
 	base += finish_color * glow_mask * glow_strength * tube_pulse * 0.52;
-	ALBEDO = base;
+
+	float dmg = clamp(damage_visual + (v_hit0.w > 0.001 ? 0.25 : 0.0) + (v_hit1.w > 0.001 ? 0.15 : 0.0), 0.0, 1.0);
+	base = apply_hit_damage(base, local_pos, n, v_hit0, damage_seed, dmg);
+	base = apply_hit_damage(base, local_pos, n, v_hit1, damage_seed + 17.3, dmg);
+	ALBEDO = clamp(base, vec3(0.0), vec3(2.0));
 }

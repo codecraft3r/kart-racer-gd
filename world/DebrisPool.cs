@@ -103,6 +103,51 @@ public partial class DebrisPool : Node3D
     }
 
     /// <summary>
+    /// Bounded destruction dust/chunks for structure stage transitions.
+    /// Reuses existing fragment and mark pools (no new nodes/allocations in steady state).
+    /// </summary>
+    public void EmitDestructionDust(Vector3 position, Vector3 normal, float radius, int stage)
+    {
+        EnsureInitialized();
+        Vector3 dir = normal.LengthSquared() > 0.0001f ? normal.Normalized() : Vector3.Up;
+        int chunks = Mathf.Clamp(3 + stage * 2, 3, 8);
+        Burst(position, dir, CombatSurface.Concrete, 1.2f + stage * 0.4f, chunks);
+        int puffs = Mathf.Clamp(2 + stage, 2, 5);
+        for (int i = 0; i < puffs; i++)
+        {
+            Vector3 offset = new Vector3((_random.Randf() - 0.5f) * radius * 0.5f,
+                _random.Randf() * radius * 0.25f,
+                (_random.Randf() - 0.5f) * radius * 0.5f);
+            AddDustMark(position + offset + dir * 0.1f, dir, radius, stage, i == 0);
+        }
+        SetProcess(true);
+    }
+
+    private void AddDustMark(Vector3 position, Vector3 normal, float radius, int stage, bool ring)
+    {
+        int slot = _markCursor;
+        _markCursor = (_markCursor + 1) % MaxImpactMarks;
+        if (!_marks[slot].Active)
+            _activeMarks++;
+
+        float s = ring
+            ? Mathf.Clamp(radius * 0.45f + stage * 0.2f, 0.8f, 2.8f)
+            : Mathf.Clamp(radius * 0.25f + _random.Randf() * 0.35f, 0.45f, 1.8f);
+        Basis b = BasisFromNormal(normal).Scaled(new Vector3(s, s, s));
+        Color color = ring
+            ? new Color(0.62f, 0.58f, 0.54f, 0.22f)
+            : new Color(0.74f, 0.70f, 0.64f, 0.20f);
+        _marks[slot] = new ImpactMark
+        {
+            Transform = new Transform3D(b, position + normal * 0.02f),
+            Color = color,
+            Age = 0f,
+            Life = ring ? (0.9f + stage * 0.15f) : (1.1f + stage * 0.2f),
+            Active = true
+        };
+    }
+
+    /// <summary>
     /// Launches a burst of pooled fragments and leaves one impact mark.
     /// Safe to call from a physics callback: it never creates nodes or bodies.
     /// </summary>
