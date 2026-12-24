@@ -12,6 +12,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
     private const int MaxQueuedVisualUpdatesPerTick = 4;
     private const float RubbleCollisionHeight = 0.6f;
     private const float BoundsPadding = 0.35f;
+    private const int MaxHitMasks = 2;
 
     private sealed class BuildingRecord : IDamageReceiver, ICombatStructureReceiver
     {
@@ -42,6 +43,13 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
 
         public int StageVisualSlot = -1; // index in global stage instance arrays
         public int CurrentStageBatch = -1; // encoded (model*10 + stage) or -1
+
+        public Vector3 HitLocal0;
+        public float HitRadius0;
+        public Vector3 HitLocal1;
+        public float HitRadius1;
+        public int HitMaskCount;
+        public float HitSeed;
 
         public bool IsStructure => true;
         public bool IsDestroyed => Stage >= 3 && Health <= 0;
@@ -379,6 +387,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
             UpdateCollisionForBuilding(b);
             _collisionShapeDirty = true;
             SetPhysicsProcess(true);
+            EmitStageDust(b, b.Position + Vector3.Up * Mathf.Max(1.0f, b.FullHeight * 0.35f), Vector3.Up);
         }
         return true;
     }
@@ -464,6 +473,29 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
 
     public bool IsRegisteredCollisionBody(Node node) => node != null && node == _collisionBody;
 
+    private DebrisPool _debrisPool;
+    public void SetDebrisPool(DebrisPool pool) => _debrisPool = pool;
+    private DebrisPool ResolveDebrisPool()
+    {
+        if (_debrisPool != null && GodotObject.IsInstanceValid(_debrisPool)) return _debrisPool;
+        _debrisPool = GetNodeOrNull<DebrisPool>("../DebrisPool");
+        if (_debrisPool == null)
+        {
+            var world = GetNodeOrNull<DestructibleWorld>("../DestructibleWorld");
+            _debrisPool = world?.Debris;
+        }
+        return _debrisPool;
+    }
+
+    private void EmitStageDust(BuildingRecord b, Vector3 worldPoint, Vector3 normal)
+    {
+        DebrisPool pool = ResolveDebrisPool();
+        if (pool == null) return;
+        Vector3 n = normal.LengthSquared() > 0.0001f ? normal.Normalized() : Vector3.Up;
+        float radius = b.HitRadius0 > 0.1f ? b.HitRadius0 : 2.0f;
+        pool.EmitDestructionDust(worldPoint, n, radius, b.Stage);
+    }
+
     private DamageResult ApplyDamageToBuilding(BuildingRecord b, in HitInfo hit)
     {
         if (b.Health <= 0)
@@ -484,12 +516,17 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         float scale = selfHit && hit.SelfDamageScale > 0f ? Mathf.Clamp(hit.SelfDamageScale, 0f, 2f) : 1f;
         int applied = Mathf.Max(1, Mathf.RoundToInt(hit.Damage * mult * scale));
         b.Health = Mathf.Max(0, b.Health - applied);
+        RecordHitMask(b, hit.ImpactPoint, hit.Type, applied);
         int newStage = ComputeStage(b.Health, b.MaxHealth);
         bool stageChanged = newStage != b.Stage;
         bool destroyed = b.Health <= 0;
         if (destroyed)
             newStage = 3;
         b.Stage = newStage;
+
+        // Update wound mask on current stage batch even when stage doesn't change.
+        if (!stageChanged && b.CurrentStageBatch >= 0)
+            RefreshStageBatchInstance(b);
 
         if (stageChanged)
         {
@@ -499,9 +536,47 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
             _collisionShapeDirty = true;
             SetPhysicsProcess(true);
             StageChanged?.Invoke(b.Index, b.Stage);
+            EmitStageDust(b, hit.ImpactPoint, hit.Normal);
         }
 
         return new DamageResult(true, false, destroyed, applied, b.Health, b.DamageRootId, hit.PartId, CombatSurface.Concrete);
+    }
+
+    private void RecordHitMask(BuildingRecord b, Vector3 worldPoint, DamageType type, int appliedDamage)
+    {
+        Vector3 local = WorldToBuildingLocal(b, worldPoint);
+        local = new Vector3(
+            Mathf.Clamp(local.X, -VancouverMap.BuildingCollisionHalfX - 0.5f, VancouverMap.BuildingCollisionHalfX + 0.5f),
+            Mathf.Clamp(local.Y, 0f, b.FullHeight),
+            Mathf.Clamp(local.Z, -VancouverMap.BuildingCollisionHalfZ - 0.5f, VancouverMap.BuildingCollisionHalfZ + 0.5f));
+        float radius = type == DamageType.Explosive ? 3.8f : (type == DamageType.Pellet ? 1.2f : 2.2f);
+        radius += Mathf.Clamp(appliedDamage / 120f, 0f, 1.2f);
+        if (b.HitMaskCount <= 0 || radius >= b.HitRadius0 * 0.85f)
+        {
+            b.HitLocal1 = b.HitLocal0; b.HitRadius1 = b.HitRadius0;
+            b.HitLocal0 = local; b.HitRadius0 = radius;
+        }
+        else
+        {
+            b.HitLocal1 = local; b.HitRadius1 = radius;
+        }
+        b.HitMaskCount = Mathf.Clamp(b.HitMaskCount + 1, 1, MaxHitMasks);
+        if (b.HitSeed == 0f) b.HitSeed = (b.Index * 1.37f) % 19.0f + 1.0f;
+    }
+
+    private static Color HitMaskCustomData(BuildingRecord b)
+    {
+        if (b.HitRadius0 <= 0.001f)
+            return new Color(0f, 0f, 0f, 0f);
+        return new Color(b.HitLocal0.X, b.HitLocal0.Y, b.HitLocal0.Z, b.HitRadius0);
+    }
+
+    private void RefreshStageBatchInstance(BuildingRecord b)
+    {
+        if (b.CurrentStageBatch < 0 || b.StageVisualSlot < 0) return;
+        if (!_stageBatches.TryGetValue(b.CurrentStageBatch, out StageBatch batch) || batch?.MultiMesh == null) return;
+        if (b.StageVisualSlot >= batch.MultiMesh.InstanceCount) return;
+        batch.MultiMesh.SetInstanceCustomData(b.StageVisualSlot, HitMaskCustomData(b));
     }
 
     private static int ComputeStage(int health, int maxHealth)
@@ -620,6 +695,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
         var mm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseCustomData = true,
             InstanceCount = 0,
             Mesh = CityBlockStageKit.GetMesh(model, stage)
         };
@@ -647,6 +723,7 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
                 continue;
             BuildingRecord b = _buildings[bi];
             batch.MultiMesh.SetInstanceTransform(i, b.OriginalDetailedTransform);
+            batch.MultiMesh.SetInstanceCustomData(i, HitMaskCustomData(b));
         }
         batch.Node.Visible = count > 0;
     }
@@ -729,6 +806,12 @@ public partial class CityBlockDestruction : Node, IDamageReceiverAtPoint, IBlast
             b.Health = b.MaxHealth;
             b.Stage = 0;
             b.VisualDirty = false;
+            b.HitMaskCount = 0;
+            b.HitRadius0 = 0f;
+            b.HitRadius1 = 0f;
+            b.HitLocal0 = Vector3.Zero;
+            b.HitLocal1 = Vector3.Zero;
+            b.HitSeed = 0f;
             RestoreVisual(b);
             RestoreCollision(b);
             any = true;

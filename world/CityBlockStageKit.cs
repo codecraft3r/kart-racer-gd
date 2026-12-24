@@ -196,74 +196,85 @@ internal static class CityBlockStageKit
         _ => new Spec(0, 4.8f, 4.4f, 4.3f, 3.1f, 3, PalPink()),
     };
 
-    // Stage 1: stripped facade - intact shell but no awnings/signage detail, darkened windows/breaches.
+    // Damage palette: cream top, mid face, dark exposed core, subtle coral/cyan edge.
+    private static readonly Color DmgCream = new(0.93f, 0.87f, 0.76f);
+    private static readonly Color DmgMid = new(0.62f, 0.58f, 0.54f);
+    private static readonly Color DmgDark = new(0.24f, 0.23f, 0.25f);
+    private static readonly Color DmgCore = new(0.16f, 0.15f, 0.17f);
+    private static readonly Color DmgEdgeCoral = new(0.95f, 0.52f, 0.46f);
+    private static readonly Color DmgEdgeCyan = new(0.42f, 0.86f, 0.88f);
+
+    // Stage 1: preserved silhouette with a visible wound (shell intact, darkened exposed interior hints).
     private static void BuildStripped(KitBrush b, Spec s)
     {
         Palette p = s.Pal;
         float h = s.Top;
-        // Shell
-        b.Wall(Side.Front, -s.Hw, s.Hw, 0f, h, p.WallDark, p.WallLight);
-        b.Wall(Side.Back, s.Hw, -s.Hw, 0f, h, p.WallDark, p.WallShade);
-        b.Wall(Side.Left, -s.Hd, s.Hd, 0f, h, p.WallShade, p.Wall);
-        b.Wall(Side.Right, s.Hd, -s.Hd, 0f, h, p.WallShade, p.Wall);
-        b.QuadN(new Vector3(-s.Hw, h, -s.Hd), new Vector3(s.Hw, h, -s.Hd), new Vector3(s.Hw, h, s.Hd), new Vector3(-s.Hw, h, s.Hd), Vector3.Up, p.RoofDark, p.RoofDark, p.Roof, p.Roof);
+        // Shell keeps full silhouette: cream top band, mid face, dark exposed core accents.
+        b.Wall(Side.Front, -s.Hw, s.Hw, 0f, h, DmgMid, DmgCream);
+        b.Wall(Side.Back, s.Hw, -s.Hw, 0f, h, DmgMid, DmgDark);
+        b.Wall(Side.Left, -s.Hd, s.Hd, 0f, h, DmgDark, DmgMid);
+        b.Wall(Side.Right, s.Hd, -s.Hd, 0f, h, DmgDark, DmgMid);
+        b.QuadN(new Vector3(-s.Hw, h, -s.Hd), new Vector3(s.Hw, h, -s.Hd), new Vector3(s.Hw, h, s.Hd), new Vector3(-s.Hw, h, s.Hd), Vector3.Up, DmgCream, DmgCream, DmgMid, DmgMid);
         // Base
-        b.Box(new Vector3(-s.Hw - 0.07f, 0f, -s.Hd - 0.07f), new Vector3(s.Hw + 0.07f, 0.52f, s.Hd + 0.07f), p.Base, p.Base, p.Base);
+        b.Box(new Vector3(-s.Hw - 0.07f, 0f, -s.Hd - 0.07f), new Vector3(s.Hw + 0.07f, 0.52f, s.Hd + 0.07f), DmgDark, DmgDark, DmgMid);
         // Broken window voids / scorch marks on front and sides.
         AddWindowGrid(b, s, h - 0.35f, 0f);
         AddDamageMarks(b, s, 0.35f, 0.55f);
-        // Exposed floor slabs
+        AddDamageEdges(b, s, h, 0.45f);
+        // Exposed floor slabs (cream/mid read)
         for (int f = 1; f <= s.Floors; f++)
         {
             float y = s.Ground + f * s.FloorH;
-            b.Box(new Vector3(-s.Hw - 0.05f, y - 0.12f, -s.Hd - 0.05f), new Vector3(s.Hw + 0.05f, y + 0.02f, s.Hd + 0.05f), p.AccentDark, p.Accent, p.Accent);
+            b.Box(new Vector3(-s.Hw - 0.05f, y - 0.12f, -s.Hd - 0.05f), new Vector3(s.Hw + 0.05f, y + 0.02f, s.Hd + 0.05f), DmgDark, DmgMid, DmgCream);
         }
     }
 
-    // Stage 2: breached/opened - lower broken top, big front opening, exposed interior darkness.
+    // Stage 2: breached - major silhouette mass broken, exposed interior, recognizable shell remains.
     private static void BuildBreached(KitBrush b, Spec s)
     {
         Palette p = s.Pal;
         float h = Mathf.Max(s.Ground + s.FloorH * 0.8f, s.Top * 0.62f);
         float frontOpenH = Mathf.Min(h * 0.75f, s.Ground + s.FloorH * 1.2f);
-        // Back and side walls stand lower.
-        b.Wall(Side.Back, s.Hw, -s.Hw, 0f, h, p.WallDark, p.WallShade);
-        b.Wall(Side.Left, -s.Hd, s.Hd, 0f, h * 0.92f, p.WallShade, p.Wall);
-        b.Wall(Side.Right, s.Hd, -s.Hd, 0f, h * 0.88f, p.WallShade, p.Wall);
-        // Front wall only as pillars around a breach.
+        // Back and side walls stand lower / uneven.
+        b.Wall(Side.Back, s.Hw, -s.Hw, 0f, h, DmgMid, DmgDark);
+        b.Wall(Side.Left, -s.Hd, s.Hd, 0f, h * 0.92f, DmgDark, DmgMid);
+        b.Wall(Side.Right, s.Hd, -s.Hd, 0f, h * 0.88f, DmgDark, DmgMid);
+        // Front wall only as pillars around a breach (broken mass).
         float gap = s.Hw * 0.45f;
-        b.Wall(Side.Front, -s.Hw, -gap, 0f, h, p.WallDark, p.WallLight);
-        b.Wall(Side.Front, gap, s.Hw, 0f, h * 0.85f, p.WallDark, p.WallLight);
-        b.Wall(Side.Front, -gap, gap, frontOpenH, h * 0.78f, p.WallDark, p.WallLight);
-        // Floor/roof slab
-        b.QuadN(new Vector3(-s.Hw, h * 0.78f, -s.Hd), new Vector3(s.Hw, h * 0.78f, -s.Hd), new Vector3(s.Hw, h * 0.78f, s.Hd), new Vector3(-s.Hw, h * 0.78f, s.Hd), Vector3.Up, p.RoofDark, p.RoofDark, p.Roof, p.Roof);
+        b.Wall(Side.Front, -s.Hw, -gap, 0f, h, DmgMid, DmgCream);
+        b.Wall(Side.Front, gap, s.Hw, 0f, h * 0.85f, DmgMid, DmgCream);
+        b.Wall(Side.Front, -gap, gap, frontOpenH, h * 0.78f, DmgMid, DmgCream);
+        // Broken roof slab (cream edge reads as remaining top).
+        b.QuadN(new Vector3(-s.Hw, h * 0.78f, -s.Hd), new Vector3(s.Hw, h * 0.78f, -s.Hd), new Vector3(s.Hw, h * 0.78f, s.Hd), new Vector3(-s.Hw, h * 0.78f, s.Hd), Vector3.Up, DmgCream, DmgCream, DmgMid, DmgMid);
         // Interior dark mass visible through breach
-        b.Box(new Vector3(-gap * 0.85f, 0.05f, -s.Hd * 0.45f), new Vector3(gap * 0.85f, frontOpenH * 0.95f, s.Hd * 0.55f), p.Ink, p.InkLight, p.Ink);
+        b.Box(new Vector3(-gap * 0.85f, 0.05f, -s.Hd * 0.45f), new Vector3(gap * 0.85f, frontOpenH * 0.95f, s.Hd * 0.55f), DmgCore, DmgDark, DmgCore);
         // Rubble pile at front
-        b.Box(new Vector3(-gap - 0.8f, 0f, -s.Hd - 0.9f), new Vector3(gap + 0.8f, 1.4f, -s.Hd + 0.5f), p.RubbleDark, p.Rubble, p.RubbleLight);
-        b.Box(new Vector3(-1.2f, 0f, -s.Hd - 0.3f), new Vector3(1.4f, 2.1f, s.Hd * 0.1f), p.Rubble, p.RubbleLight, p.RubbleDark);
+        b.Box(new Vector3(-gap - 0.8f, 0f, -s.Hd - 0.9f), new Vector3(gap + 0.8f, 1.4f, -s.Hd + 0.5f), DmgDark, DmgMid, DmgCream);
+        b.Box(new Vector3(-1.2f, 0f, -s.Hd - 0.3f), new Vector3(1.4f, 2.1f, s.Hd * 0.1f), DmgMid, DmgCream, DmgDark);
         AddWindowGrid(b, s, h * 0.82f, gap + 0.45f);
         AddDamageMarks(b, s, 0.55f, 0.7f);
-        b.Box(new Vector3(-s.Hw - 0.07f, 0f, -s.Hd - 0.07f), new Vector3(s.Hw + 0.07f, 0.52f, s.Hd + 0.07f), p.Base, p.Base, p.Base);
+        AddDamageEdges(b, s, h, 0.75f);
+        b.Box(new Vector3(-s.Hw - 0.07f, 0f, -s.Hd - 0.07f), new Vector3(s.Hw + 0.07f, 0.52f, s.Hd + 0.07f), DmgDark, DmgDark, DmgMid);
     }
 
-    // Stage 3: low rubble - footprint obstacle, no full-height shell.
+    // Stage 3: low rubble - 3-5 large recognizable pieces plus rubble.
     private static void BuildRubble(KitBrush b, Spec s)
     {
         Palette p = s.Pal;
         float hw = s.Hw * 0.95f;
         float hd = s.Hd * 0.95f;
-        // Ground slab / broken floor
-        b.Box(new Vector3(-hw, 0f, -hd), new Vector3(hw, 0.35f, hd), p.Base, p.RubbleDark, p.Rubble);
-        // Rubble mounds
-        b.Box(new Vector3(-hw * 0.8f, 0.2f, -hd * 0.7f), new Vector3(-hw * 0.05f, 1.15f, hd * 0.2f), p.RubbleDark, p.Rubble, p.RubbleLight);
-        b.Box(new Vector3(hw * 0.05f, 0.2f, -hd * 0.3f), new Vector3(hw * 0.78f, 1.65f, hd * 0.75f), p.Rubble, p.RubbleLight, p.RubbleDark);
-        b.Box(new Vector3(-hw * 0.35f, 0.2f, hd * 0.1f), new Vector3(hw * 0.35f, 0.85f, hd * 0.82f), p.RubbleDark, p.Rubble, p.RubbleDark);
-        // Broken wall stubs
-        b.Box(new Vector3(-hw, 0.2f, -hd), new Vector3(-hw + 0.6f, 1.8f, -hd + 0.6f), p.WallDark, p.WallShade, p.Wall);
-        b.Box(new Vector3(hw - 0.7f, 0.2f, hd - 0.7f), new Vector3(hw, 1.2f, hd), p.WallDark, p.WallShade, p.Wall);
-        // Twisted rebar/beam hint
-        b.Box(new Vector3(-0.25f, 0.2f, -hd * 0.2f), new Vector3(0.25f, 2.2f, hd * 0.15f), p.AccentDark, p.Accent, p.AccentDark);
+        // Ground slab / broken floor (dark core exposed)
+        b.Box(new Vector3(-hw, 0f, -hd), new Vector3(hw, 0.35f, hd), DmgDark, DmgCore, DmgMid);
+        // Large recognizable pieces (3-5)
+        b.Box(new Vector3(-hw * 0.8f, 0.2f, -hd * 0.7f), new Vector3(-hw * 0.05f, 1.35f, hd * 0.15f), DmgDark, DmgMid, DmgCream); // wall slab
+        b.Box(new Vector3(hw * 0.05f, 0.2f, -hd * 0.25f), new Vector3(hw * 0.78f, 1.85f, hd * 0.75f), DmgMid, DmgCream, DmgDark); // corner mass
+        b.Box(new Vector3(-hw * 0.25f, 0.2f, hd * 0.15f), new Vector3(hw * 0.30f, 0.95f, hd * 0.82f), DmgDark, DmgMid, DmgDark); // floor chunk
+        // Broken wall stub
+        b.Box(new Vector3(-hw, 0.2f, -hd), new Vector3(-hw + 0.6f, 1.9f, -hd + 0.6f), DmgDark, DmgMid, DmgCream);
+        // Twisted beam/rebar hint with coral edge
+        b.Box(new Vector3(-0.25f, 0.2f, -hd * 0.2f), new Vector3(0.25f, 2.2f, hd * 0.15f), DmgEdgeCoral, DmgEdgeCyan, DmgDark);
+        // Small rubble scatter (bounded, few pieces)
+        b.Box(new Vector3(hw * 0.35f, 0.0f, -hd * 0.75f), new Vector3(hw * 0.75f, 0.55f, -hd * 0.25f), DmgDark, DmgMid, DmgMid);
     }
 
     private static void AddDamageMarks(KitBrush b, Spec s, float density, float scorch)
@@ -274,12 +285,22 @@ internal static class CityBlockStageKit
         float h1 = Mathf.Min(s.Top - y1 - 0.5f, s.FloorH * 1.1f);
         if (h1 > 0.5f)
         {
-            b.Panel(Side.Front, -s.Hw * 0.35f, y1, s.Hw * 0.55f * density + 0.8f, h1, 0.04f, p.Ink, p.InkLight);
-            b.Panel(Side.Front, s.Hw * 0.42f, y1 + s.FloorH * 0.4f, s.Hw * 0.35f, h1 * 0.8f, 0.04f, p.Ink, p.InkLight);
-            b.Panel(Side.Left, 0f, y1 + s.FloorH * 0.2f, s.Hd * 0.5f, h1 * 0.7f, 0.04f, p.Ink, p.GlassDark);
+            b.Panel(Side.Front, -s.Hw * 0.35f, y1, s.Hw * 0.55f * density + 0.8f, h1, 0.04f, DmgCore, DmgDark);
+            b.Panel(Side.Front, s.Hw * 0.42f, y1 + s.FloorH * 0.4f, s.Hw * 0.35f, h1 * 0.8f, 0.04f, DmgCore, DmgDark);
+            b.Panel(Side.Left, 0f, y1 + s.FloorH * 0.2f, s.Hd * 0.5f, h1 * 0.7f, 0.04f, DmgCore, DmgDark);
         }
         // Scorch strips
-        b.Panel(Side.Front, 0f, 0.8f, s.Hw * 1.2f, 0.45f * scorch + 0.2f, 0.03f, p.RubbleDark, p.RubbleDark);
+        b.Panel(Side.Front, 0f, 0.8f, s.Hw * 1.2f, 0.45f * scorch + 0.2f, 0.03f, DmgDark, DmgCore);
+    }
+
+    private static void AddDamageEdges(KitBrush b, Spec s, float h, float intensity)
+    {
+        // Thin bright broken edges (coral/cyan) around wound hints.
+        float y = Mathf.Clamp(s.Ground * 0.5f + 1.0f, 1.0f, h - 1.0f);
+        float w = s.Hw * 0.7f * intensity;
+        b.Panel(Side.Front, -s.Hw * 0.25f, y, w, 0.10f, 0.05f, DmgEdgeCoral, DmgEdgeCyan);
+        b.Panel(Side.Front, s.Hw * 0.35f, y + s.FloorH * 0.55f, w * 0.55f, 0.09f, 0.05f, DmgEdgeCyan, DmgEdgeCoral);
+        b.Panel(Side.Left, 0.1f, y + s.FloorH * 0.25f, s.Hd * 0.45f * intensity, 0.09f, 0.05f, DmgEdgeCoral, DmgEdgeCoral);
     }
 
     /// <summary>

@@ -154,18 +154,21 @@ internal static class LandmarkStageKit
         return brush.Commit($"Landmark_{kind}_Stage{stage}");
     }
 
-    private static readonly Color Concrete = new(0.50f, 0.47f, 0.45f);
-    private static readonly Color ConcreteDark = new(0.34f, 0.32f, 0.31f);
-    private static readonly Color ConcreteLight = new(0.68f, 0.64f, 0.60f);
-    private static readonly Color Rubble = new(0.44f, 0.40f, 0.38f);
-    private static readonly Color RubbleDark = new(0.28f, 0.25f, 0.24f);
-    private static readonly Color RubbleLight = new(0.62f, 0.56f, 0.50f);
-    private static readonly Color Scorch = new(0.16f, 0.14f, 0.16f);
-    private static readonly Color Steel = new(0.36f, 0.43f, 0.52f);
-    private static readonly Color SteelDark = new(0.20f, 0.24f, 0.32f);
+    // Three-tone damage palette: cream top, mid face, dark exposed core + subtle coral/cyan edge.
+    private static readonly Color Concrete = new(0.62f, 0.58f, 0.54f);
+    private static readonly Color ConcreteDark = new(0.28f, 0.26f, 0.28f);
+    private static readonly Color ConcreteLight = new(0.93f, 0.87f, 0.76f);
+    private static readonly Color Rubble = new(0.58f, 0.54f, 0.50f);
+    private static readonly Color RubbleDark = new(0.24f, 0.23f, 0.25f);
+    private static readonly Color RubbleLight = new(0.90f, 0.84f, 0.74f);
+    private static readonly Color Scorch = new(0.16f, 0.15f, 0.17f);
+    private static readonly Color Steel = new(0.46f, 0.50f, 0.56f);
+    private static readonly Color SteelDark = new(0.22f, 0.24f, 0.30f);
     private static readonly Color GlassDark = new(0.10f, 0.16f, 0.24f);
-    private static readonly Color White = new(0.84f, 0.82f, 0.78f);
-    private static readonly Color Cream = new(0.78f, 0.68f, 0.54f);
+    private static readonly Color White = new(0.93f, 0.87f, 0.76f);
+    private static readonly Color Cream = new(0.90f, 0.84f, 0.74f);
+    private static readonly Color EdgeCoral = new(0.95f, 0.52f, 0.46f);
+    private static readonly Color EdgeCyan = new(0.42f, 0.86f, 0.88f);
 
     private static void BuildStripped(string kind, KitBrush b, Vector3 c, float hw, float hd, float h, float baseY)
     {
@@ -425,6 +428,8 @@ internal static class LandmarkStageKit
         b.Box(new Vector3(c.X + hx * 0.05f, baseY, c.Z - hz * 0.15f), new Vector3(c.X + hx * 0.60f, baseY + height, c.Z + hz * 0.65f), Rubble, RubbleLight, RubbleDark);
         b.Box(new Vector3(c.X - hx * 0.20f, baseY, c.Z + hz * 0.05f), new Vector3(c.X + hx * 0.25f, baseY + height * 0.45f, c.Z + hz * 0.70f), RubbleDark, Rubble, RubbleDark);
         b.Box(new Vector3(c.X - hx * 0.10f, baseY, c.Z - hz * 0.60f), new Vector3(c.X + hx * 0.18f, baseY + height * 0.35f, c.Z - hz * 0.10f), ConcreteDark, RubbleLight, Rubble);
+        // Subtle broken edge accent.
+        b.Box(new Vector3(c.X - hx * 0.15f, baseY + height * 0.45f, c.Z - hz * 0.05f), new Vector3(c.X + hx * 0.15f, baseY + height * 0.45f + 0.10f, c.Z + hz * 0.25f), EdgeCoral, EdgeCyan, EdgeCoral);
     }
 }
 
