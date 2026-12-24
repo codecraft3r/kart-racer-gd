@@ -19,6 +19,7 @@ varying float stress;
 varying float crease;
 varying float wheel;
 varying float role_id;
+varying float part_id;
 
 mat2 turn(float a) {
 	float x = cos(a);
@@ -30,6 +31,7 @@ void vertex() {
 	int part = int(UV.y + .5);
 	int role = int(UV.x + .5);
 	role_id = float(role);
+	part_id = float(part);
 	stress = 0.;
 	crease = 0.;
 	wheel = 0.;
@@ -172,6 +174,11 @@ void fragment() {
 	if (scuff > .001) {
 		float grain = .5 + .5*sin(pos.z*67. + pos.y*53. + pos.x*41.);
 		col += vec3(.085,.079,.066) * (grain * scuff * .5);
+	}
+	// Dark ink rim on the baked seated driver so the cab silhouette reads cleanly.
+	if (part_id > 24.5 && part_id < 25.5) {
+		float ink_rim = smoothstep(.28, .72, fresnel);
+		col = mix(col, vec3(.05,.04,.09), ink_rim * .72);
 	}
 	ALBEDO = col;
 }

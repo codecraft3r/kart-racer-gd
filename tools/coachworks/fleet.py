@@ -321,22 +321,34 @@ def cabriolet(m,v):
         m.box((s*.29,h+.215,-.19),(.435,.037,.11),"f6c698",INK,BODY,.048)
         m.box((s*.29,h+.257,-.19),(.232,.079,.095),"914049",INK,BODY,.033)
     m.face([(-.635,h,.603),(.635,h,.603),(.55,H-.034,.269),(-.55,H-.034,.269)],Z,"4b6275",GLASS,SCREEN)
-    # Driver in a deep amber work jacket, dark cap and shades.
+    # Driver in a deep amber/cream work jacket, dark cap and collar.
     # Keep the baked seated driver in its own group so the shader can hide it
     # while the handheld DriverRig replaces the same person in combat stances.
-    m.box((.29,.919,.006),(.343,.31,.222),"bd7a2e",INK,DRIVER,.095)
-    m.box((.29,.995,.095),(.16,.12,.04),"f2e6c8",INK,DRIVER,.02)
-    m.box((.29,1.073,.012),(.104,.128,.105),"b36645",INK,DRIVER,.035)
-    m.box((.29,1.177,.034),(.18,.208,.192),"df9868",INK,DRIVER,.057)
-    m.box((.29,1.222,-.014),(.197,.184,.173),"20162a",INK,DRIVER,.058)
-    m.box((.292,1.289,.041),(.215,.094,.209),"2d1e30",INK,DRIVER,.064,pitch=-.127)
-    m.box((.29,1.204,.079),(.197,.055,.12),"1a192b",INK,DRIVER,.029)
+    m.box((.29,.905,.010),(.300,.16,.210),"1f2230",INK,DRIVER,.08)    # hips/trousers (tapered)
+    m.box((.29,.995,.020),(.400,.34,.250),"bd7a2e",INK,DRIVER,.10)    # broad jacket chest
+    m.box((.29,.930,.020),(.330,.10,.225),"bd7a2e",INK,DRIVER,.06)    # waist taper
+    m.box((.29,.875,.020),(.360,.04,.235),"1a1b24",INK,DRIVER,.03)    # belt/hem
+    m.box((.29,1.010,.125),(.170,.24,.03),"f2e6c8",INK,DRIVER,.02)    # cream chest panel
+    m.box((.29,1.120,.095),(.150,.05,.06),"f2e6c8",INK,DRIVER,.02)    # collar inner
+    m.box((.24,1.112,.105),(.070,.055,.05),"1a1b24",INK,DRIVER,.02)   # dark collar
+    m.box((.34,1.112,.105),(.070,.055,.05),"1a1b24",INK,DRIVER,.02)
+    m.box((.12,1.060,.018),(.140,.13,.190),"bd7a2e",INK,DRIVER,.05)   # shoulders
+    m.box((.46,1.060,.018),(.140,.13,.190),"bd7a2e",INK,DRIVER,.05)
+    m.box((.29,1.165,.030),(.120,.11,.115),"d79c72",INK,DRIVER,.04)   # neck
+    m.box((.29,1.255,.040),(.240,.24,.220),"df9868",INK,DRIVER,.06)   # head
+    m.box((.29,1.355,.012),(.270,.09,.255),"20162a",INK,DRIVER,.06)   # cap crown
+    m.box((.292,1.305,.145),(.290,.035,.150),"20162a",INK,DRIVER,.04, pitch=-.10) # brim
+    m.box((.29,1.300,-.010),(.255,.05,.245),"1a1522",INK,DRIVER,.03)  # cap band
+    m.box((.255,1.265,.145),(.045,.04,.02),"1a192b",INK,DRIVER,.01)   # eyes
+    m.box((.325,1.265,.145),(.045,.04,.02),"1a192b",INK,DRIVER,.01)
+    m.box((.29,1.235,.155),(.05,.04,.03),"d8906a",INK,DRIVER,.01)     # nose
+    m.box((.29,1.200,.145),(.07,.02,.02),"1a192b",INK,DRIVER,.01)     # mouth
     if not m.coarse:
         m.disk((.29,.935,.324),X,Y,.121,Z,BLACK,INK,BODY,12,.097)
         for s in (-1,1):
-            m.pipe((.29+s*.149,1.005,0),(.29+s*.179,.882,.129),.061,"ffe3bf",INK,DRIVER)
-            m.pipe((.29+s*.179,.882,.129),(.29+s*.107,.946,.317),.042,"d3835d",INK,DRIVER)
-            m.box((.29+s*.102,.951,.319),(.084,.086,.08),"da9160",INK,DRIVER,.031)
+            m.pipe((.29+s*.165,1.020,.005),(.29+s*.185,.885,.135),.062,"f2e6c8",INK,DRIVER)  # sleeves
+            m.pipe((.29+s*.185,.885,.135),(.29+s*.107,.946,.317),.046,"d3835d",INK,DRIVER)  # forearms
+            m.box((.29+s*.102,.951,.319),(.090,.090,.085),"da9160",INK,DRIVER,.03)          # hands on wheel
     # Swept tail fins are stamped with the trunk lid.
     for s in (-1,1):
         outer=[(s*.709,y,z) for y,z in ((.665,-1.432),(.904,-1.432),(.715,-.761),(.645,-.712))]

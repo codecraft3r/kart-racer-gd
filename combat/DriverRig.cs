@@ -299,25 +299,28 @@ public partial class DriverRig : Node3D
         AddChild(_torso);
 
         // Broad-shouldered, tapered workwear silhouette: reads as a driver at chase distance.
-        AddBox(_torso, new Vector3(0, -0.02f, 0), new Vector3(0.28f, 0.16f, 0.20f), Trousers); // hips (tapered)
-        AddBox(_torso, new Vector3(0, 0.22f, 0), new Vector3(0.40f, 0.38f, 0.26f), Jacket);      // chest (broad)
-        AddBox(_torso, new Vector3(0, 0.10f, 0.0f), new Vector3(0.34f, 0.10f, 0.24f), Jacket);    // waist taper
-        AddBox(_torso, new Vector3(0, 0.25f, 0.136f), new Vector3(0.16f, 0.26f, 0.02f), Shirt);   // chest panel
-        AddBox(_torso, new Vector3(0, 0.42f, 0.10f), new Vector3(0.14f, 0.05f, 0.07f), Shirt);    // collar inner
-        AddBox(_torso, new Vector3(-0.07f, 0.41f, 0.11f), new Vector3(0.07f, 0.05f, 0.05f), Dark); // dark collar
-        AddBox(_torso, new Vector3(0.07f, 0.41f, 0.11f), new Vector3(0.07f, 0.05f, 0.05f), Dark);
-        AddBox(_torso, new Vector3(-0.23f, 0.36f, 0.0f), new Vector3(0.14f, 0.12f, 0.18f), Jacket); // shoulders
-        AddBox(_torso, new Vector3(0.23f, 0.36f, 0.0f), new Vector3(0.14f, 0.12f, 0.18f), Jacket);
-        AddBox(_torso, new Vector3(-0.11f, 0.30f, 0.14f), new Vector3(0.06f, 0.035f, 0.02f), Cream); // badge
+        AddBox(_torso, new Vector3(0, -0.03f, 0), new Vector3(0.26f, 0.15f, 0.20f), Trousers); // hips (tapered)
+        AddBox(_torso, new Vector3(0, 0.22f, 0), new Vector3(0.44f, 0.40f, 0.28f), Jacket);      // chest (broad)
+        AddBox(_torso, new Vector3(0, 0.07f, 0.01f), new Vector3(0.32f, 0.10f, 0.23f), Jacket);   // waist taper
+        AddBox(_torso, new Vector3(0, 0.01f, 0.0f), new Vector3(0.38f, 0.04f, 0.24f), Dark);      // belt / hem break
+        AddBox(_torso, new Vector3(0, 0.25f, 0.145f), new Vector3(0.18f, 0.28f, 0.02f), Shirt);  // cream chest panel
+        AddBox(_torso, new Vector3(0, 0.43f, 0.11f), new Vector3(0.16f, 0.05f, 0.07f), Shirt);   // collar inner
+        AddBox(_torso, new Vector3(-0.08f, 0.42f, 0.12f), new Vector3(0.08f, 0.06f, 0.05f), Dark); // dark collar
+        AddBox(_torso, new Vector3(0.08f, 0.42f, 0.12f), new Vector3(0.08f, 0.06f, 0.05f), Dark);
+        AddBox(_torso, new Vector3(-0.26f, 0.36f, 0.0f), new Vector3(0.16f, 0.14f, 0.20f), Jacket); // broad shoulders
+        AddBox(_torso, new Vector3(0.26f, 0.36f, 0.0f), new Vector3(0.16f, 0.14f, 0.20f), Jacket);
+        AddBox(_torso, new Vector3(-0.12f, 0.30f, 0.15f), new Vector3(0.07f, 0.04f, 0.02f), Cream); // badge
+        AddBox(_torso, new Vector3(0, 0.16f, 0.15f), new Vector3(0.08f, 0.22f, 0.015f), Cream);   // placket stripe
 
-        AddBox(_torso, new Vector3(0, 0.48f, 0.02f), new Vector3(0.12f, 0.10f, 0.12f), Skin);     // neck
-        AddBox(_torso, new Vector3(0, 0.61f, 0.03f), new Vector3(0.26f, 0.25f, 0.24f), Skin);     // head
-        AddBox(_torso, new Vector3(0, 0.74f, 0.0f), new Vector3(0.29f, 0.09f, 0.28f), Hat);       // cap crown
-        AddBox(_torso, new Vector3(0, 0.70f, 0.15f), new Vector3(0.32f, 0.03f, 0.14f), Hat);     // brim
-        AddBox(_torso, new Vector3(-0.055f, 0.62f, 0.155f), new Vector3(0.04f, 0.045f, 0.012f), Dark); // eyes
-        AddBox(_torso, new Vector3(0.055f, 0.62f, 0.155f), new Vector3(0.04f, 0.045f, 0.012f), Dark);
-        AddBox(_torso, new Vector3(0, 0.585f, 0.155f), new Vector3(0.05f, 0.04f, 0.03f), Skin);  // nose
-        AddBox(_torso, new Vector3(0, 0.54f, 0.14f), new Vector3(0.07f, 0.018f, 0.018f), Dark);   // mouth
+        AddBox(_torso, new Vector3(0, 0.49f, 0.02f), new Vector3(0.13f, 0.10f, 0.13f), Skin);     // neck
+        AddBox(_torso, new Vector3(0, 0.62f, 0.03f), new Vector3(0.27f, 0.26f, 0.25f), Skin);     // head
+        AddBox(_torso, new Vector3(0, 0.76f, 0.0f), new Vector3(0.31f, 0.10f, 0.30f), Hat);       // cap crown
+        AddBox(_torso, new Vector3(0, 0.71f, 0.16f), new Vector3(0.34f, 0.035f, 0.16f), Hat);    // brim
+        AddBox(_torso, new Vector3(0, 0.68f, -0.01f), new Vector3(0.30f, 0.05f, 0.28f), Dark);   // cap band
+        AddBox(_torso, new Vector3(-0.06f, 0.63f, 0.16f), new Vector3(0.05f, 0.04f, 0.012f), Dark); // eyes
+        AddBox(_torso, new Vector3(0.06f, 0.63f, 0.16f), new Vector3(0.05f, 0.04f, 0.012f), Dark);
+        AddBox(_torso, new Vector3(0, 0.595f, 0.16f), new Vector3(0.05f, 0.04f, 0.035f), Skin);  // nose
+        AddBox(_torso, new Vector3(0, 0.55f, 0.145f), new Vector3(0.08f, 0.02f, 0.02f), Dark);   // mouth
 
         // Aim pivot stays at the shoulder line; the socket is pushed forward so
         // muzzles clear the cab door in Gun-Out and read clearly in Street Stance.
@@ -325,15 +328,15 @@ public partial class DriverRig : Node3D
 
         // Arms hang from the aim pivot so they pitch with the weapon and keep hands
         // visually connected to the gun in both Gun-Out and Street Stance.
-        _rightArm = AddPivot(_aimPivot, new Vector3(0.26f, -0.06f, -0.04f));
-        AddBox(_rightArm, new Vector3(0, -0.15f, 0.04f), new Vector3(0.11f, 0.32f, 0.12f), Jacket); // upper arm
-        AddBox(_rightArm, new Vector3(0, -0.34f, 0.10f), new Vector3(0.095f, 0.14f, 0.11f), Skin);   // forearm/hand
-        AddBox(_rightArm, new Vector3(0, -0.42f, 0.14f), new Vector3(0.09f, 0.07f, 0.10f), Skin);    // grip hand
+        _rightArm = AddPivot(_aimPivot, new Vector3(0.28f, -0.06f, -0.04f));
+        AddBox(_rightArm, new Vector3(0, -0.14f, 0.04f), new Vector3(0.12f, 0.30f, 0.13f), Jacket); // upper arm
+        AddBox(_rightArm, new Vector3(0, -0.32f, 0.11f), new Vector3(0.105f, 0.16f, 0.12f), Shirt);  // sleeve/forearm
+        AddBox(_rightArm, new Vector3(0, -0.42f, 0.16f), new Vector3(0.10f, 0.09f, 0.12f), Skin);    // grip hand
 
-        _leftArm = AddPivot(_aimPivot, new Vector3(-0.26f, -0.06f, -0.04f));
-        AddBox(_leftArm, new Vector3(0, -0.15f, 0.04f), new Vector3(0.11f, 0.32f, 0.12f), Jacket);
-        AddBox(_leftArm, new Vector3(0, -0.34f, 0.10f), new Vector3(0.095f, 0.14f, 0.11f), Skin);
-        AddBox(_leftArm, new Vector3(0, -0.42f, 0.14f), new Vector3(0.09f, 0.07f, 0.10f), Skin);
+        _leftArm = AddPivot(_aimPivot, new Vector3(-0.28f, -0.06f, -0.04f));
+        AddBox(_leftArm, new Vector3(0, -0.14f, 0.04f), new Vector3(0.12f, 0.30f, 0.13f), Jacket);
+        AddBox(_leftArm, new Vector3(0, -0.32f, 0.11f), new Vector3(0.105f, 0.16f, 0.12f), Shirt);
+        AddBox(_leftArm, new Vector3(0, -0.42f, 0.16f), new Vector3(0.10f, 0.09f, 0.12f), Skin);
 
         // Sit the weapon outside the +X shoulder/arm silhouette. In the over-shoulder
         // camera this keeps the long barrel readable against the road instead of
@@ -369,76 +372,75 @@ public partial class DriverRig : Node3D
         // ~28% larger silhouette; muzzle anchor preserved.
         AddMergedWeapon(RattleMg, WeaponPose.TwoHanded, new Vector3(0.0f, 0.02f, 0.85f), parts =>
         {
-            AddBoxPart(parts, new Vector3(0, 0.0f, 0.14f), new Vector3(0.18f, 0.18f, 0.44f), WpnGunmetal); // receiver mass
-            AddBoxPart(parts, new Vector3(0, 0.08f, 0.14f), new Vector3(0.16f, 0.04f, 0.30f), Cream);       // top rail highlight
-            AddCylinderPart(parts, new Vector3(-0.05f, -0.01f, 0.56f), 0.038f, 0.58f, WpnDark);             // rotary barrels
-            AddCylinderPart(parts, new Vector3(0.05f, -0.01f, 0.56f), 0.038f, 0.58f, WpnDark);
-            AddCylinderPart(parts, new Vector3(0.0f, 0.065f, 0.56f), 0.038f, 0.58f, WpnDark);
-            AddBoxPart(parts, new Vector3(0, 0.015f, 0.70f), new Vector3(0.20f, 0.18f, 0.05f), WpnGunmetal); // muzzle brace
-            AddBoxPart(parts, new Vector3(-0.15f, -0.02f, 0.10f), new Vector3(0.12f, 0.20f, 0.22f), Cream);  // ammo canister mass
-            AddBoxPart(parts, new Vector3(0, -0.14f, 0.10f), new Vector3(0.09f, 0.18f, 0.13f), WpnDark);     // grip
-            AddBoxPart(parts, new Vector3(0, -0.02f, -0.18f), new Vector3(0.12f, 0.16f, 0.24f), WpnGunmetal);// stock mass
-            AddBoxPart(parts, new Vector3(0, 0.11f, 0.06f), new Vector3(0.03f, 0.03f, 0.16f), WeaponAccent); // emissive sight accent
+            AddBoxPart(parts, new Vector3(0, 0.01f, 0.14f), new Vector3(0.24f, 0.22f, 0.48f), WpnGunmetal); // receiver mass
+            AddBoxPart(parts, new Vector3(0, 0.10f, 0.14f), new Vector3(0.18f, 0.04f, 0.34f), Cream);        // top rail highlight
+            AddCylinderPart(parts, new Vector3(-0.06f, -0.01f, 0.58f), 0.050f, 0.62f, WpnDark);              // rotary barrels
+            AddCylinderPart(parts, new Vector3(0.06f, -0.01f, 0.58f), 0.050f, 0.62f, WpnDark);
+            AddCylinderPart(parts, new Vector3(0.0f, 0.075f, 0.58f), 0.050f, 0.62f, WpnDark);
+            AddBoxPart(parts, new Vector3(0, 0.02f, 0.74f), new Vector3(0.24f, 0.22f, 0.06f), WpnGunmetal);  // muzzle brace
+            AddBoxPart(parts, new Vector3(-0.18f, -0.03f, 0.10f), new Vector3(0.14f, 0.24f, 0.24f), Cream);   // ammo canister mass
+            AddBoxPart(parts, new Vector3(0, -0.16f, 0.10f), new Vector3(0.10f, 0.18f, 0.14f), WpnDark);      // grip
+            AddBoxPart(parts, new Vector3(0, -0.02f, -0.20f), new Vector3(0.16f, 0.20f, 0.28f), WpnGunmetal);// stock mass
+            AddBoxPart(parts, new Vector3(0, 0.13f, 0.06f), new Vector3(0.03f, 0.03f, 0.18f), WeaponAccent);  // emissive sight accent
         });
 
         // Problem RPG: 3-mass read = fat tube, front flare/bell, rear grip/exhaust.
         AddMergedWeapon(ProblemRpg, WeaponPose.Launcher, new Vector3(0.0f, 0.03f, 0.84f), parts =>
         {
-            AddCylinderPart(parts, new Vector3(0, 0.0f, 0.18f), 0.125f, 0.96f, WpnGunmetal); // fat tube
-            AddCylinderPart(parts, new Vector3(0, 0.0f, 0.72f), 0.185f, 0.22f, WpnDark);     // front bell
-            AddCylinderPart(parts, new Vector3(0, 0.0f, -0.32f), 0.155f, 0.18f, WpnDark);    // rear exhaust
-            AddBoxPart(parts, new Vector3(0, 0.0f, 0.36f), new Vector3(0.26f, 0.26f, 0.06f), WeaponAccent); // emissive band
-            AddBoxPart(parts, new Vector3(0, -0.16f, 0.04f), new Vector3(0.09f, 0.18f, 0.16f), Cream);      // grip
-            AddBoxPart(parts, new Vector3(0, -0.10f, 0.34f), new Vector3(0.09f, 0.12f, 0.22f), WpnDark);    // foregrip
-            AddBoxPart(parts, new Vector3(0, 0.16f, 0.14f), new Vector3(0.05f, 0.10f, 0.24f), Cream);       // sight block
+            AddCylinderPart(parts, new Vector3(0, 0.0f, 0.18f), 0.155f, 1.00f, WpnGunmetal); // fat tube
+            AddCylinderPart(parts, new Vector3(0, 0.0f, 0.74f), 0.235f, 0.24f, WpnDark);     // front bell
+            AddCylinderPart(parts, new Vector3(0, 0.0f, -0.34f), 0.190f, 0.20f, WpnDark);    // rear exhaust
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.36f), new Vector3(0.32f, 0.32f, 0.07f), WeaponAccent); // emissive band
+            AddBoxPart(parts, new Vector3(0, -0.18f, 0.04f), new Vector3(0.10f, 0.20f, 0.18f), Cream);      // grip
+            AddBoxPart(parts, new Vector3(0, -0.12f, 0.36f), new Vector3(0.10f, 0.14f, 0.24f), WpnDark);    // foregrip
         });
 
         // Curbside Special: 3-mass read = twin barrels, receiver body, stock.
         AddMergedWeapon(SideFlak, WeaponPose.TwoHanded, new Vector3(0.0f, 0.015f, 0.71f), parts =>
         {
-            AddBoxPart(parts, new Vector3(0, 0.0f, 0.14f), new Vector3(0.20f, 0.16f, 0.40f), WpnGunmetal);  // receiver mass
-            AddCylinderPart(parts, new Vector3(-0.065f, 0.02f, 0.48f), 0.055f, 0.50f, WpnDark);              // twin barrels
-            AddCylinderPart(parts, new Vector3(0.065f, 0.02f, 0.48f), 0.055f, 0.50f, WpnDark);
-            AddBoxPart(parts, new Vector3(0, 0.02f, 0.70f), new Vector3(0.22f, 0.12f, 0.04f), Cream);        // muzzle tie
-            AddBoxPart(parts, new Vector3(0, -0.05f, 0.34f), new Vector3(0.16f, 0.12f, 0.22f), Cream);       // pump mass
-            AddBoxPart(parts, new Vector3(0, -0.02f, -0.18f), new Vector3(0.14f, 0.20f, 0.30f), WpnGunmetal);// stock mass
-            AddBoxPart(parts, new Vector3(0, 0.10f, 0.10f), new Vector3(0.04f, 0.03f, 0.14f), WeaponAccent); // emissive bead
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.14f), new Vector3(0.24f, 0.18f, 0.44f), WpnGunmetal);  // receiver mass
+            AddCylinderPart(parts, new Vector3(-0.075f, 0.02f, 0.50f), 0.070f, 0.54f, WpnDark);             // twin barrels
+            AddCylinderPart(parts, new Vector3(0.075f, 0.02f, 0.50f), 0.070f, 0.54f, WpnDark);
+            AddBoxPart(parts, new Vector3(0, 0.02f, 0.72f), new Vector3(0.28f, 0.14f, 0.05f), Cream);        // muzzle tie
+            AddBoxPart(parts, new Vector3(0, -0.06f, 0.34f), new Vector3(0.20f, 0.14f, 0.24f), Cream);       // pump mass
+            AddBoxPart(parts, new Vector3(0, -0.02f, -0.20f), new Vector3(0.16f, 0.22f, 0.32f), WpnGunmetal);// stock mass
+            AddBoxPart(parts, new Vector3(0, 0.12f, 0.10f), new Vector3(0.03f, 0.03f, 0.16f), WeaponAccent); // emissive bead
         });
 
         // Pinball GL: 3-mass read = barrel, big drum, stock.
         AddMergedWeapon(PinballGl, WeaponPose.TwoHanded, new Vector3(0.0f, 0.03f, 0.69f), parts =>
         {
-            AddBoxPart(parts, new Vector3(0, 0.02f, 0.12f), new Vector3(0.16f, 0.15f, 0.36f), WpnGunmetal); // receiver
-            AddCylinderPart(parts, new Vector3(0, 0.05f, 0.46f), 0.095f, 0.40f, WpnDark);                   // barrel mass
-            AddCylinderPart(parts, new Vector3(0, 0.05f, 0.66f), 0.115f, 0.08f, Cream);                      // muzzle ring
-            AddCylinderPart(parts, new Vector3(0, -0.12f, 0.10f), 0.17f, 0.22f, WpnDark);                   // big drum mass
-            AddBoxPart(parts, new Vector3(0, -0.04f, 0.10f), new Vector3(0.26f, 0.10f, 0.18f), Cream);       // drum frame highlight
-            AddBoxPart(parts, new Vector3(0, 0.0f, -0.16f), new Vector3(0.12f, 0.16f, 0.26f), WpnGunmetal); // stock mass
-            AddBoxPart(parts, new Vector3(0, 0.15f, 0.08f), new Vector3(0.04f, 0.07f, 0.20f), WeaponAccent); // emissive sight
+            AddBoxPart(parts, new Vector3(0, 0.02f, 0.10f), new Vector3(0.20f, 0.18f, 0.40f), WpnGunmetal); // receiver
+            AddCylinderPart(parts, new Vector3(0, 0.06f, 0.48f), 0.120f, 0.44f, WpnDark);                   // barrel mass
+            AddCylinderPart(parts, new Vector3(0, 0.06f, 0.69f), 0.145f, 0.08f, Cream);                      // muzzle ring
+            AddCylinderPart(parts, new Vector3(0, -0.14f, 0.10f), 0.215f, 0.24f, WpnDark);                   // big drum mass
+            AddBoxPart(parts, new Vector3(0, -0.04f, 0.10f), new Vector3(0.30f, 0.10f, 0.20f), Cream);       // drum frame highlight
+            AddBoxPart(parts, new Vector3(0, 0.0f, -0.18f), new Vector3(0.14f, 0.18f, 0.28f), WpnGunmetal); // stock mass
+            AddBoxPart(parts, new Vector3(0, 0.17f, 0.08f), new Vector3(0.04f, 0.06f, 0.20f), WeaponAccent); // emissive sight
         });
 
         // Bounty Hook: 3-mass read = launcher body, forked prongs, coil/rear stock.
         AddMergedWeapon(MagnetHarpoon, WeaponPose.OneHanded, new Vector3(0.0f, 0.03f, 0.84f), parts =>
         {
-            AddBoxPart(parts, new Vector3(0, 0.0f, 0.14f), new Vector3(0.15f, 0.16f, 0.46f), WpnGunmetal);   // body mass
-            AddBoxPart(parts, new Vector3(0, 0.03f, 0.64f), new Vector3(0.22f, 0.05f, 0.10f), Cream);        // crossbar
-            AddBoxPart(parts, new Vector3(-0.11f, 0.03f, 0.76f), new Vector3(0.05f, 0.05f, 0.28f), WpnDark); // forked prongs
-            AddBoxPart(parts, new Vector3(0.11f, 0.03f, 0.76f), new Vector3(0.05f, 0.05f, 0.28f), WpnDark);
-            AddBoxPart(parts, new Vector3(-0.11f, 0.03f, 0.90f), new Vector3(0.06f, 0.06f, 0.04f), WeaponAccent); // hook tips
-            AddBoxPart(parts, new Vector3(0.11f, 0.03f, 0.90f), new Vector3(0.06f, 0.06f, 0.04f), WeaponAccent);
-            AddCylinderPart(parts, new Vector3(0, 0.12f, 0.02f), 0.095f, 0.12f, Cream);                      // coil mass
-            AddBoxPart(parts, new Vector3(0, -0.12f, 0.02f), new Vector3(0.08f, 0.16f, 0.14f), WpnDark);    // grip
-            AddBoxPart(parts, new Vector3(0, -0.02f, -0.14f), new Vector3(0.12f, 0.14f, 0.20f), WpnGunmetal);// rear mass
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.14f), new Vector3(0.18f, 0.20f, 0.50f), WpnGunmetal);   // body mass
+            AddBoxPart(parts, new Vector3(0, 0.04f, 0.66f), new Vector3(0.30f, 0.06f, 0.10f), Cream);        // crossbar
+            AddBoxPart(parts, new Vector3(-0.14f, 0.04f, 0.80f), new Vector3(0.06f, 0.06f, 0.32f), WpnDark); // forked prongs
+            AddBoxPart(parts, new Vector3(0.14f, 0.04f, 0.80f), new Vector3(0.06f, 0.06f, 0.32f), WpnDark);
+            AddBoxPart(parts, new Vector3(-0.14f, 0.04f, 0.94f), new Vector3(0.07f, 0.07f, 0.05f), WeaponAccent); // hook tips
+            AddBoxPart(parts, new Vector3(0.14f, 0.04f, 0.94f), new Vector3(0.07f, 0.07f, 0.05f), WeaponAccent);
+            AddCylinderPart(parts, new Vector3(0, 0.14f, 0.02f), 0.12f, 0.14f, Cream);                       // coil mass
+            AddBoxPart(parts, new Vector3(0, -0.14f, 0.02f), new Vector3(0.10f, 0.18f, 0.16f), WpnDark);    // grip
+            AddBoxPart(parts, new Vector3(0, -0.02f, -0.16f), new Vector3(0.14f, 0.16f, 0.22f), WpnGunmetal);// rear mass
         });
 
         // Generic fallback: compact heavy pistol so unknown handheld ids still read as armed.
         AddMergedWeapon(GenericWeapon, WeaponPose.OneHanded, new Vector3(0.0f, 0.02f, 0.58f), parts =>
         {
-            AddBoxPart(parts, new Vector3(0, 0.0f, 0.16f), new Vector3(0.12f, 0.14f, 0.40f), WpnGunmetal);
-            AddCylinderPart(parts, new Vector3(0, 0.02f, 0.46f), 0.04f, 0.34f, WpnDark);
-            AddBoxPart(parts, new Vector3(0, -0.12f, 0.04f), new Vector3(0.07f, 0.16f, 0.12f), WpnDark);
-            AddBoxPart(parts, new Vector3(0, 0.0f, -0.10f), new Vector3(0.09f, 0.10f, 0.14f), Cream);
-            AddBoxPart(parts, new Vector3(0, 0.09f, 0.12f), new Vector3(0.03f, 0.03f, 0.14f), WeaponAccent);
+            AddBoxPart(parts, new Vector3(0, 0.0f, 0.16f), new Vector3(0.15f, 0.16f, 0.44f), WpnGunmetal);
+            AddCylinderPart(parts, new Vector3(0, 0.02f, 0.48f), 0.055f, 0.38f, WpnDark);
+            AddBoxPart(parts, new Vector3(0, -0.14f, 0.04f), new Vector3(0.09f, 0.18f, 0.14f), WpnDark);
+            AddBoxPart(parts, new Vector3(0, 0.0f, -0.12f), new Vector3(0.11f, 0.12f, 0.16f), Cream);
+            AddBoxPart(parts, new Vector3(0, 0.10f, 0.12f), new Vector3(0.03f, 0.03f, 0.16f), WeaponAccent);
         });
     }
 
@@ -530,7 +532,7 @@ public partial class DriverRig : Node3D
         // Inverted-hull outline surface (expanded geometry, culled front in material).
         st.Begin(Mesh.PrimitiveType.Triangles);
         for (int p = 0; p < parts.Count; p++)
-            AppendPrimitive(st, parts[p], 0.028f);
+            AppendPrimitive(st, parts[p], 0.032f);
         st.Commit(mesh);
         return mesh;
     }
@@ -650,9 +652,9 @@ public partial class DriverRig : Node3D
         _legs.Visible = !_seated;
         // Street stance: grounded, slightly crouched and forward. Gun-Out: leaned out of the window.
         if (_stance == CombatStance.StreetStance)
-            _torso.Position = new Vector3(0.02f, 0.82f, 0.06f);
+            _torso.Position = new Vector3(0.02f, 0.78f, 0.10f);
         else if (_stance == CombatStance.GunOut)
-            _torso.Position = new Vector3(0.03f, 0.48f, 0.06f);
+            _torso.Position = new Vector3(0.08f, 0.48f, 0.10f);
         else
             _torso.Position = _seated ? new Vector3(0, 0.46f, 0) : new Vector3(0, 0.86f, 0);
 
@@ -689,14 +691,14 @@ public partial class DriverRig : Node3D
         else if (_stance == CombatStance.GunOut)
         {
             // Lean forward/outward out the window so the gun reads as active, not parked.
-            torsoPitch = -0.10f;
-            lean += 0.10f;
+            torsoPitch = -0.14f;
+            lean += 0.16f;
         }
         else if (_stance == CombatStance.StreetStance)
         {
             // Grounded combat crouch: planted, slightly forward.
-            torsoPitch = -0.06f;
-            lean *= 0.65f;
+            torsoPitch = -0.10f;
+            lean *= 0.55f;
         }
 
         _torso.Rotation = new Vector3(torsoPitch, _torsoYaw, lean);
@@ -752,9 +754,9 @@ public partial class DriverRig : Node3D
                 _leftArm.Rotation = new Vector3(-1.08f, -0.28f, -0.16f);
                 break;
             default:
-                // One-handed weapon held out clearly; off hand balances the silhouette.
+                // One-handed weapon held out clearly; off hand supports the grip/body.
                 _rightArm.Rotation = new Vector3(-1.15f, 0.08f, 0.06f);
-                _leftArm.Rotation = new Vector3(-0.55f, -0.10f, -0.20f);
+                _leftArm.Rotation = new Vector3(-0.95f, -0.18f, -0.12f);
                 break;
         }
     }
