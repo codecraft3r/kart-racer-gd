@@ -29,8 +29,8 @@
   },
   "files": {
     "buildings_near.bin": {
-      "bytes": 18957504,
-      "sha256": "f2d16055c2001e7348df0a05664a2cfaafe050b06d02bb787054d71754134e17"
+      "bytes": 18927168,
+      "sha256": "c238eba2f57d2a4e2d13e3c6879a49f575250a670d1131c1455241e1f66e965f"
     },
     "buildings_far.bin": {
       "bytes": 12504384,
@@ -769,8 +769,8 @@
       "lod": "near",
       "file": "buildings_near.bin",
       "offset_bytes": 10102656,
-      "vertex_count": 7818,
-      "triangle_count": 2606,
+      "vertex_count": 7674,
+      "triangle_count": 2558,
       "min": [
         -46.0335,
         0.0,
@@ -786,7 +786,7 @@
       "name": "near_0_-2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 10603008,
+      "offset_bytes": 10593792,
       "vertex_count": 5274,
       "triangle_count": 1758,
       "min": [
@@ -804,7 +804,7 @@
       "name": "near_0_0",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 10940544,
+      "offset_bytes": 10931328,
       "vertex_count": 4326,
       "triangle_count": 1442,
       "min": [
@@ -822,7 +822,7 @@
       "name": "near_0_1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 11217408,
+      "offset_bytes": 11208192,
       "vertex_count": 6513,
       "triangle_count": 2171,
       "min": [
@@ -840,7 +840,7 @@
       "name": "near_0_2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 11634240,
+      "offset_bytes": 11625024,
       "vertex_count": 6528,
       "triangle_count": 2176,
       "min": [
@@ -858,7 +858,7 @@
       "name": "near_0_3",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 12052032,
+      "offset_bytes": 12042816,
       "vertex_count": 921,
       "triangle_count": 307,
       "min": [
@@ -876,7 +876,7 @@
       "name": "near_0_4",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 12110976,
+      "offset_bytes": 12101760,
       "vertex_count": 2136,
       "triangle_count": 712,
       "min": [
@@ -894,9 +894,9 @@
       "name": "near_1_-1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 12247680,
-      "vertex_count": 7302,
-      "triangle_count": 2434,
+      "offset_bytes": 12238464,
+      "vertex_count": 6972,
+      "triangle_count": 2324,
       "min": [
         360.4665,
         0.0,
@@ -912,7 +912,7 @@
       "name": "near_1_-2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 12715008,
+      "offset_bytes": 12684672,
       "vertex_count": 7896,
       "triangle_count": 2632,
       "min": [
@@ -930,7 +930,7 @@
       "name": "near_1_0",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 13220352,
+      "offset_bytes": 13190016,
       "vertex_count": 8523,
       "triangle_count": 2841,
       "min": [
@@ -948,7 +948,7 @@
       "name": "near_1_1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 13765824,
+      "offset_bytes": 13735488,
       "vertex_count": 6780,
       "triangle_count": 2260,
       "min": [
@@ -966,7 +966,7 @@
       "name": "near_1_2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 14199744,
+      "offset_bytes": 14169408,
       "vertex_count": 1320,
       "triangle_count": 440,
       "min": [
@@ -984,7 +984,7 @@
       "name": "near_1_3",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 14284224,
+      "offset_bytes": 14253888,
       "vertex_count": 4017,
       "triangle_count": 1339,
       "min": [
@@ -1002,7 +1002,7 @@
       "name": "near_1_4",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 14541312,
+      "offset_bytes": 14510976,
       "vertex_count": 1104,
       "triangle_count": 368,
       "min": [
@@ -1020,7 +1020,7 @@
       "name": "near_2_-1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 14611968,
+      "offset_bytes": 14581632,
       "vertex_count": 4005,
       "triangle_count": 1335,
       "min": [
@@ -1038,7 +1038,7 @@
       "name": "near_2_-2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 14868288,
+      "offset_bytes": 14837952,
       "vertex_count": 30,
       "triangle_count": 10,
       "min": [
@@ -1056,7 +1056,7 @@
       "name": "near_2_0",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 14870208,
+      "offset_bytes": 14839872,
       "vertex_count": 6978,
       "triangle_count": 2326,
       "min": [
@@ -1074,7 +1074,7 @@
       "name": "near_2_1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 15316800,
+      "offset_bytes": 15286464,
       "vertex_count": 876,
       "triangle_count": 292,
       "min": [
@@ -1092,7 +1092,7 @@
       "name": "near_2_2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 15372864,
+      "offset_bytes": 15342528,
       "vertex_count": 4686,
       "triangle_count": 1562,
       "min": [
@@ -1110,7 +1110,7 @@
       "name": "near_2_3",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 15672768,
+      "offset_bytes": 15642432,
       "vertex_count": 5451,
       "triangle_count": 1817,
       "min": [
@@ -1128,7 +1128,7 @@
       "name": "near_2_4",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 16021632,
+      "offset_bytes": 15991296,
       "vertex_count": 270,
       "triangle_count": 90,
       "min": [
@@ -1146,7 +1146,7 @@
       "name": "near_3_-1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 16038912,
+      "offset_bytes": 16008576,
       "vertex_count": 3189,
       "triangle_count": 1063,
       "min": [
@@ -1164,7 +1164,7 @@
       "name": "near_3_0",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 16243008,
+      "offset_bytes": 16212672,
       "vertex_count": 7845,
       "triangle_count": 2615,
       "min": [
@@ -1182,7 +1182,7 @@
       "name": "near_3_1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 16745088,
+      "offset_bytes": 16714752,
       "vertex_count": 4320,
       "triangle_count": 1440,
       "min": [
@@ -1200,7 +1200,7 @@
       "name": "near_3_2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 17021568,
+      "offset_bytes": 16991232,
       "vertex_count": 3039,
       "triangle_count": 1013,
       "min": [
@@ -1218,7 +1218,7 @@
       "name": "near_3_3",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 17216064,
+      "offset_bytes": 17185728,
       "vertex_count": 5016,
       "triangle_count": 1672,
       "min": [
@@ -1236,7 +1236,7 @@
       "name": "near_3_4",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 17537088,
+      "offset_bytes": 17506752,
       "vertex_count": 1374,
       "triangle_count": 458,
       "min": [
@@ -1254,7 +1254,7 @@
       "name": "near_4_-1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 17625024,
+      "offset_bytes": 17594688,
       "vertex_count": 3636,
       "triangle_count": 1212,
       "min": [
@@ -1272,7 +1272,7 @@
       "name": "near_4_-2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 17857728,
+      "offset_bytes": 17827392,
       "vertex_count": 120,
       "triangle_count": 40,
       "min": [
@@ -1290,7 +1290,7 @@
       "name": "near_4_0",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 17865408,
+      "offset_bytes": 17835072,
       "vertex_count": 10554,
       "triangle_count": 3518,
       "min": [
@@ -1308,7 +1308,7 @@
       "name": "near_4_1",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 18540864,
+      "offset_bytes": 18510528,
       "vertex_count": 5802,
       "triangle_count": 1934,
       "min": [
@@ -1326,7 +1326,7 @@
       "name": "near_4_2",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 18912192,
+      "offset_bytes": 18881856,
       "vertex_count": 171,
       "triangle_count": 57,
       "min": [
@@ -1344,7 +1344,7 @@
       "name": "near_4_3",
       "lod": "near",
       "file": "buildings_near.bin",
-      "offset_bytes": 18923136,
+      "offset_bytes": 18892800,
       "vertex_count": 537,
       "triangle_count": 179,
       "min": [
@@ -2374,15 +2374,15 @@
     "scene_roads_total": 8637,
     "near_base_buildings": 806,
     "near_base_skipped_replaced_by_part": 24,
-    "near_parts": 3006,
+    "near_parts": 2998,
     "near_models": 3,
     "far_buildings": 4428,
     "near_building_triangles": 15320,
-    "near_part_triangles": 78657,
+    "near_part_triangles": 78499,
     "near_model_triangles": 4760,
-    "near_total_triangles": 98737,
+    "near_total_triangles": 98579,
     "far_total_triangles": 65127,
-    "building_total_triangles": 163864,
+    "building_total_triangles": 163706,
     "road_triangles": 37708,
     "ground_triangles": 15957,
     "tree_records": 10486,

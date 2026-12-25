@@ -37,6 +37,7 @@ All binary files are little-endian float32.
   3. uv.xy (u,v): wall u = bay coordinate along wall (accumulated bay units), v = height in metres above local base; roof v = -1
   4. color.rgba: rgb = final facade/roof paint colour in 0..1 (recorded colour when available, else deterministic OpenCities Vancouver style palette); a = facadeCode/8.0
   5. tangent.xyzw (stored for Godot ARRAY_TANGENT): x = facadeCode (0..6), y = seed (0..96), z = building total height metres, w = 1.0
+  Runtime note: Godot normalizes Mesh ARRAY_TANGENT, so OpenCitiesVancouver.cs forwards x/y through UV2 and total height through COLOR.a, and opencities_facade.gdshader reads them there. The binary layout is unchanged.
 - Facade codes: punched=0, glass=1, ribbon=2, piers=3, plant=4, plain=5, lit=6.
 - Every vertex count is divisible by 3.
 
@@ -69,14 +70,14 @@ assets/maps/opencities_vancouver/manifest.json lists format version, source/alig
 
 ## Counts
 - Scene totals: buildings=23307, parts=4566, models=4, roads=8637.
-- Near: base buildings=806 (skipped 24 replaced by parts), parts=3006, models=3.
-- Near triangles: base=15320, parts=78657, models=4760, total=98737.
+- Near: base buildings=806 (skipped 24 replaced by parts), parts=2998, models=3.
+- Near triangles: base=15320, parts=78499, models=4760, total=98579.
 - Far: buildings=4428, triangles=65127, simplified=True.
-- Combined building triangles: 163864.
+- Combined building triangles: 163706.
 - Roads: 8637 roads, 37708 triangles.
 - Ground triangles: land=2287, water=1070, piers=860, green=11740.
 - Trees kept: 10486 (variants palm=2617 broadleaf=5265 conifer=2604), bounds={'min_x': -1635.533501785685, 'max_x': 1637.966498214315, 'min_z': -1663.7830000000924, 'max_z': 1663.2169999999076, 'min_scale': 3.0, 'max_scale': 30.0}.
-- Output total bytes: 35371588 (33.73 MB).
+- Output total bytes: 35341252 (33.7 MB).
 
 ## Conversion command
     $env:OPENCITIES_SRC="C:\Users\Windows\Documents\kart-racer-gd\work\overnight\opencities_src"
@@ -90,7 +91,7 @@ assets/maps/opencities_vancouver/manifest.json lists format version, source/alig
 - Base buildings whose OSM id is replaced by a detailed part are omitted from base-building export to avoid doubles.
 - Islands polygons omitted (not required; land/water/piers/green emitted).
 - Runtime integration keeps the existing 8,502-triangle Vancouver gameplay collision and road-routing graph as the movement authority while OpenCities supplies the visual buildings, roads, land, water, piers, parks, models, and tree records. Building collisions therefore remain an approximation of the new visual footprints.
-- Base buildings in the landmark clearances for Harbour Centre, Marine Building, Rogers Arena, Central Library, Art Gallery and the Steam Clock are omitted so the six layered gameplay landmark meshes do not interpenetrate OpenCities geometry.
-- Road widths follow OpenCities road geometry in metres (not half-metres); the points remain half-metre encoded. Runtime roads use the proven wet `vancouver_road.gdshader` and street-light map for visual continuity.
+- Base buildings in the landmark clearances for Harbour Centre, Marine Building, Rogers Arena, Central Library, Art Gallery and the Steam Clock are omitted so six layered gameplay landmark meshes do not interpenetrate OpenCities geometry. A 36 m northwest sightline to Harbour Centre is also cleared for landmark readability.
+- Road widths follow OpenCities road geometry in metres (not half-metres); points remain half-metre encoded. Runtime roads use the proven wet vancouver_road.gdshader and street-light map for visual continuity.
 - Model normals are smoothed for gentle-adjacent faces (38 degree threshold) as a simple approximation.
 - Road ribbon overlap uses 0.23*width_m extension per segment (no full miter/bevel solver).

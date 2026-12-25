@@ -1092,6 +1092,12 @@ def main():
         ('art_gallery', Point(-185.52, 13.88), 15.0),
         ('steam_clock', Point(666.62, -155.81), 8.5),
     ]
+    # A 36 m northwest approach to Harbour Centre keeps the landmark's spire
+    # visible from the fixed gallery/holdout camera and the neighbourhood
+    # forecourt instead of hiding it behind two unrelated high-rise slabs.
+    landmark_sightlines = [
+        (LineString([Point(357.16, -67.07), Point(447.16, -187.07)]), 18.0),
+    ]
     def in_landmark_clearance(ring_xz):
         try:
             shape = Polygon(ring_xz).buffer(0)
@@ -1099,7 +1105,9 @@ def main():
             return False
         if shape.is_empty:
             return False
-        return any(shape.distance(zone) < radius for _, zone, radius in landmark_zones)
+        if any(shape.distance(zone) < radius for _, zone, radius in landmark_zones):
+            return True
+        return any(shape.distance(line) < width for line, width in landmark_sightlines)
 
     excluded_part_groups = set()
     for p in parts:
@@ -1527,6 +1535,7 @@ def main():
     doc_lines.append('  3. uv.xy (u,v): wall u = bay coordinate along wall (accumulated bay units), v = height in metres above local base; roof v = -1')
     doc_lines.append('  4. color.rgba: rgb = final facade/roof paint colour in 0..1 (recorded colour when available, else deterministic OpenCities Vancouver style palette); a = facadeCode/8.0')
     doc_lines.append('  5. tangent.xyzw (stored for Godot ARRAY_TANGENT): x = facadeCode (0..6), y = seed (0..96), z = building total height metres, w = 1.0')
+    doc_lines.append('  Runtime note: Godot normalizes Mesh ARRAY_TANGENT, so OpenCitiesVancouver.cs forwards x/y through UV2 and total height through COLOR.a, and opencities_facade.gdshader reads them there. The binary layout is unchanged.')
     doc_lines.append('- Facade codes: punched=0, glass=1, ribbon=2, piers=3, plant=4, plain=5, lit=6.')
     doc_lines.append('- Every vertex count is divisible by 3.')
     doc_lines.append('')
@@ -1574,12 +1583,14 @@ def main():
     doc_lines.append('')
     doc_lines.append('## Limitations')
     doc_lines.append('- Flat terrain in this pass (no hill/deck elevation baking; y from footprint/part/model data only).')
-    doc_lines.append('- No near-detail tree species meshes; trees are point records (x,z,scale,variant) for future instancing.')
+    doc_lines.append('- Trees are exported as point records and instantiated by the Godot runtime as low-poly palm, broadleaf and conifer batches; no species-specific LiDAR crowns are reconstructed.')
     doc_lines.append('- No exterior roof clutter/AC units on exported buildings (not required).')
     doc_lines.append('- Parts mansard roofs not present in Vancouver data; fallback would be flat if encountered.')
     doc_lines.append('- Base buildings whose OSM id is replaced by a detailed part are omitted from base-building export to avoid doubles.')
     doc_lines.append('- Islands polygons omitted (not required; land/water/piers/green emitted).')
-    doc_lines.append('- Collision integration handled by parent/future runtime loader.')
+    doc_lines.append('- Runtime integration keeps the existing 8,502-triangle Vancouver gameplay collision and road-routing graph as the movement authority while OpenCities supplies the visual buildings, roads, land, water, piers, parks, models, and tree records. Building collisions therefore remain an approximation of the new visual footprints.')
+    doc_lines.append('- Base buildings in the landmark clearances for Harbour Centre, Marine Building, Rogers Arena, Central Library, Art Gallery and the Steam Clock are omitted so six layered gameplay landmark meshes do not interpenetrate OpenCities geometry. A 36 m northwest sightline to Harbour Centre is also cleared for landmark readability.')
+    doc_lines.append('- Road widths follow OpenCities road geometry in metres (not half-metres); points remain half-metre encoded. Runtime roads use the proven wet vancouver_road.gdshader and street-light map for visual continuity.')
     doc_lines.append('- Model normals are smoothed for gentle-adjacent faces (38 degree threshold) as a simple approximation.')
     doc_lines.append('- Road ribbon overlap uses 0.23*width_m extension per segment (no full miter/bevel solver).')
     (DOCS_DIR / 'opencities_vancouver.md').write_text(chr(10).join(doc_lines) + chr(10), encoding='utf-8')
