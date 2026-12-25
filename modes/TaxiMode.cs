@@ -697,7 +697,7 @@ public partial class TaxiMode : Node3D
         };
         // The Vancouver open world spans 2.7 km; scale the same authored fog
         // look to the map depth so distant streets and skyline remain visible.
-        float fogScale = TrackBuilder.Instance?.UseVancouverMap == true ? 0.22f : 1f;
+        float fogScale = TrackBuilder.Instance?.UseVancouverMap == true ? 0.12f : 1f;
         world.FogDensity = atmosphere switch { 1 => 0.0038f, 2 => 0.0058f, 3 => 0.0044f, _ => 0.0028f } * fogScale;
         world.FogSkyAffect = atmosphere == 0 ? 0.010f : 0.014f;
         world.TonemapExposure = atmosphere switch { 1 => 0.96f, 2 => 0.92f, 3 => 0.98f, _ => 1.00f };
