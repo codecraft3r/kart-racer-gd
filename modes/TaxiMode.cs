@@ -682,55 +682,56 @@ public partial class TaxiMode : Node3D
         // as a slow descent from rose dusk into indigo midnight, rain, and alert.
         world.AmbientLightColor = atmosphere switch
         {
-            1 => new Color(0.24f, 0.29f, 0.68f),
-            2 => new Color(0.25f, 0.33f, 0.56f),
-            3 => new Color(0.50f, 0.22f, 0.34f),
-            _ => new Color(0.42f, 0.40f, 0.72f),
+            1 => new Color(0.20f, 0.26f, 0.56f),
+            2 => new Color(0.24f, 0.30f, 0.44f),
+            3 => new Color(0.44f, 0.18f, 0.24f),
+            _ => new Color(0.46f, 0.38f, 0.52f),
         };
-        world.AmbientLightEnergy = atmosphere switch { 1 => 0.50f, 2 => 0.46f, 3 => 0.52f, _ => 0.56f };
+        world.AmbientLightEnergy = atmosphere switch { 1 => 0.48f, 2 => 0.44f, 3 => 0.50f, _ => 0.54f };
         world.FogLightColor = atmosphere switch
         {
-            1 => new Color(0.13f, 0.18f, 0.38f),
-            2 => new Color(0.16f, 0.24f, 0.38f),
-            3 => new Color(0.38f, 0.10f, 0.24f),
-            _ => new Color(0.44f, 0.22f, 0.41f),
+            1 => new Color(0.10f, 0.15f, 0.34f),
+            2 => new Color(0.16f, 0.22f, 0.34f),
+            3 => new Color(0.34f, 0.10f, 0.18f),
+            _ => new Color(0.52f, 0.30f, 0.34f),
         };
         // The Vancouver open world spans 2.7 km; scale the same authored fog
         // look to the map depth so distant streets and skyline remain visible.
         float fogScale = TrackBuilder.Instance?.UseVancouverMap == true ? 0.22f : 1f;
-        world.FogDensity = atmosphere switch { 1 => 0.0042f, 2 => 0.0065f, 3 => 0.0048f, _ => 0.0032f } * fogScale;
-        world.FogSkyAffect = atmosphere == 0 ? 0.012f : 0.018f;
-        world.TonemapExposure = atmosphere switch { 1 => 0.98f, 2 => 0.92f, 3 => 1.0f, _ => 1.02f };
-        world.GlowIntensity = atmosphere switch { 1 => 0.88f, 2 => 0.80f, 3 => 0.94f, _ => 0.78f };
-        world.GlowStrength = atmosphere == 2 ? 0.86f : (atmosphere == 3 ? 0.92f : 0.90f);
-        world.GlowBloom = atmosphere switch { 1 => 0.22f, 2 => 0.20f, 3 => 0.24f, _ => 0.18f };
+        world.FogDensity = atmosphere switch { 1 => 0.0038f, 2 => 0.0058f, 3 => 0.0044f, _ => 0.0028f } * fogScale;
+        world.FogSkyAffect = atmosphere == 0 ? 0.010f : 0.014f;
+        world.TonemapExposure = atmosphere switch { 1 => 0.96f, 2 => 0.92f, 3 => 0.98f, _ => 1.00f };
+        world.GlowIntensity = atmosphere switch { 1 => 0.84f, 2 => 0.76f, 3 => 0.90f, _ => 0.74f };
+        world.GlowStrength = atmosphere == 2 ? 0.84f : (atmosphere == 3 ? 0.90f : 0.88f);
+        world.GlowBloom = atmosphere switch { 1 => 0.18f, 2 => 0.16f, 3 => 0.20f, _ => 0.14f };
     }
 
     private static void ApplyAtmosphereGrade(ShaderMaterial grade, int atmosphere)
     {
-        grade.SetShaderParameter("saturation", atmosphere switch { 1 => 1.12f, 2 => 1.02f, 3 => 1.12f, _ => 1.10f });
-        grade.SetShaderParameter("contrast", atmosphere == 1 ? 1.06f : (atmosphere == 3 ? 1.07f : 1.045f));
+        grade.SetShaderParameter("saturation", atmosphere switch { 1 => 1.06f, 2 => 0.96f, 3 => 1.08f, _ => 1.06f });
+        grade.SetShaderParameter("contrast", atmosphere == 1 ? 1.05f : (atmosphere == 3 ? 1.06f : 1.04f));
         grade.SetShaderParameter("shadow_tint", atmosphere switch
         {
-            1 => new Vector3(0.11f, 0.10f, 0.38f),
-            2 => new Vector3(0.12f, 0.16f, 0.32f),
-            3 => new Vector3(0.26f, 0.08f, 0.25f),
-            _ => new Vector3(0.24f, 0.12f, 0.36f),
+            1 => new Vector3(0.10f, 0.14f, 0.36f),
+            2 => new Vector3(0.12f, 0.16f, 0.28f),
+            3 => new Vector3(0.24f, 0.08f, 0.18f),
+            _ => new Vector3(0.22f, 0.14f, 0.32f),
         });
-        grade.SetShaderParameter("shadow_tint_strength", atmosphere is 1 or 3 ? 0.15f : (atmosphere == 2 ? 0.13f : 0.12f));
+        grade.SetShaderParameter("shadow_tint_strength", atmosphere is 1 or 3 ? 0.12f : (atmosphere == 2 ? 0.10f : 0.10f));
         grade.SetShaderParameter("haze_color", atmosphere switch
         {
-            1 => new Vector3(0.09f, 0.13f, 0.32f),
-            2 => new Vector3(0.14f, 0.19f, 0.31f),
-            3 => new Vector3(0.38f, 0.07f, 0.18f),
-            _ => new Vector3(0.36f, 0.14f, 0.30f),
+            1 => new Vector3(0.08f, 0.12f, 0.30f),
+            2 => new Vector3(0.16f, 0.20f, 0.30f),
+            3 => new Vector3(0.30f, 0.08f, 0.16f),
+            _ => new Vector3(0.40f, 0.20f, 0.30f),
         });
-        grade.SetShaderParameter("haze_strength", atmosphere switch { 1 => 0.62f, 2 => 0.68f, 3 => 0.56f, _ => 0.50f });
-        grade.SetShaderParameter("shadow_lift", atmosphere is 1 or 3 ? 0.27f : (atmosphere == 2 ? 0.31f : 0.29f));
-        grade.SetShaderParameter("shadow_lift_color", atmosphere == 3 ? new Vector3(0.09f, 0.045f, 0.15f) : new Vector3(0.06f, 0.055f, 0.19f));
-        grade.SetShaderParameter("highlight_rolloff", atmosphere == 1 ? 0.48f : 0.45f);
-        grade.SetShaderParameter("highlight_desaturate", atmosphere == 2 ? 0.26f : 0.20f);
-        grade.SetShaderParameter("vignette_strength", atmosphere switch { 1 => 0.29f, 2 => 0.30f, 3 => 0.31f, _ => 0.26f });
+        grade.SetShaderParameter("haze_strength", atmosphere switch { 1 => 0.48f, 2 => 0.58f, 3 => 0.46f, _ => 0.40f });
+        grade.SetShaderParameter("haze_desaturate", atmosphere switch { 1 => 0.42f, 2 => 0.48f, 3 => 0.38f, _ => 0.34f });
+        grade.SetShaderParameter("shadow_lift", atmosphere is 1 or 3 ? 0.28f : (atmosphere == 2 ? 0.30f : 0.26f));
+        grade.SetShaderParameter("shadow_lift_color", atmosphere == 3 ? new Vector3(0.08f, 0.04f, 0.12f) : (atmosphere == 1 ? new Vector3(0.05f, 0.06f, 0.18f) : new Vector3(0.07f, 0.05f, 0.16f)));
+        grade.SetShaderParameter("highlight_rolloff", atmosphere == 1 ? 0.50f : 0.46f);
+        grade.SetShaderParameter("highlight_desaturate", atmosphere == 2 ? 0.28f : 0.22f);
+        grade.SetShaderParameter("vignette_strength", atmosphere switch { 1 => 0.26f, 2 => 0.28f, 3 => 0.28f, _ => 0.24f });
     }
 
     private static DirectionalLight3D FindFirstDirectionalLight(Node node)

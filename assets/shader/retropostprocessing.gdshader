@@ -7,19 +7,19 @@ uniform int treatment = 0;
 uniform float color_steps : hint_range(4.0, 48.0) = 40.0;
 uniform float dither_strength : hint_range(0.0, 1.0) = 0.18;
 uniform float contrast : hint_range(0.75, 1.5) = 1.03;
-uniform float saturation : hint_range(0.0, 2.0) = 1.08;
-uniform vec3 shadow_tint : source_color = vec3(0.22, 0.14, 0.42);
+uniform float saturation : hint_range(0.0, 2.0) = 1.06;
+uniform vec3 shadow_tint : source_color = vec3(0.22, 0.14, 0.32);
 uniform float shadow_tint_strength : hint_range(0.0, 0.6) = 0.10;
 
 // Depth cues. Both are sampled once per pixel block, so the cost is one extra
 // texture fetch and a handful of ALU ops on top of a pass that is already running.
 uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
-uniform vec3 haze_color : source_color = vec3(0.36, 0.13, 0.31);
-uniform float haze_strength : hint_range(0.0, 1.0) = 0.55;
+uniform vec3 haze_color : source_color = vec3(0.40, 0.20, 0.30);
+uniform float haze_strength : hint_range(0.0, 1.0) = 0.40;
 uniform float haze_start = 28.0;
 uniform float haze_end = 220.0;
-uniform float haze_desaturate : hint_range(0.0, 1.0) = 0.35;
-uniform float vignette_strength : hint_range(0.0, 0.8) = 0.26;
+uniform float haze_desaturate : hint_range(0.0, 1.0) = 0.34;
+uniform float vignette_strength : hint_range(0.0, 0.8) = 0.24;
 
 // Crushed blacks read as a void rather than shadow. This lifts the darkest values
 // slightly, keeping hue in the foreground instead of clipping the road to black.

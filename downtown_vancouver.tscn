@@ -26,17 +26,17 @@ background_mode = 2
 sky = SubResource("Sky_night")
 background_color = Color(0.015, 0.022, 0.095, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.44, 0.51, 0.90, 1)
-ambient_light_energy = 0.63
+ambient_light_color = Color(0.46, 0.38, 0.52, 1)
+ambient_light_energy = 0.54
 tonemap_mode = 2
 glow_enabled = true
-glow_intensity = 0.72
-glow_strength = 0.82
-glow_bloom = 0.16
+glow_intensity = 0.74
+glow_strength = 0.88
+glow_bloom = 0.14
 fog_enabled = true
-fog_light_color = Color(0.54, 0.27, 0.51, 1)
-fog_density = 0.0025
-fog_sky_affect = 0.015
+fog_light_color = Color(0.52, 0.30, 0.34, 1)
+fog_density = 0.00062
+fog_sky_affect = 0.01
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_erduv"]
 render_priority = -1
@@ -45,8 +45,8 @@ shader_parameter/pixel_size = 2
 shader_parameter/color_steps = 40.0
 shader_parameter/dither_strength = 0.18
 shader_parameter/contrast = 1.03
-shader_parameter/saturation = 1.08
-shader_parameter/shadow_tint = Vector3(0.22, 0.14, 0.42)
+shader_parameter/saturation = 1.06
+shader_parameter/shadow_tint = Vector3(0.22, 0.14, 0.32)
 shader_parameter/shadow_tint_strength = 0.1
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial_ground"]
