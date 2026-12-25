@@ -50,8 +50,11 @@ public partial class HolographicArrow : Node3D
     {
         _timeAccumulator += (float)delta;
         
-        // Bob up and down relative to the initial baseY
-        float hoverOffset = Mathf.Sin(_timeAccumulator * FloatSpeed) * FloatAmplitude;
+        // Bob up and down relative to the initial baseY. Reduced motion keeps the
+        // world marker readable at rest instead of removing the marker itself.
+        float hoverOffset = AccessibilitySettings.ReducedMotion
+            ? 0.0f
+            : Mathf.Sin(_timeAccumulator * FloatSpeed) * FloatAmplitude;
         Position = new Vector3(Position.X, _baseY + hoverOffset, Position.Z);
         
         // Dynamically adjust visibility based on the shared objective query.

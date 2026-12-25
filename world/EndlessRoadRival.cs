@@ -215,13 +215,16 @@ public partial class EndlessRoadRival : RigidBody3D
 
     private void OnBodyEntered(Node body)
     {
+        // Wrecks remain physical during their recovery. Bouncing off one must
+        // neither pay again nor cut short the disabled state.
+        if (State == RivalState.Disabled) return;
         if (body is Kart kart && kart == _target)
         {
             // The player slammed us. A real speed advantage wrecks the rival outright; that is
             // the signature Burnout takedown, and it is the payoff for spending earned boost.
             float playerSpeed = kart.LinearVelocity.Length();
             float rivalSpeed = LinearVelocity.Length();
-            if (State != RivalState.Disabled && _takedownCooldown <= 0.0f &&
+            if (_takedownCooldown <= 0.0f &&
                 playerSpeed >= PlayerTakedownSpeed && playerSpeed > rivalSpeed + PlayerTakedownSpeedMargin)
             {
                 AwardTakedown();
@@ -243,7 +246,7 @@ public partial class EndlessRoadRival : RigidBody3D
         {
             // Pack-on-pack carnage. The player still gets paid, because herding the pack into
             // itself is the point, but less than a takedown they landed themselves.
-            if (State != RivalState.Disabled && other.State != RivalState.Disabled &&
+            if (other.State != RivalState.Disabled &&
                 _takedownCooldown <= 0.0f &&
                 LinearVelocity.Length() + RivalTakedownSpeedMargin < other.LinearVelocity.Length())
             {

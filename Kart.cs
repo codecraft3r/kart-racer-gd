@@ -1177,6 +1177,13 @@ public partial class Kart : RigidBody3D
                 return;
 
             ApplyCabImpact(impact.Point, impactSpeed);
+            // Apply the collision kick from this single severity source. The
+            // audio cue no longer adds a second trauma pulse for the same hit.
+            if (IsLocalPlayer && GetViewport()?.GetCamera3D() is TrackCamera cityCamera)
+            {
+                cityCamera.AddTrauma(severity == ImpactSeverity.Crash ? 0.85f
+                    : severity == ImpactSeverity.Bump ? 0.45f : 0.18f);
+            }
             if (now - _lastCollisionAudioMs >= 140)
             {
                 _lastCollisionAudioMs = now;
@@ -1524,19 +1531,11 @@ public partial class Kart : RigidBody3D
             return;
 
         AudioManager.Cue cue = (AudioManager.Cue)cueValue;
-        if (IsLocalPlayer && GetViewport().GetCamera3D() is TrackCamera camera)
-        {
-            float trauma = cue switch
-            {
-                AudioManager.Cue.CollisionHeavy => 0.7f,
-                AudioManager.Cue.CollisionMedium => 0.42f,
-                AudioManager.Cue.CollisionLight => 0.18f,
-                AudioManager.Cue.Destroyed => 1.0f,
-                _ => 0.0f
-            };
-            if (trauma > 0.0f)
-                camera.AddTrauma(trauma);
-        }
+        // Collision trauma is applied once in the collision resolver. Only the
+        // destruction blast keeps its camera kick on the audio-cue path.
+        if (IsLocalPlayer && cue == AudioManager.Cue.Destroyed &&
+            GetViewport().GetCamera3D() is TrackCamera camera)
+            camera.AddTrauma(1.0f);
 
         switch (cue)
         {

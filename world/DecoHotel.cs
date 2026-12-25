@@ -78,6 +78,12 @@ internal static class DecoHotel
         // --- Neon tube double trims (luminous) ---
         AddNeonTrims(st, p);
 
+        // --- Coastal upgrade: sculptural crown, entrance canopy, lobby warmth, sunshades ---
+        AddCrownAccent(st, p);
+        AddEntranceCanopy(st, p);
+        AddLobbyWarmth(st, p);
+        AddSunshadeLayers(st, p);
+
         // --- Side details: slim windows + neon accents ---
         AddSideDetails(st, -1.0f, p, variant); // left
         AddSideDetails(st, 1.0f, p, variant);  // right
@@ -124,6 +130,81 @@ internal static class DecoHotel
                 Panel(z-.04f,y-.03f,.31f,.27f,rim,.011f);
                 Panel(z,y,.229f,.202f,new Color("fff4c2"),.028f);
             }
+        }
+    }
+
+    private static void AddCrownAccent(SurfaceTool st, Palette p)
+    {
+        // Extra stepped Deco crown silhouette (kept within existing 12m height).
+        AddBox(st, new Vector3(-2.0f, H + 0.65f, -HalfD - 0.18f), new Vector3(2.0f, H + 0.85f, -HalfD + 0.30f),
+            p.Accent, p.AccentLight, p.AccentDark);
+        AddBox(st, new Vector3(-0.75f, H + 0.85f, -HalfD - 0.16f), new Vector3(0.75f, H + 1.00f, -HalfD + 0.24f),
+            p.Trim, p.TrimLight, p.TrimDark);
+        AddBox(st, new Vector3(-0.28f, H + 0.85f, -HalfD - 0.12f), new Vector3(0.28f, H + 1.00f, -HalfD + 0.18f),
+            p.Fin, p.FinLight, p.FinDark);
+        // Neon cap on the new spire.
+        AddBox(st, new Vector3(-0.32f, H + 0.96f, -HalfD - 0.16f), new Vector3(0.32f, H + 1.00f, -HalfD + 0.22f),
+            p.NeonA, p.NeonA, p.NeonB);
+        // Side shoulder caps.
+        AddBox(st, new Vector3(-5.0f, H + 0.35f, -HalfD - 0.10f), new Vector3(-2.4f, H + 0.55f, -HalfD + 0.26f),
+            p.Trim, p.TrimLight, p.TrimDark);
+        AddBox(st, new Vector3(2.4f, H + 0.35f, -HalfD - 0.10f), new Vector3(5.0f, H + 0.55f, -HalfD + 0.26f),
+            p.Trim, p.TrimLight, p.TrimDark);
+    }
+
+    private static void AddEntranceCanopy(SurfaceTool st, Palette p)
+    {
+        // Pilasters flanking the lobby (within existing door frame).
+        AddBox(st, new Vector3(-1.15f, 0.0f, -HalfD - 0.12f), new Vector3(-0.95f, 3.25f, -HalfD + 0.08f),
+            p.Trim, p.TrimLight, p.TrimDark);
+        AddBox(st, new Vector3(0.95f, 0.0f, -HalfD - 0.12f), new Vector3(1.15f, 3.25f, -HalfD + 0.08f),
+            p.Trim, p.TrimLight, p.TrimDark);
+        // Warm canopy underside glow.
+        AddQuad(st,
+            new Vector3(-1.6f, 3.20f, -HalfD - 0.92f), new Vector3(1.6f, 3.20f, -HalfD - 0.92f),
+            new Vector3(1.6f, 3.20f, -HalfD + 0.08f), new Vector3(-1.6f, 3.20f, -HalfD + 0.08f),
+            p.Lobby, p.Lobby, p.LobbyDark, p.LobbyDark);
+    }
+
+    private static void AddLobbyWarmth(SurfaceTool st, Palette p)
+    {
+        const float doorW = 1.8f;
+        const float doorH = 3.1f;
+        const float recess = 0.45f;
+        float x0 = -doorW * 0.5f;
+        float x1 = doorW * 0.5f;
+        float zBack = -HalfD + recess;
+        // Bright warm transom above doors.
+        AddQuad(st,
+            new Vector3(x0 + 0.10f, doorH - 0.10f, zBack - 0.02f), new Vector3(x1 - 0.10f, doorH - 0.10f, zBack - 0.02f),
+            new Vector3(x1 - 0.10f, doorH + 0.05f, zBack - 0.02f), new Vector3(x0 + 0.10f, doorH + 0.05f, zBack - 0.02f),
+            p.Glass, p.Glass, p.GlassDark, p.GlassDark);
+        // Warm interior back-glow panel.
+        AddQuad(st,
+            new Vector3(x0 + 0.08f, 0.10f, zBack - 0.03f), new Vector3(x1 - 0.08f, 0.10f, zBack - 0.03f),
+            new Vector3(x1 - 0.08f, doorH - 0.18f, zBack - 0.03f), new Vector3(x0 + 0.08f, doorH - 0.18f, zBack - 0.03f),
+            p.GlassDark, p.GlassDark, p.Glass, p.Glass);
+        // Ceiling strip (amber spill).
+        AddQuad(st,
+            new Vector3(x0, doorH - 0.02f, -HalfD + 0.05f), new Vector3(x1, doorH - 0.02f, -HalfD + 0.05f),
+            new Vector3(x1, doorH + 0.02f, zBack), new Vector3(x0, doorH + 0.02f, zBack),
+            p.NeonB, p.NeonB, p.NeonB, p.NeonB);
+    }
+
+    private static void AddSunshadeLayers(SurfaceTool st, Palette p)
+    {
+        float[] rowYs = { 4.2f, 7.1f };
+        foreach (float ry in rowYs)
+        {
+            float y0 = ry + 1.65f;
+            float y1 = y0 + 0.10f;
+            AddBox(st, new Vector3(-5.6f, y0, -HalfD - 0.32f), new Vector3(5.6f, y1, -HalfD + 0.06f),
+                p.Trim, p.TrimLight, p.TrimDark);
+            // Neon under-sunshade strip.
+            AddQuad(st,
+                new Vector3(-5.5f, y0 - 0.02f, -HalfD - 0.33f), new Vector3(5.5f, y0 - 0.02f, -HalfD - 0.33f),
+                new Vector3(5.5f, y0 + 0.04f, -HalfD - 0.33f), new Vector3(-5.5f, y0 + 0.04f, -HalfD - 0.33f),
+                p.NeonB, p.NeonB, p.NeonB, p.NeonB);
         }
     }
 

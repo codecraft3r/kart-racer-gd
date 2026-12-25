@@ -1,0 +1,31 @@
+{
+  "credit": "3D Vancouver map geometry derived from OpenCities (https://github.com/william-wei-zhu/opencities, commit 2972f76), with data from OpenStreetMap contributors (ODbL 1.0), City of Vancouver (Open Government Licence - Vancouver), and LidarBC (Open Government License - British Columbia). Modified for alignment, filtering, geometry baking and Godot rendering.",
+  "opencities": {
+    "repository": "https://github.com/william-wei-zhu/opencities",
+    "commit": "2972f76",
+    "path": "places/ca/vancouver",
+    "code_license": "MIT"
+  },
+  "sources": [
+    {
+      "name": "OpenStreetMap contributors",
+      "license": "ODbL-1.0",
+      "url": "https://www.openstreetmap.org/copyright"
+    },
+    {
+      "name": "City of Vancouver",
+      "license": "Open Government Licence - Vancouver",
+      "url": "https://opendata.vancouver.ca/pages/licence/"
+    },
+    {
+      "name": "LidarBC",
+      "license": "Open Government License - British Columbia",
+      "url": "https://pub.data.gov.bc.ca/license/OGL-vbc2.0.pdf"
+    }
+  ],
+  "full_license_files": [
+    "LICENSE_OPENCITIES_MIT.txt",
+    "DATA-LICENSE.md",
+    "ATTRIBUTION.md"
+  ]
+}

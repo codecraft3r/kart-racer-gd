@@ -46,6 +46,11 @@ internal static class PlazaArcade
         AddSides(st);
         AddBack(st);
         AddNeon(st);
+        // Coastal upgrade: entrance framing, lobby warmth, sunshades, crown accent.
+        AddEntranceFrame(st);
+        AddLobbyWarmth(st);
+        AddSunshadeLayers(st);
+        AddCrownAccent(st);
         return st.Commit();
     }
 
@@ -316,6 +321,56 @@ internal static class PlazaArcade
         st.SetColor(Grade(cb, b)); st.AddVertex(b);
         st.SetColor(Grade(cc, c)); st.AddVertex(c);
     }
+    private static void AddEntranceFrame(SurfaceTool st)
+    {
+        // Pilasters around the central entry bay.
+        AddBox(st, new(-0.35f, 0, -5.12f), new(-0.15f, 3.0f, -4.88f), Trim, Coral, Plum);
+        AddBox(st, new(0.15f, 0, -5.12f), new(0.35f, 3.0f, -4.88f), Trim, Coral, Plum);
+        // Side bays get lighter jambs.
+        foreach (float cx in new[] { -3.55f, 3.55f })
+        {
+            AddBox(st, new(cx - 0.95f, 0, -5.10f), new(cx - 0.80f, 2.65f, -4.90f), Trim, Coral, Plum);
+            AddBox(st, new(cx + 0.80f, 0, -5.10f), new(cx + 0.95f, 2.65f, -4.90f), Trim, Coral, Plum);
+        }
+        // Warm transom over central entry.
+        AddQuad(st, new(-0.95f, 2.95f, -5.08f), new(0.95f, 2.95f, -5.08f),
+            new(0.95f, 3.18f, -5.08f), new(-0.95f, 3.18f, -5.08f), GlassWarmLow, GlassWarmLow, GlassWarmHigh, GlassWarmHigh);
+    }
+
+    private static void AddLobbyWarmth(SurfaceTool st)
+    {
+        // Brighter interior glow behind the central bay.
+        AddQuad(st, new(-0.90f, 0.20f, -4.95f), new(0.90f, 0.20f, -4.95f),
+            new(0.90f, 2.85f, -4.95f), new(-0.90f, 2.85f, -4.95f), GlassWarmLow, GlassWarmLow, GlassWarmHigh, GlassWarmHigh);
+        // Side bays warm spill strip at ground.
+        foreach (float cx in new[] { -3.55f, 3.55f })
+        {
+            AddQuad(st, new(cx - 0.75f, 0.10f, -4.96f), new(cx + 0.75f, 0.10f, -4.96f),
+                new(cx + 0.75f, 0.28f, -4.96f), new(cx - 0.75f, 0.28f, -4.96f), Amber, Amber, Amber, Amber);
+        }
+    }
+
+    private static void AddSunshadeLayers(SurfaceTool st)
+    {
+        // Eyebrow sunshades above storefront awnings.
+        AddBox(st, new(-5.45f, 3.34f, -5.58f), new(5.45f, 3.46f, -4.95f), Trim, Coral, Rose);
+        // Smaller upper sunshade over side bays.
+        foreach (float cx in new[] { -3.55f, 3.55f })
+        {
+            AddBox(st, new(cx - 0.95f, 4.05f, -5.30f), new(cx + 0.95f, 4.18f, -4.95f), Trim, Coral, Rose);
+        }
+    }
+
+    private static void AddCrownAccent(SurfaceTool st)
+    {
+        // Extra stepped crown cap and finials (within existing height).
+        AddBox(st, new(-2.0f, H + 1.30f, -5.42f), new(2.0f, H + 1.50f, -4.68f), Trim, Coral, Rose);
+        AddBox(st, new(-0.45f, H + 1.50f, -5.38f), new(0.45f, H + 1.90f, -4.72f), Trim, Coral, Rose);
+        // Side finial caps.
+        AddBox(st, new(-6.10f, H + 0.55f, -5.18f), new(-5.60f, H + 0.90f, -4.66f), Trim, Coral, Plum);
+        AddBox(st, new(5.60f, H + 0.55f, -5.18f), new(6.10f, H + 0.90f, -4.66f), Trim, Coral, Plum);
+    }
+
     private static void AddBox(SurfaceTool st, Vector3 min, Vector3 max, Color side, Color top, Color front)
     {
         Vector3 p000 = new(min.X, min.Y, min.Z), p100 = new(max.X, min.Y, min.Z);

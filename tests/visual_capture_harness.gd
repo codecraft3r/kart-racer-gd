@@ -3,7 +3,7 @@ extends SceneTree
 ## Deterministic, fail-closed visual capture engine.
 ## The supervisor owns process isolation/timeouts; this script owns scene setup,
 ## typed observations, frame synchronization, and the terminal result.
-const MAIN_SCENE := "res://default_3d.tscn"
+const MAIN_SCENE := "res://downtown_vancouver.tscn"
 const REGISTRY_PATH := "res://tests/harness/scenarios.json"
 const DEFAULT_OUTPUT_DIR := "res://artifacts/visual/captures"
 const RESULT_SCHEMA_VERSION := 1
@@ -318,7 +318,13 @@ func _apply_state_logic(state_name: String, shell: Node, kart: RigidBody3D, came
 		"city_overview":
 			if camera == null or kart == null: return false
 			if not await _start_gameplay(shell, false): return false
-			_detach_camera_script(camera); camera.global_position = Vector3(0.0, 95.0, 75.0); camera.look_at(Vector3.ZERO, Vector3.UP); camera.fov = 65.0; await _physics_ticks(2); return true
+			_detach_camera_script(camera)
+			var track := scene_root.get_node_or_null("TrackBuilder")
+			if track != null and bool(track.get("UseVancouverMap")):
+				camera.global_position = Vector3(120.0, 840.0, -1450.0); camera.look_at(Vector3(0.0, 20.0, 0.0), Vector3.UP); camera.fov = 62.0
+			else:
+				camera.global_position = Vector3(0.0, 95.0, 75.0); camera.look_at(Vector3.ZERO, Vector3.UP); camera.fov = 65.0
+			await _physics_ticks(2); return true
 		"chase", "hood", "cockpit", "birds_eye", "orbit", "front", "side", "city_high":
 			if not await _start_gameplay(shell, false): return false
 			_apply_camera_preset(camera, kart, state_name); await _physics_ticks(2); return true
@@ -519,7 +525,7 @@ func _physics_ticks(count: int) -> void:
 	for _tick in count: await physics_frame
 
 func _observe_runtime(state_name: String, shell: Node, kart: RigidBody3D, camera: Camera3D) -> Dictionary:
-	var observed := {"state": state_name, "setup_mode": _setup_mode, "seed": _seed, "renderer": {"display_server": DisplayServer.get_name(), "rendering_method": ProjectSettings.get_setting("rendering/renderer/rendering_method", "unknown"), "rendering_device": RenderingServer.get_video_adapter_name()}, "ui": {}, "kart": {}, "camera": {}}
+	var observed := {"state": state_name, "setup_mode": _setup_mode, "seed": _seed, "scene_path": MAIN_SCENE, "renderer": {"display_server": DisplayServer.get_name(), "rendering_method": ProjectSettings.get_setting("rendering/renderer/rendering_method", "unknown"), "rendering_device": RenderingServer.get_video_adapter_name()}, "ui": {}, "kart": {}, "camera": {}}
 	if camera != null: observed["camera"] = {"position": _vec3(camera.global_position), "fov": camera.fov, "current": camera.current}
 	if kart != null: observed["kart"] = {"position": _vec3(kart.global_position), "velocity": _vec3(kart.linear_velocity), "vehicle_option": kart.get("VehicleOption"), "has_passenger": kart.call("HasPassenger") if kart.has_method("HasPassenger") else null}
 	if shell != null:
@@ -537,6 +543,7 @@ func _observe_runtime(state_name: String, shell: Node, kart: RigidBody3D, camera
 func _vec3(value: Vector3) -> Array: return [value.x, value.y, value.z]
 func _assert_observation_basics(state_name: String, observed: Dictionary) -> bool:
 	var renderer_ok := not str(observed.get("renderer", {}).get("rendering_device", "")).is_empty()
+	var scene_ok := str(observed.get("scene_path", "")) == MAIN_SCENE
 	var probe: Dictionary = observed.get("probe", {})
 	var probe_ok := bool(probe.get("harness_observed", false)) and not str(probe.get("actual_screen", "")).is_empty()
 	var camera: Dictionary = observed.get("camera", {})
@@ -546,6 +553,7 @@ func _assert_observation_basics(state_name: String, observed: Dictionary) -> boo
 		var position: Array = camera.get("position", [])
 		camera_ok = position.size() == 3 and is_equal_approx(float(position[0]), _camera_pos.x) and is_equal_approx(float(position[1]), _camera_pos.y) and is_equal_approx(float(position[2]), _camera_pos.z)
 	_add_assertion("renderer_observed", renderer_ok, observed.get("renderer", {}))
+	_add_assertion("shipped_scene_observed", scene_ok, {"expected": MAIN_SCENE, "observed": observed.get("scene_path", "")})
 	_add_assertion("typed_probe_observed", probe_ok, probe)
 	_add_assertion("camera_observed", camera_ok, camera)
 	var expected_screen := "gameplay"

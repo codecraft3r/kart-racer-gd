@@ -68,6 +68,8 @@ public partial class HarnessProbe : Node
     /// <summary>Use the same teardown path as the autoload and allow the mixer to drain.</summary>
     public void ReleaseAudioManagerResources() => AudioManager.Instance?.ReleaseAudioResources();
 
+    public void SetReducedMotion(bool enabled) => AccessibilitySettings.ReducedMotion = enabled;
+
     /// <summary>
     /// Focused economy checks for CabUpgradeRules: every cab and track, rank costs,
     /// normalization, refused purchases, max rank, unrelated progress, and a save/load

@@ -19,6 +19,9 @@ internal static class HarborGulls
             MaterialOverride = material,
             Position = origin,
             ExtraCullMargin = 15,
+            // Cheap distance LOD: the flock is a few pixels past this range.
+            VisibilityRangeEnd = 260f,
+            VisibilityRangeEndMargin = 40f,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
     }

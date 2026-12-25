@@ -1,12 +1,9 @@
 extends SceneTree
 
-# Endless Road is an ode to Burnout Paradise, so boost must be EARNED by driving
-# dangerously rather than waited for. This test drives the kart past traffic and
-# requires the near-miss payout to show up as boost, well above the passive trickle.
-
+# Exercise the real score sensor on the clear first chunk, away from random traffic.
 const MAIN_SCENE := "res://default_3d.tscn"
 const DRIVE_SPEED := 30.0
-const PASS_LATERAL := 1.6
+const PASS_LATERAL := 1.95
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -17,7 +14,11 @@ func _run() -> void:
 		_fail("Unable to load default_3d.tscn")
 		return
 	var scene_root: Node = packed.instantiate()
+	var profile := preload("res://tests/harness/HarnessProbe.cs").new()
+	profile.call("ConfigureScene", scene_root, 1337, "res://artifacts/harness/pass-%d" % OS.get_process_id())
+	profile.free()
 	get_root().add_child(scene_root)
+	current_scene = scene_root
 	await process_frame
 	await process_frame
 
@@ -34,76 +35,66 @@ func _run() -> void:
 	if shell == null:
 		_fail("RetroNeonCabShell not found")
 		return
-	shell.call("StartEndlessRoadRun")
+	shell.call("StartEndlessRoadWithSeed", 1337)
 	if not await _wait_for_state(mode, 2, 8000): # Running
 		_fail("Never reached Running (state=%s)" % str(int(mode.get("State"))))
 		return
 
-	var kart: Node = _find_by_script(get_root(), "Kart.cs")
-	# Chunks stream in over the first moments of a run, so wait for traffic to exist.
-	var traffic: Node = null
-	var traffic_wait := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - traffic_wait < 6000:
-		traffic = _find_by_script(get_root(), "EndlessRoadTraffic.cs")
-		if traffic != null:
-			break
-		await process_frame
-	if kart == null or not (kart is RigidBody3D):
-		_fail("Local kart not found or not a RigidBody3D")
-		return
-	if traffic == null or not (traffic is Node3D):
-		_fail("No EndlessRoadTraffic vehicle spawned")
-		return
-
+	var kart := scene_root.get_node("Kart") as RigidBody3D
+	var traffic := preload("res://world/EndlessRoadTraffic.cs").new() as AnimatableBody3D
+	traffic.set("SpeedMps", 15.0)
+	traffic.position = Vector3(0.0, 0.45, 22.0)
+	scene_root.add_child(traffic)
+	await physics_frame
 	var settings = mode.get("Settings")
-	var passive_per_second := float(settings.get("BoostRechargePerSecond"))
 	var near_miss_award := float(settings.get("BoostAwardNearMiss"))
-	var score_before := int(mode.get("Score"))
-
-	# Empty the bar so anything above the passive trickle must have been earned.
 	mode.set("Boost", 0.0)
-	var started := Time.get_ticks_msec()
-	var earned := false
-	for _index in 600:
-		if int(mode.get("State")) == 4 or int(mode.get("State")) == 5: # GameOver / Results
-			_fail("Run ended before a near miss was scored")
-			return
-		# The traffic script repositions itself every frame, so move the kart to the
-		# traffic instead of trying to move the traffic to the kart.
-		var right_axis: Vector3 = kart.global_transform.basis.x
-		kart.global_position = traffic.global_position + right_axis * PASS_LATERAL
-		kart.linear_velocity = Vector3(0.0, 0.0, -DRIVE_SPEED)
-		await process_frame
 
-		var elapsed := float(Time.get_ticks_msec() - started) / 1000.0
-		if float(mode.get("Boost")) > passive_per_second * elapsed + near_miss_award * 0.5:
-			earned = true
-			break
-
-	var elapsed_total := float(Time.get_ticks_msec() - started) / 1000.0
-	var boost := float(mode.get("Boost"))
-	var passive_only := passive_per_second * elapsed_total
-	if not earned:
-		_fail("Dangerous driving never earned boost: boost=%.3f after %.1fs, passive trickle alone would be %.3f (near-miss award=%.2f)" % [
-			boost, elapsed_total, passive_only, near_miss_award])
-		return
-	if int(mode.get("Score")) <= score_before:
-		_fail("Near miss earned boost but scored nothing: %d -> %d" % [score_before, int(mode.get("Score"))])
+	# A driver staying level for longer than the old cooldown must earn nothing.
+	for i in 72:
+		kart.global_position = traffic.global_position + Vector3(PASS_LATERAL, -0.26, 0.0)
+		kart.linear_velocity = Vector3(0.0, 0.0, 15.0)
+		await physics_frame
+	if int(mode.get("NearMissCount")) != 0 or int(mode.get("Score")) != 0:
+		_fail("Pacing another car scored a pass")
 		return
 
-	print("OK EndlessRoad boost loop passed (boost=%.3f vs passive %.3f in %.1fs, score=%d)" % [
-		boost, passive_only, elapsed_total, int(mode.get("Score"))])
+	# Sit in the wake for a full award, then pull out and drive past.
+	for i in 65:
+		kart.global_position = traffic.global_position + Vector3(0.0, -0.26, -6.0)
+		kart.linear_velocity = Vector3(0.0, 0.0, 15.0)
+		await physics_frame
+	if int(mode.get("Score")) != 18 or float(mode.get("Boost")) < float(settings.get("BoostAwardDraft")):
+		_fail("Expected one draft payout, got score %d boost %.3f" % [mode.get("Score"), mode.get("Boost")])
+		return
+	var before := int(mode.get("Score"))
+	var boost_before := float(mode.get("Boost"))
+	kart.global_position = traffic.global_position + Vector3(-PASS_LATERAL, -0.26, -5.0)
+	for i in 44:
+		kart.linear_velocity = Vector3(0.0, 0.0, DRIVE_SPEED)
+		await physics_frame
+	if int(mode.get("NearMissCount")) != 1 or int(mode.get("Score")) != before + 95 * 2:
+		_fail("Expected one clean pass at x2, got count %d score %d, gap %.2f" % [
+			mode.get("NearMissCount"), mode.get("Score"), traffic.global_position.z - kart.global_position.z])
+		return
+	if float(mode.get("Boost")) - boost_before < near_miss_award - 0.001:
+		_fail("Clean pass did not return the expected boost")
+		return
+
+	# Contact during an overtake must cancel the candidate, including a glancing hit.
+	kart.global_position = traffic.global_position + Vector3(PASS_LATERAL, -0.26, -4.5)
+	for i in 42:
+		var gap := 4.5 - i * 0.25
+		var lateral := 1.2 if absf(gap) < 1.5 else PASS_LATERAL
+		kart.global_position = traffic.global_position + Vector3(lateral, -0.26, -gap)
+		kart.linear_velocity = Vector3(0.0, 0.0, DRIVE_SPEED)
+		await physics_frame
+	if int(mode.get("NearMissCount")) != 1:
+		_fail("A collision was rewarded as a clean pass")
+		return
+	print("OK EndlessRoad boost loop passed (draft, clean overtake, pacing and contact)")
 	await _cleanup(scene_root, mode)
 	_finish()
-
-func _find_by_script(node: Node, suffix: String) -> Node:
-	if node.get_script() != null and str(node.get_script().resource_path).ends_with(suffix):
-		return node
-	for child in node.get_children():
-		var found := _find_by_script(child, suffix)
-		if found != null:
-			return found
-	return null
 
 func _wait_for_state(mode: Node, wanted: int, timeout_ms: int) -> bool:
 	var start := Time.get_ticks_msec()

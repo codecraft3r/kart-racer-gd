@@ -61,6 +61,7 @@ public partial class TaxiMode : Node3D
 
     private readonly Dictionary<int, int> _scores = new(); // peerId -> cash earned
     private readonly List<PickupZone> _activeZones = new();
+    private PickupZone _openingPickupZone;
     private const int MaxActiveCustomers = 5;
     private const double MatchStateHeartbeatSeconds = 0.2;
     private double _matchStateHeartbeat;
@@ -225,6 +226,9 @@ public partial class TaxiMode : Node3D
         // Only active, unpaused physics ticks count towards the express fare.
         if (_fareSeconds >= 0) _fareSeconds += delta;
         UpdateDropoffSettles(dt);
+        // A last-tick delivery can finish the match or open the pit stop.
+        // Don't time it out as a second result in the same physics tick.
+        if (_phase != MatchPhase.Active) return;
 
         _timeRemaining = Math.Max(0.0, _timeRemaining - delta);
         if (_timeRemaining <= 0.0)
@@ -639,41 +643,95 @@ public partial class TaxiMode : Node3D
         {
             if (world.Sky?.SkyMaterial is ShaderMaterial sky)
                 sky.SetShaderParameter("atmosphere", atmosphere);
-            world.FogLightColor = atmosphere switch
-            {
-                1 => new Color(.19f, .21f, .40f),
-                2 => new Color(.22f, .26f, .42f),
-                3 => new Color(.50f, .14f, .28f),
-                _ => new Color(.54f, .27f, .51f)
-            };
+            ApplyAtmosphereLook(world, atmosphere);
         }
+        if (scene?.GetNodeOrNull<Camera3D>("Camera3D")?.GetNodeOrNull<MeshInstance3D>("MeshInstance3D")?.MaterialOverride is ShaderMaterial grade)
+            ApplyAtmosphereGrade(grade, atmosphere);
         var dirLight = FindFirstDirectionalLight(GetTree()?.Root);
         if (dirLight == null) return;
 
         if (shift <= 1)
         {
             // Shift 1: Neon Dusk
-            dirLight.LightColor = new Color(1.0f, 0.75f, 0.55f);
-            dirLight.LightEnergy = 0.85f;
+            dirLight.LightColor = new Color(1.0f, 0.70f, 0.50f);
+            dirLight.LightEnergy = 0.76f;
         }
         else if (shift == 2)
         {
             // Shift 2: Midnight Neon
-            dirLight.LightColor = new Color(0.35f, 0.45f, 0.95f);
-            dirLight.LightEnergy = 0.60f;
+            dirLight.LightColor = new Color(0.36f, 0.48f, 1.0f);
+            dirLight.LightEnergy = 0.56f;
         }
         else if (shift == 3)
         {
             // Shift 3: Midnight Rain
-            dirLight.LightColor = new Color(0.40f, 0.50f, 0.60f);
-            dirLight.LightEnergy = 0.40f;
+            dirLight.LightColor = new Color(0.36f, 0.47f, 0.62f);
+            dirLight.LightEnergy = 0.38f;
         }
         else
         {
             // Shift 4+: Red Alert Lockdown
-            dirLight.LightColor = new Color(1.0f, 0.20f, 0.30f);
-            dirLight.LightEnergy = 0.75f;
+            dirLight.LightColor = new Color(1.0f, 0.18f, 0.27f);
+            dirLight.LightEnergy = 0.70f;
         }
+    }
+
+    private static void ApplyAtmosphereLook(Godot.Environment world, int atmosphere)
+    {
+        // Each shift gets its own exposure and fog palette so the same city reads
+        // as a slow descent from rose dusk into indigo midnight, rain, and alert.
+        world.AmbientLightColor = atmosphere switch
+        {
+            1 => new Color(0.20f, 0.26f, 0.56f),
+            2 => new Color(0.24f, 0.30f, 0.44f),
+            3 => new Color(0.44f, 0.18f, 0.24f),
+            _ => new Color(0.46f, 0.38f, 0.52f),
+        };
+        world.AmbientLightEnergy = atmosphere switch { 1 => 0.48f, 2 => 0.44f, 3 => 0.50f, _ => 0.54f };
+        world.FogLightColor = atmosphere switch
+        {
+            1 => new Color(0.10f, 0.15f, 0.34f),
+            2 => new Color(0.16f, 0.22f, 0.34f),
+            3 => new Color(0.34f, 0.10f, 0.18f),
+            _ => new Color(0.52f, 0.30f, 0.34f),
+        };
+        // The Vancouver open world spans 2.7 km; scale the same authored fog
+        // look to the map depth so distant streets and skyline remain visible.
+        float fogScale = TrackBuilder.Instance?.UseVancouverMap == true ? 0.12f : 1f;
+        world.FogDensity = atmosphere switch { 1 => 0.0038f, 2 => 0.0058f, 3 => 0.0044f, _ => 0.0028f } * fogScale;
+        world.FogSkyAffect = atmosphere == 0 ? 0.010f : 0.014f;
+        world.TonemapExposure = atmosphere switch { 1 => 0.96f, 2 => 0.92f, 3 => 0.98f, _ => 1.00f };
+        world.GlowIntensity = atmosphere switch { 1 => 0.84f, 2 => 0.76f, 3 => 0.90f, _ => 0.74f };
+        world.GlowStrength = atmosphere == 2 ? 0.84f : (atmosphere == 3 ? 0.90f : 0.88f);
+        world.GlowBloom = atmosphere switch { 1 => 0.18f, 2 => 0.16f, 3 => 0.20f, _ => 0.14f };
+    }
+
+    private static void ApplyAtmosphereGrade(ShaderMaterial grade, int atmosphere)
+    {
+        grade.SetShaderParameter("saturation", atmosphere switch { 1 => 1.06f, 2 => 0.96f, 3 => 1.08f, _ => 1.06f });
+        grade.SetShaderParameter("contrast", atmosphere == 1 ? 1.05f : (atmosphere == 3 ? 1.06f : 1.04f));
+        grade.SetShaderParameter("shadow_tint", atmosphere switch
+        {
+            1 => new Vector3(0.10f, 0.14f, 0.36f),
+            2 => new Vector3(0.12f, 0.16f, 0.28f),
+            3 => new Vector3(0.24f, 0.08f, 0.18f),
+            _ => new Vector3(0.22f, 0.14f, 0.32f),
+        });
+        grade.SetShaderParameter("shadow_tint_strength", atmosphere is 1 or 3 ? 0.12f : (atmosphere == 2 ? 0.10f : 0.10f));
+        grade.SetShaderParameter("haze_color", atmosphere switch
+        {
+            1 => new Vector3(0.08f, 0.12f, 0.30f),
+            2 => new Vector3(0.16f, 0.20f, 0.30f),
+            3 => new Vector3(0.30f, 0.08f, 0.16f),
+            _ => new Vector3(0.40f, 0.20f, 0.30f),
+        });
+        grade.SetShaderParameter("haze_strength", atmosphere switch { 1 => 0.48f, 2 => 0.58f, 3 => 0.46f, _ => 0.40f });
+        grade.SetShaderParameter("haze_desaturate", atmosphere switch { 1 => 0.42f, 2 => 0.48f, 3 => 0.38f, _ => 0.34f });
+        grade.SetShaderParameter("shadow_lift", atmosphere is 1 or 3 ? 0.28f : (atmosphere == 2 ? 0.30f : 0.26f));
+        grade.SetShaderParameter("shadow_lift_color", atmosphere == 3 ? new Vector3(0.08f, 0.04f, 0.12f) : (atmosphere == 1 ? new Vector3(0.05f, 0.06f, 0.18f) : new Vector3(0.07f, 0.05f, 0.16f)));
+        grade.SetShaderParameter("highlight_rolloff", atmosphere == 1 ? 0.50f : 0.46f);
+        grade.SetShaderParameter("highlight_desaturate", atmosphere == 2 ? 0.28f : 0.22f);
+        grade.SetShaderParameter("vignette_strength", atmosphere switch { 1 => 0.26f, 2 => 0.28f, 3 => 0.28f, _ => 0.24f });
     }
 
     private static DirectionalLight3D FindFirstDirectionalLight(Node node)
@@ -733,18 +791,68 @@ public partial class TaxiMode : Node3D
 
         // Give a fresh solo shift a visible first fare on the opening straight.
         // Keep respawns and multiplayer random and avoid a U-turn at launch.
-        Vector3 start = opening ? TrackBuilder.Instance.GetCoastalStart().Origin : Vector3.Zero;
+        Vector3 openingStart = opening ? TrackBuilder.Instance.GetCoastalStart().Origin : Vector3.Zero;
         if (opening && available.Count > 1)
-            available.RemoveAll(p => Mathf.Abs(p.X - start.X) < .1f && p.Z < start.Z);
+            available.RemoveAll(p => Mathf.Abs(p.X - openingStart.X) < .1f && p.Z < openingStart.Z);
         Vector3 spawnPos = available[GD.RandRange(0, available.Count - 1)];
-        if (opening && _activeZones.Count == 0)
+        bool isOpeningFare = opening && _activeZones.Count == 0 && TrackBuilder.Instance != null;
+        if (isOpeningFare)
         {
-            float next = float.MaxValue;
-            foreach (var point in available)
+            Transform3D startTransform = TrackBuilder.Instance.GetCoastalStart();
+            Vector3 start = openingStart;
+            Vector3 forward = startTransform.Basis.Z;
+            forward.Y = 0.0f;
+            if (forward.LengthSquared() > 0.0001f)
             {
-                if (Mathf.Abs(point.X - start.X) > .1f || point.Z <= start.Z || point.Z >= next) continue;
-                next = point.Z;
-                spawnPos = point;
+                forward = forward.Normalized();
+                Vector3 right = Vector3.Up.Cross(forward).Normalized();
+                const float minForward = 12.0f;
+                const float maxLateral = 12.0f;
+                float bestForward = float.MaxValue;
+                float bestForwardAny = float.MaxValue;
+                Vector3 bestCorridor = spawnPos;
+                Vector3 bestAnyForward = spawnPos;
+                bool foundCorridor = false;
+                bool foundForward = false;
+                foreach (Vector3 point in available)
+                {
+                    Vector3 delta = point - start;
+                    delta.Y = 0.0f;
+                    float forwardOffset = delta.Dot(forward);
+                    if (forwardOffset <= 0.0f)
+                        continue;
+                    float lateral = Mathf.Abs(delta.Dot(right));
+                    if (forwardOffset >= minForward && lateral <= maxLateral && forwardOffset < bestForward)
+                    {
+                        bestForward = forwardOffset;
+                        bestCorridor = point;
+                        foundCorridor = true;
+                    }
+                    if (forwardOffset < bestForwardAny)
+                    {
+                        bestForwardAny = forwardOffset;
+                        bestAnyForward = point;
+                        foundForward = true;
+                    }
+                }
+
+                if (foundCorridor)
+                    spawnPos = bestCorridor;
+                else if (foundForward)
+                    spawnPos = bestAnyForward;
+            }
+        }
+        else if (opening && _openingPickupZone != null && IsInstanceValid(_openingPickupZone)
+            && !_openingPickupZone.IsQueuedForDeletion())
+        {
+            // Keep later opening-straight fares outside the reserved opener's
+            // radius so the player's nearest-target HUD actually points at it.
+            float openingDistance = openingStart.DistanceTo(_openingPickupZone.GlobalPosition);
+            var farther = available.FindAll(p => p.DistanceTo(openingStart) >= openingDistance + 16.0f);
+            if (farther.Count > 0)
+            {
+                available = farther;
+                spawnPos = available[GD.RandRange(0, available.Count - 1)];
             }
         }
         int district = TrackBuilder.Instance != null
@@ -830,11 +938,14 @@ public partial class TaxiMode : Node3D
 
         AddChild(newZone);
         _activeZones.Add(newZone);
+        if (isOpeningFare)
+            _openingPickupZone = newZone;
         return true;
     }
 
     private void ClearPickupZones()
     {
+        _openingPickupZone = null;
         foreach (var zone in _activeZones)
         {
             if (IsInstanceValid(zone))
@@ -909,6 +1020,8 @@ public partial class TaxiMode : Node3D
             return;
 
         _activeZones.RemoveAll(z => !IsInstanceValid(z) || z.IsQueuedForDeletion());
+        if (_openingPickupZone != null && (!_activeZones.Contains(_openingPickupZone) || !IsInstanceValid(_openingPickupZone) || _openingPickupZone.IsQueuedForDeletion()))
+            _openingPickupZone = null;
         while (_activeZones.Count < MaxActiveCustomers)
         {
             if (!SpawnSinglePickupZone())
@@ -924,23 +1037,26 @@ public partial class TaxiMode : Node3D
         var playerKart = GameManager.Instance?.GetKart(peerId);
         Vector3 currentPos = playerKart != null ? playerKart.GlobalPosition : Vector3.Zero;
 
-        // Filter intersections based on distance bounds
-        float minRange = 40.0f;
-        float maxRange = 100.0f;
+        // Filter intersections based on distance bounds. The 1:1 Vancouver
+        // open world is roughly 3.5x wider than the test grid, so route lengths
+        // scale with it while the legacy layout keeps its tuned values.
+        float mapScale = TrackBuilder.Instance.UseVancouverMap ? 3.5f : 1.0f;
+        float minRange = 40.0f * mapScale;
+        float maxRange = 100.0f * mapScale;
 
         switch (distanceType)
         {
             case GameManager.CustomerDistance.Near:
-                minRange = 35.0f;
-                maxRange = 85.0f;
+                minRange = 35.0f * mapScale;
+                maxRange = 85.0f * mapScale;
                 break;
             case GameManager.CustomerDistance.Moderate:
-                minRange = 85.0f;
-                maxRange = 175.0f;
+                minRange = 85.0f * mapScale;
+                maxRange = 175.0f * mapScale;
                 break;
             case GameManager.CustomerDistance.Far:
-                minRange = 175.0f;
-                maxRange = 500.0f;
+                minRange = 175.0f * mapScale;
+                maxRange = 500.0f * mapScale;
                 break;
         }
 
@@ -1188,7 +1304,8 @@ public partial class TaxiMode : Node3D
             EndMatch(peerId);
         }
 
-        BroadcastFullState();
+        if (_phase == MatchPhase.Active)
+            BroadcastFullState();
     }
 
     private int _recordsFaresBanked;
@@ -1559,7 +1676,7 @@ public partial class TaxiMode : Node3D
         ClearPickupZones();
         ClearBountyCrates();
         GameManager.Instance?.SetAllKartControlsEnabled(false);
-        BroadcastMatchState();
+        BroadcastFullState();
     }
 
     private void EndEndlessRun()
@@ -1580,7 +1697,9 @@ public partial class TaxiMode : Node3D
         ClearPickupZones();
         ClearBountyCrates();
         GameManager.Instance?.SetAllKartControlsEnabled(false);
-        BroadcastMatchState();
+        // There is no heartbeat after a timeout. Send final scores and control
+        // lock together on the reliable channel even when nobody scored.
+        BroadcastFullState();
     }
 
     private int FindLeader()
@@ -1707,14 +1826,12 @@ public partial class TaxiMode : Node3D
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
     private void SyncMatchStateRpc(double timeRemaining, bool matchActive, int winnerPeerId, int phase, double countdownRemaining)
     {
-        _timeRemaining = timeRemaining;
-        _matchActive = matchActive;
-        _winnerPeerId = winnerPeerId;
-        _phase = (MatchPhase)phase;
-        _countdownRemaining = countdownRemaining;
-        // The server owns control release. Mirroring it keeps a client locked through the
-        // countdown instead of streaming input the server discards.
-        GameManager.Instance?.SetAllKartControlsEnabled(_phase == MatchPhase.Active);
+        // Phase changes always arrive in a reliable full snapshot. A late
+        // heartbeat must never restart play or roll the countdown backwards.
+        if ((MatchPhase)phase != _phase || matchActive != _matchActive || winnerPeerId != _winnerPeerId)
+            return;
+        _timeRemaining = Math.Min(_timeRemaining, timeRemaining);
+        _countdownRemaining = Math.Min(_countdownRemaining, countdownRemaining);
         MatchStateChanged?.Invoke(_timeRemaining, _matchActive, _winnerPeerId);
     }
 
@@ -1730,10 +1847,20 @@ public partial class TaxiMode : Node3D
         return _playerDestinations.TryGetValue(peerId, out Vector3 dest) ? dest : Vector3.Zero;
     }
 
-    public Vector3 GetStrategicPickupPosition(Vector3 from)
+    public Vector3 GetStrategicPickupPosition(Vector3 from, int requesterPeerId = 0)
     {
+        if (_openingPickupZone != null && (!IsInstanceValid(_openingPickupZone) || _openingPickupZone.IsQueuedForDeletion()))
+            _openingPickupZone = null;
+
+        bool reserveOpeningForSoloOnboarding =
+            requesterPeerId > 1
+            && (!Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer)
+            && _openingPickupZone != null;
+
         PickupZone bestZone = null;
         float bestScore = float.MinValue;
+        PickupZone bestZoneIgnoringReserved = null;
+        float bestScoreIgnoringReserved = float.MinValue;
         foreach (PickupZone zone in _activeZones)
         {
             if (!IsInstanceValid(zone) || zone.IsQueuedForDeletion())
@@ -1749,9 +1876,21 @@ public partial class TaxiMode : Node3D
                 bestScore = score;
                 bestZone = zone;
             }
+
+            if (reserveOpeningForSoloOnboarding && zone == _openingPickupZone)
+                continue;
+
+            if (score > bestScoreIgnoringReserved)
+            {
+                bestScoreIgnoringReserved = score;
+                bestZoneIgnoringReserved = zone;
+            }
         }
 
-        return bestZone != null ? bestZone.GlobalPosition : GetNearestPickupPosition(from);
+        PickupZone selected = reserveOpeningForSoloOnboarding && bestZoneIgnoringReserved != null
+            ? bestZoneIgnoringReserved
+            : bestZone;
+        return selected != null ? selected.GlobalPosition : GetNearestPickupPosition(from);
     }
 
     public Vector3 GetNearestPickupPosition(Vector3 from)

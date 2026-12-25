@@ -145,6 +145,9 @@ internal partial class StreetRadar : Control
 
 	private void DrawCoast(float r, float carX, float carZ)
 	{
+		// The real Downtown peninsula is drawn from its OSM road ribbons; the
+		// legacy rectangular beach strip does not apply to that chart.
+		if (_layout?.VancouverRoadsMap != null) return;
 		if (_roadXs.Length == 0 || _roadZs.Length == 0) return;
 		float scale = (r - 6.0f) / WorldRadius;
 		float radius = r - 4f;
@@ -222,6 +225,35 @@ internal partial class StreetRadar : Control
 	private void DrawRoads(float r, float carX, float carZ)
 	{
 		float scale = (r - 6.0f) / WorldRadius;
+		if (_layout?.VancouverRoadsMap is { } vancouverRoads)
+		{
+			// Plot the actual dissolved street geometry around the cab. The outer
+			// stroke gives primary roads weight; a fine inner stroke reads as a
+			// printed chart rather than a Cartesian game grid.
+			for (int layer = 0; layer < 2; ++layer)
+			{
+				foreach (VancouverMap.Road road in vancouverRoads)
+				{
+					Vector2[] pts = road.Points;
+					if (pts.Length < 2) continue;
+					bool major = road.Class is "primary" or "secondary" or "trunk";
+					float w = layer == 0
+						? (major ? 3.6f : road.Class == "tertiary" ? 2.6f : 1.8f)
+						: (major ? 1.65f : road.Class == "tertiary" ? 1.05f : .70f);
+					Color tint = layer == 0
+						? new Color(0.075f, 0.11f, 0.22f, 0.98f)
+						: major ? new Color("83a6d4") : new Color("526b91");
+					for (int i = 0; i + 1 < pts.Length; ++i)
+					{
+						Vector2 a = new((pts[i].X - carX) * scale, (pts[i].Y - carZ) * scale);
+						Vector2 b = new((pts[i + 1].X - carX) * scale, (pts[i + 1].Y - carZ) * scale);
+						if (a.LengthSquared() > (r + 8f) * (r + 8f) && b.LengthSquared() > (r + 8f) * (r + 8f)) continue;
+						DrawClippedSegment(a, b, r - 4.0f, w, tint);
+					}
+				}
+			}
+			return;
+		}
 		if (_roadXs.Length == 0 || _roadZs.Length == 0) return;
 		float radius = r - 6;
 		float minX = (_roadXs[0] - carX) * scale;

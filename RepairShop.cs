@@ -30,6 +30,7 @@ public partial class RepairShop : Area3D
     [Export] public float LaneWidth = 6.0f;
     /// <summary>Length of the shop's interior lane along the driveway axis.</summary>
     [Export] public float DrivewayLength = 24.0f;
+    [Export] public float GroundLift = 0.0f;
 
     private const float ProgressBarHeight = 4.4f;
 
@@ -120,7 +121,7 @@ public partial class RepairShop : Area3D
                 Orientation = PlaneMesh.OrientationEnum.Y
             },
             MaterialOverride = groundMaterial,
-            Position = new Vector3(0.0f, 0.04f, 0.0f)
+            Position = new Vector3(0.0f, 0.04f + GroundLift, 0.0f)
         });
 
         // Canopy posts: span the full bay length so the side walls cover the

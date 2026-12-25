@@ -43,8 +43,10 @@ internal sealed class BoulevardLighting
         Vector2 axis = new Vector2(normal.X, normal.Z);
         Vector3 entrance = building.Origin - building.Basis.Z * (kind is 3 or 4 ? 5f : 6f);
         Color edge = kind % 2 == 0 ? new Color("e83483") : new Color("33c6d2");
-        Wash(entrance + normal * 3.2f, axis, 6.8f, 4.5f, edge, 134f);
-        Wash(entrance + normal * 2.1f, axis, 4.8f, 2.55f, new Color("ffaa61"), 103f);
+        // Keep the cyan/magenta edge as an accent and let the amber entrance
+        // wash carry the inviting pool on the road and forecourt.
+        Wash(entrance + normal * 3.2f, axis, 6.8f, 4.5f, edge, 116f);
+        Wash(entrance + normal * 2.1f, axis, 4.8f, 2.55f, new Color("ffaa61"), 126f);
     }
 
     private void Wash(Vector3 world, Vector2 axis, float length, float width, Color tint, float strength)

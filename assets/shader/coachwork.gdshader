@@ -18,6 +18,7 @@ varying vec4 surface; // paint, glass, chrome, self-lit
 varying float stress;
 varying float crease;
 varying float wheel;
+varying float role_id;
 
 mat2 turn(float a) {
 	float x = cos(a);
@@ -28,6 +29,7 @@ mat2 turn(float a) {
 void vertex() {
 	int part = int(UV.y + .5);
 	int role = int(UV.x + .5);
+	role_id = float(role);
 	stress = 0.;
 	crease = 0.;
 	wheel = 0.;
@@ -116,18 +118,18 @@ void fragment() {
 	vec3 col = base * vec3(fill,fill,fill+.074) * ao * key;
 	// Enamel clearcoat stays restrained; the horizon streak keeps the
 	// paint glossy instead of chalky when the car is small on screen.
-	float horizon = 1. - smoothstep(.015,.14,abs(sky.y - .035));
-	col += surface.x * (env*(.086+.35*edge) + ribbon*.16 + vec3(.025,.046,.094)*edge
-		+ vec3(.30,.12,.045)*horizon*(.18+.20*edge));
+	float horizon = 1. - smoothstep(.012,.12,abs(sky.y - .035));
+	col += surface.x * (env*(.105+.42*edge) + ribbon*.22 + vec3(.030,.052,.105)*edge
+		+ vec3(.34,.14,.055)*horizon*(.22+.24*edge));
 	// Chrome swings darker to brighter than enamel so the two materials
 	// separate by contrast, not just by hue.
-	vec3 chrome = base * (.22 + .80*env + ribbon*.42) + env*.13;
+	vec3 chrome = base * (.22 + .85*env + ribbon*.50) + env*.15;
 	col = mix(col, chrome, surface.z);
 	vec3 glass = vec3(.022,.050,.120) + env*(.25+.40*edge) + ribbon*.23;
 	// Reflected sunset band plus a cool roof wash keep the windows legible
 	// against both the bodywork and the road.
-	glass += vec3(.46,.18,.065) * horizon * (.38 + .20*edge);
-	glass += vec3(.07,.21,.29) * smoothstep(.46,1.22,pos.y);
+	glass += vec3(.50,.20,.072) * horizon * (.42 + .24*edge);
+	glass += vec3(.08,.23,.32) * smoothstep(.46,1.22,pos.y);
 	// A row of silhouetted towers rolls over the windows with the view.
 	// Fade before the columns become subpixel. No probe or scene color copy.
 	float lane = dot(sky.xz, vec2(13., 18.));
@@ -144,6 +146,16 @@ void fragment() {
 	}
 	col = mix(col,glass,surface.y);
 	vec3 light = base;
+	// Crisp emissive read for lamp lenses according to their baked role id.
+	// Role 5 is the front headlamp lens (cool white-blue); role 6 is the
+	// rear stop/brake lens (warm red). Other self-lit roles keep their color.
+	if (role_id > 4.5 && role_id < 5.5) {
+		light = base * 1.32 + vec3(.20,.34,.62) * (.35 + .65*edge);
+	} else if (role_id > 5.5 && role_id < 6.5) {
+		light = base * 1.24 + vec3(.46,.08,.05) * (.25 + .75*edge) * (1.0 + drive.z * .8);
+	} else if (role_id > 11.5 && role_id < 12.5) {
+		light = base * 1.18 + vec3(.10,.42,.72) * (.20 + .50*edge) * (.35 + .65*drive.w);
+	}
 	if (rival && surface.w > .5 && pos.y > .72 && mod(floor(pos.x*19.+pos.y*15.),2.) > .5) {
 		light *= .52;
 	}

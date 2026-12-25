@@ -61,11 +61,13 @@ func _run() -> void:
 	_expect(repair_shops == 5, "repair shop count: expected 5, got %d" % repair_shops)
 	_expect(building_nodes.size() == expected_buildings, "building count: expected %d, got %d" % [expected_buildings, building_nodes.size()])
 	_expect(decoration_nodes.size() == decoration_count, "decoration count: expected %d, got %d" % [decoration_count, decoration_nodes.size()])
-	_expect(_nodes_scaled_above_import_size(building_nodes, 1.1), "buildings scaled above raw import size")
+	_expect(_kit_batches_present(track_builder), "procedural city kit batches render vertex-coloured single-surface meshes")
+	_expect(_decorations_sit_on_roofs(track_builder, decoration_nodes), "decorations are rooftop props above the street")
 	_expect(_roads_have_width_hierarchy(track_builder, track_width), "city has wider avenues and narrower side streets")
 	_expect(_nodes_clear_of_road_bands(building_nodes, track_builder), "buildings stay inside blocks and clear of roads")
 	_expect(building_colliders == building_nodes.size(), "every generated building has exactly one coarse gameplay collision")
 	_expect(_building_colliders_clear_of_repair_shops(track_builder), "building colliders clear repair-shop bays")
+	_expect(_building_colliders_do_not_overlap(track_builder), "generated building footprints do not overlap")
 	_expect(world_boundaries == 4, "city has four out-of-bounds barriers")
 	_expect(depot != null, "single-player taxi depot is generated")
 	_expect(distant_skyline != null, "distant skyline layer is present")
@@ -193,12 +195,60 @@ func _expect(condition: bool, message: String) -> void:
 	else:
 		_fail(message)
 
-func _nodes_scaled_above_import_size(nodes: Array[Node3D], minimum_scale: float) -> bool:
-	for node in nodes:
-		var uniform_scale: float = min(node.scale.x, min(node.scale.y, node.scale.z))
-		if uniform_scale < minimum_scale:
-			push_error("Node %s is still near raw import scale: %.2f" % [node.name, uniform_scale])
+func _kit_batches_present(track_builder: Node) -> bool:
+	var kit_batches := 0
+	for child in track_builder.get_children():
+		if not (child is MultiMeshInstance3D) or child.multimesh == null:
+			continue
+		if not String(child.name).begins_with("CityBlock"):
+			continue
+		var mm: MultiMesh = child.multimesh
+		if mm.instance_count <= 0 or mm.mesh == null or mm.mesh.get_surface_count() != 1:
+			push_error("Kit batch %s is not a single-surface MultiMesh." % child.name)
 			return false
+		var arrays := mm.mesh.surface_get_arrays(0)
+		if arrays.size() == 0 or arrays[Mesh.ARRAY_COLOR] == null:
+			push_error("Kit batch %s has no vertex colours." % child.name)
+			return false
+		kit_batches += 1
+	if kit_batches < 8:
+		push_error("Expected the procedural city kit batches, found %d." % kit_batches)
+		return false
+	return true
+
+func _decorations_sit_on_roofs(track_builder: Node, decoration_nodes: Array[Node3D]) -> bool:
+	var props := 0
+	for child in track_builder.get_children():
+		if child is MultiMeshInstance3D and child.multimesh != null and String(child.name).begins_with("Roof"):
+			props += child.multimesh.instance_count
+	if props != decoration_nodes.size():
+		push_error("Rooftop prop batches hold %d instances for %d decorations." % [props, decoration_nodes.size()])
+		return false
+	for node in decoration_nodes:
+		if node.global_position.y < 4.0:
+			push_error("Decoration %s is not on a roof (y=%.2f)." % [node.name, node.global_position.y])
+			return false
+	return true
+
+func _building_colliders_do_not_overlap(track_builder: Node) -> bool:
+	var boxes: Array[Rect2] = []
+	var names: Array[String] = []
+	for child in track_builder.get_children():
+		if not (child is StaticBody3D) or not String(child.name).begins_with("WorldCollider"):
+			continue
+		var shape: CollisionShape3D = _first_collision_shape(child)
+		if shape == null or not (shape.shape is BoxShape3D):
+			continue
+		var size: Vector3 = (shape.shape as BoxShape3D).size
+		var p: Vector3 = child.global_position
+		boxes.append(Rect2(p.x - size.x * 0.5, p.z - size.z * 0.5, size.x, size.z))
+		names.append(String(child.name))
+	for i in boxes.size():
+		for j in range(i + 1, boxes.size()):
+			var overlap: Rect2 = boxes[i].intersection(boxes[j])
+			if overlap.size.x > 0.05 and overlap.size.y > 0.05:
+				push_error("Building colliders %s and %s overlap." % [names[i], names[j]])
+				return false
 	return true
 
 func _roads_have_width_hierarchy(parent: Node, base_width: float) -> bool:

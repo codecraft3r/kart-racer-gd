@@ -1,0 +1,2392 @@
+{
+  "format_version": 1,
+  "source": {
+    "repo": "https://github.com/william-wei-zhu/opencities",
+    "commit": "2972f76",
+    "path": "places/ca/vancouver",
+    "code_license": "MIT",
+    "data_licenses": [
+      "ODbL-1.0",
+      "Open Government Licence - Vancouver",
+      "Open Government License - British Columbia"
+    ]
+  },
+  "alignment": {
+    "opencities_center": [
+      49.283,
+      -123.119
+    ],
+    "game_origin": [
+      49.282975,
+      -123.11807
+    ],
+    "kx": 72616.66858701072,
+    "kz": 111320.0,
+    "offset_x_m": -67.53350178568517,
+    "offset_z_subtract_m": 2.783000000092386,
+    "formula_flat_half_m": "x = xh/2 + (OC_LON-LON0)*KX; z = -(yh/2) - (OC_LAT-LAT0)*KZ",
+    "formula_model_dm": "x = sum_x_dm/10 + (OC_LON-LON0)*KX; y = sum_y_dm/10; z = -(sum_z_dm_north/10) - (OC_LAT-LAT0)*KZ"
+  },
+  "files": {
+    "buildings_near.bin": {
+      "bytes": 18927168,
+      "sha256": "c238eba2f57d2a4e2d13e3c6879a49f575250a670d1131c1455241e1f66e965f"
+    },
+    "buildings_far.bin": {
+      "bytes": 12504384,
+      "sha256": "6260a8274b1749131e12369431534af16f80ceeafbd4796c9b0ca3f4d223a501"
+    },
+    "land.bin": {
+      "bytes": 602064,
+      "sha256": "35221c6e732e6bf68be05778dfd1cae8f6ada3c810df613b950344bd48fdb13a"
+    },
+    "water.bin": {
+      "bytes": 39096,
+      "sha256": "388fa82596df2208ef00596b4fdb4ab2f73ad57bb6177e795a39e15161e3cfa0"
+    },
+    "piers.bin": {
+      "bytes": 31392,
+      "sha256": "7c2bb7ed35a02aec283e2007b2b16ebb73d7f0ebeb87fba996ce435581ffa644"
+    },
+    "green.bin": {
+      "bytes": 424908,
+      "sha256": "a41f7109d5c72086ff291e404ef344a79c828ef41835ad899ccc75a071a61ded"
+    },
+    "roads.bin": {
+      "bytes": 3167472,
+      "sha256": "315d48286911f19dc8e87c46f5646affdcb403fb56cb161492ea2148ebe79cf5"
+    },
+    "trees.bin": {
+      "bytes": 167776,
+      "sha256": "0742f9fdebe5b2df60ba1ba8c51a231c7e5f71f1bd7cc0e9d14e834a9f397025"
+    }
+  },
+  "batches": [
+    {
+      "name": "near_-1_-1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 0,
+      "vertex_count": 6657,
+      "triangle_count": 2219,
+      "min": [
+        -416.5335,
+        0.0,
+        -398.783
+      ],
+      "max": [
+        45.4665,
+        153.0,
+        20.717
+      ]
+    },
+    {
+      "name": "near_-1_-2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 426048,
+      "vertex_count": 4992,
+      "triangle_count": 1664,
+      "min": [
+        -391.0335,
+        0.0,
+        -790.783
+      ],
+      "max": [
+        24.9665,
+        137.0,
+        -361.283
+      ]
+    },
+    {
+      "name": "near_-1_-3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 745536,
+      "vertex_count": 279,
+      "triangle_count": 93,
+      "min": [
+        -409.0335,
+        0.0,
+        -844.783
+      ],
+      "max": [
+        -4.0335,
+        118.5,
+        -759.783
+      ]
+    },
+    {
+      "name": "near_-1_-4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 763392,
+      "vertex_count": 231,
+      "triangle_count": 77,
+      "min": [
+        -386.5335,
+        0.0,
+        -1439.283
+      ],
+      "max": [
+        -297.0335,
+        11.0,
+        -1310.783
+      ]
+    },
+    {
+      "name": "near_-1_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 778176,
+      "vertex_count": 5040,
+      "triangle_count": 1680,
+      "min": [
+        -414.0335,
+        0.0,
+        -17.283
+      ],
+      "max": [
+        22.9665,
+        129.0,
+        417.217
+      ]
+    },
+    {
+      "name": "near_-1_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 1100736,
+      "vertex_count": 6534,
+      "triangle_count": 2178,
+      "min": [
+        -400.5335,
+        0.0,
+        361.717
+      ],
+      "max": [
+        21.9665,
+        118.5,
+        813.717
+      ]
+    },
+    {
+      "name": "near_-1_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 1518912,
+      "vertex_count": 6585,
+      "triangle_count": 2195,
+      "min": [
+        -395.0335,
+        0.0,
+        748.717
+      ],
+      "max": [
+        52.4665,
+        108.5,
+        1203.217
+      ]
+    },
+    {
+      "name": "near_-1_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 1940352,
+      "vertex_count": 1515,
+      "triangle_count": 505,
+      "min": [
+        -363.0335,
+        0.0,
+        1135.217
+      ],
+      "max": [
+        -138.0335,
+        74.5,
+        1320.717
+      ]
+    },
+    {
+      "name": "near_-1_4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 2037312,
+      "vertex_count": 4134,
+      "triangle_count": 1378,
+      "min": [
+        -331.5335,
+        0.0,
+        1530.717
+      ],
+      "max": [
+        22.4665,
+        16.5,
+        1829.717
+      ]
+    },
+    {
+      "name": "near_-2_-1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 2301888,
+      "vertex_count": 7512,
+      "triangle_count": 2504,
+      "min": [
+        -784.5335,
+        0.0,
+        -422.783
+      ],
+      "max": [
+        -365.0335,
+        200.0,
+        13.217
+      ]
+    },
+    {
+      "name": "near_-2_-2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 2782656,
+      "vertex_count": 12885,
+      "triangle_count": 4295,
+      "min": [
+        -807.5335,
+        0.0,
+        -776.783
+      ],
+      "max": [
+        -359.0335,
+        188.0,
+        -353.783
+      ]
+    },
+    {
+      "name": "near_-2_-3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 3607296,
+      "vertex_count": 2427,
+      "triangle_count": 809,
+      "min": [
+        -789.5335,
+        0.0,
+        -1111.283
+      ],
+      "max": [
+        -392.0335,
+        122.0,
+        -759.283
+      ]
+    },
+    {
+      "name": "near_-2_-4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 3762624,
+      "vertex_count": 756,
+      "triangle_count": 252,
+      "min": [
+        -786.0335,
+        0.0,
+        -1527.783
+      ],
+      "max": [
+        -377.5335,
+        13.0,
+        -1260.783
+      ]
+    },
+    {
+      "name": "near_-2_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 3811008,
+      "vertex_count": 9180,
+      "triangle_count": 3060,
+      "min": [
+        -793.0335,
+        0.0,
+        -7.283
+      ],
+      "max": [
+        -350.5335,
+        194.5,
+        411.717
+      ]
+    },
+    {
+      "name": "near_-2_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 4398528,
+      "vertex_count": 7401,
+      "triangle_count": 2467,
+      "min": [
+        -789.0335,
+        0.0,
+        356.717
+      ],
+      "max": [
+        -362.5335,
+        114.0,
+        791.717
+      ]
+    },
+    {
+      "name": "near_-2_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 4872192,
+      "vertex_count": 5778,
+      "triangle_count": 1926,
+      "min": [
+        -774.0335,
+        0.0,
+        741.217
+      ],
+      "max": [
+        -365.5335,
+        159.5,
+        1178.217
+      ]
+    },
+    {
+      "name": "near_-2_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 5241984,
+      "vertex_count": 1644,
+      "triangle_count": 548,
+      "min": [
+        -770.5335,
+        0.0,
+        1166.217
+      ],
+      "max": [
+        -523.5335,
+        95.0,
+        1356.217
+      ]
+    },
+    {
+      "name": "near_-2_4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 5347200,
+      "vertex_count": 879,
+      "triangle_count": 293,
+      "min": [
+        -777.5335,
+        0.0,
+        1679.717
+      ],
+      "max": [
+        -566.5335,
+        10.5,
+        1854.217
+      ]
+    },
+    {
+      "name": "near_-3_-1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 5403456,
+      "vertex_count": 6045,
+      "triangle_count": 2015,
+      "min": [
+        -1145.0335,
+        0.0,
+        -400.283
+      ],
+      "max": [
+        -740.5335,
+        54.5,
+        3.717
+      ]
+    },
+    {
+      "name": "near_-3_-2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 5790336,
+      "vertex_count": 9465,
+      "triangle_count": 3155,
+      "min": [
+        -1165.5335,
+        0.0,
+        -781.283
+      ],
+      "max": [
+        -763.5335,
+        115.0,
+        -372.783
+      ]
+    },
+    {
+      "name": "near_-3_-3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 6396096,
+      "vertex_count": 5148,
+      "triangle_count": 1716,
+      "min": [
+        -1173.5335,
+        0.0,
+        -1140.283
+      ],
+      "max": [
+        -728.0335,
+        95.0,
+        -754.783
+      ]
+    },
+    {
+      "name": "near_-3_-4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 6725568,
+      "vertex_count": 246,
+      "triangle_count": 82,
+      "min": [
+        -1106.5335,
+        0.0,
+        -1366.783
+      ],
+      "max": [
+        -762.5335,
+        11.0,
+        -1173.783
+      ]
+    },
+    {
+      "name": "near_-3_-5",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 6741312,
+      "vertex_count": 66,
+      "triangle_count": 22,
+      "min": [
+        -977.5335,
+        0.0,
+        -1653.283
+      ],
+      "max": [
+        -968.5335,
+        5.0,
+        -1642.283
+      ]
+    },
+    {
+      "name": "near_-3_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 6745536,
+      "vertex_count": 7662,
+      "triangle_count": 2554,
+      "min": [
+        -1165.0335,
+        0.0,
+        -11.283
+      ],
+      "max": [
+        -746.0335,
+        74.5,
+        390.717
+      ]
+    },
+    {
+      "name": "near_-3_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 7235904,
+      "vertex_count": 6219,
+      "triangle_count": 2073,
+      "min": [
+        -1162.5335,
+        0.0,
+        366.217
+      ],
+      "max": [
+        -731.5335,
+        166.5,
+        782.717
+      ]
+    },
+    {
+      "name": "near_-3_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 7633920,
+      "vertex_count": 4269,
+      "triangle_count": 1423,
+      "min": [
+        -1162.5335,
+        0.0,
+        761.217
+      ],
+      "max": [
+        -741.5335,
+        156.0,
+        1142.717
+      ]
+    },
+    {
+      "name": "near_-3_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 7907136,
+      "vertex_count": 2280,
+      "triangle_count": 760,
+      "min": [
+        -1170.0335,
+        0.0,
+        1218.717
+      ],
+      "max": [
+        -913.5335,
+        33.0,
+        1535.717
+      ]
+    },
+    {
+      "name": "near_-3_4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 8053056,
+      "vertex_count": 2325,
+      "triangle_count": 775,
+      "min": [
+        -1161.0335,
+        0.0,
+        1520.717
+      ],
+      "max": [
+        -761.5335,
+        13.0,
+        1821.217
+      ]
+    },
+    {
+      "name": "near_-4_-2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 8201856,
+      "vertex_count": 5613,
+      "triangle_count": 1871,
+      "min": [
+        -1522.0335,
+        0.0,
+        -815.783
+      ],
+      "max": [
+        -1134.0335,
+        63.0,
+        -386.283
+      ]
+    },
+    {
+      "name": "near_-4_-3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 8561088,
+      "vertex_count": 7521,
+      "triangle_count": 2507,
+      "min": [
+        -1561.5335,
+        0.0,
+        -1155.783
+      ],
+      "max": [
+        -1129.5335,
+        72.0,
+        -752.783
+      ]
+    },
+    {
+      "name": "near_-4_-4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 9042432,
+      "vertex_count": 2862,
+      "triangle_count": 954,
+      "min": [
+        -1496.0335,
+        0.0,
+        -1530.783
+      ],
+      "max": [
+        -1155.5335,
+        78.0,
+        -1150.283
+      ]
+    },
+    {
+      "name": "near_-4_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 9225600,
+      "vertex_count": 1602,
+      "triangle_count": 534,
+      "min": [
+        -1424.0335,
+        0.0,
+        95.717
+      ],
+      "max": [
+        -1140.5335,
+        47.0,
+        391.217
+      ]
+    },
+    {
+      "name": "near_-4_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 9328128,
+      "vertex_count": 2718,
+      "triangle_count": 906,
+      "min": [
+        -1448.5335,
+        0.0,
+        369.717
+      ],
+      "max": [
+        -1150.5335,
+        109.5,
+        729.217
+      ]
+    },
+    {
+      "name": "near_-4_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 9502080,
+      "vertex_count": 990,
+      "triangle_count": 330,
+      "min": [
+        -1355.5335,
+        0.0,
+        764.217
+      ],
+      "max": [
+        -1130.0335,
+        28.5,
+        1171.717
+      ]
+    },
+    {
+      "name": "near_-4_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 9565440,
+      "vertex_count": 2454,
+      "triangle_count": 818,
+      "min": [
+        -1381.5335,
+        0.0,
+        1152.217
+      ],
+      "max": [
+        -1114.5335,
+        34.0,
+        1539.717
+      ]
+    },
+    {
+      "name": "near_-4_4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 9722496,
+      "vertex_count": 84,
+      "triangle_count": 28,
+      "min": [
+        -1200.5335,
+        0.0,
+        1639.717
+      ],
+      "max": [
+        -1170.0335,
+        12.5,
+        1659.717
+      ]
+    },
+    {
+      "name": "near_-5_-3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 9727872,
+      "vertex_count": 4725,
+      "triangle_count": 1575,
+      "min": [
+        -1780.0335,
+        0.0,
+        -1151.783
+      ],
+      "max": [
+        -1520.0335,
+        90.0,
+        -800.783
+      ]
+    },
+    {
+      "name": "near_-5_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 10030272,
+      "vertex_count": 84,
+      "triangle_count": 28,
+      "min": [
+        -1594.5335,
+        0.0,
+        719.717
+      ],
+      "max": [
+        -1570.5335,
+        7.5,
+        734.717
+      ]
+    },
+    {
+      "name": "near_-5_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 10035648,
+      "vertex_count": 1047,
+      "triangle_count": 349,
+      "min": [
+        -1691.5335,
+        0.0,
+        854.717
+      ],
+      "max": [
+        -1568.0335,
+        18.0,
+        1120.217
+      ]
+    },
+    {
+      "name": "near_0_-1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 10102656,
+      "vertex_count": 7674,
+      "triangle_count": 2558,
+      "min": [
+        -46.0335,
+        0.0,
+        -397.783
+      ],
+      "max": [
+        397.9665,
+        119.0,
+        34.217
+      ]
+    },
+    {
+      "name": "near_0_-2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 10593792,
+      "vertex_count": 5274,
+      "triangle_count": 1758,
+      "min": [
+        -13.5335,
+        0.0,
+        -764.283
+      ],
+      "max": [
+        409.4665,
+        148.0,
+        -373.783
+      ]
+    },
+    {
+      "name": "near_0_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 10931328,
+      "vertex_count": 4326,
+      "triangle_count": 1442,
+      "min": [
+        -39.0335,
+        0.0,
+        -11.783
+      ],
+      "max": [
+        408.9665,
+        146.0,
+        381.217
+      ]
+    },
+    {
+      "name": "near_0_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 11208192,
+      "vertex_count": 6513,
+      "triangle_count": 2171,
+      "min": [
+        -52.0335,
+        0.0,
+        361.217
+      ],
+      "max": [
+        401.9665,
+        108.5,
+        789.217
+      ]
+    },
+    {
+      "name": "near_0_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 11625024,
+      "vertex_count": 6528,
+      "triangle_count": 2176,
+      "min": [
+        -5.5335,
+        0.0,
+        752.217
+      ],
+      "max": [
+        405.9665,
+        118.5,
+        1075.717
+      ]
+    },
+    {
+      "name": "near_0_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 12042816,
+      "vertex_count": 921,
+      "triangle_count": 307,
+      "min": [
+        46.9665,
+        0.0,
+        1363.217
+      ],
+      "max": [
+        342.4665,
+        11.5,
+        1585.717
+      ]
+    },
+    {
+      "name": "near_0_4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 12101760,
+      "vertex_count": 2136,
+      "triangle_count": 712,
+      "min": [
+        -23.5335,
+        0.0,
+        1547.717
+      ],
+      "max": [
+        395.4665,
+        33.0,
+        1768.717
+      ]
+    },
+    {
+      "name": "near_1_-1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 12238464,
+      "vertex_count": 6972,
+      "triangle_count": 2324,
+      "min": [
+        360.4665,
+        0.0,
+        -361.783
+      ],
+      "max": [
+        801.4665,
+        120.0,
+        15.217
+      ]
+    },
+    {
+      "name": "near_1_-2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 12684672,
+      "vertex_count": 7896,
+      "triangle_count": 2632,
+      "min": [
+        294.1665,
+        -1.0,
+        -749.783
+      ],
+      "max": [
+        765.6665,
+        142.0,
+        -342.283
+      ]
+    },
+    {
+      "name": "near_1_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 13190016,
+      "vertex_count": 8523,
+      "triangle_count": 2841,
+      "min": [
+        346.9665,
+        0.0,
+        -17.783
+      ],
+      "max": [
+        778.9665,
+        121.0,
+        396.217
+      ]
+    },
+    {
+      "name": "near_1_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 13735488,
+      "vertex_count": 6780,
+      "triangle_count": 2260,
+      "min": [
+        305.5665,
+        -1.0,
+        329.717
+      ],
+      "max": [
+        746.4665,
+        108.5,
+        821.017
+      ]
+    },
+    {
+      "name": "near_1_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 14169408,
+      "vertex_count": 1320,
+      "triangle_count": 440,
+      "min": [
+        394.9665,
+        0.0,
+        782.217
+      ],
+      "max": [
+        680.9665,
+        105.0,
+        1022.217
+      ]
+    },
+    {
+      "name": "near_1_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 14253888,
+      "vertex_count": 4017,
+      "triangle_count": 1339,
+      "min": [
+        411.9665,
+        0.0,
+        1207.217
+      ],
+      "max": [
+        818.4665,
+        61.0,
+        1540.217
+      ]
+    },
+    {
+      "name": "near_1_4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 14510976,
+      "vertex_count": 1104,
+      "triangle_count": 368,
+      "min": [
+        391.4665,
+        0.0,
+        1504.717
+      ],
+      "max": [
+        569.9665,
+        44.0,
+        1610.217
+      ]
+    },
+    {
+      "name": "near_2_-1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 14581632,
+      "vertex_count": 4005,
+      "triangle_count": 1335,
+      "min": [
+        767.4665,
+        0.0,
+        -390.783
+      ],
+      "max": [
+        1145.9665,
+        34.0,
+        17.217
+      ]
+    },
+    {
+      "name": "near_2_-2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 14837952,
+      "vertex_count": 30,
+      "triangle_count": 10,
+      "min": [
+        804.4665,
+        0.0,
+        -399.283
+      ],
+      "max": [
+        818.4665,
+        3.5,
+        -387.283
+      ]
+    },
+    {
+      "name": "near_2_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 14839872,
+      "vertex_count": 6978,
+      "triangle_count": 2326,
+      "min": [
+        755.9665,
+        0.0,
+        -6.783
+      ],
+      "max": [
+        1140.4665,
+        97.0,
+        397.717
+      ]
+    },
+    {
+      "name": "near_2_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 15286464,
+      "vertex_count": 876,
+      "triangle_count": 292,
+      "min": [
+        768.9665,
+        0.0,
+        375.217
+      ],
+      "max": [
+        1096.4665,
+        85.0,
+        685.717
+      ]
+    },
+    {
+      "name": "near_2_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 15342528,
+      "vertex_count": 4686,
+      "triangle_count": 1562,
+      "min": [
+        872.4665,
+        -1.0,
+        765.217
+      ],
+      "max": [
+        1133.4665,
+        48.8,
+        1106.017
+      ]
+    },
+    {
+      "name": "near_2_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 15642432,
+      "vertex_count": 5451,
+      "triangle_count": 1817,
+      "min": [
+        739.4665,
+        0.0,
+        1228.217
+      ],
+      "max": [
+        1149.9665,
+        75.0,
+        1514.717
+      ]
+    },
+    {
+      "name": "near_2_4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 15991296,
+      "vertex_count": 270,
+      "triangle_count": 90,
+      "min": [
+        981.9665,
+        0.0,
+        1544.217
+      ],
+      "max": [
+        1103.9665,
+        18.0,
+        1585.217
+      ]
+    },
+    {
+      "name": "near_3_-1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 16008576,
+      "vertex_count": 3189,
+      "triangle_count": 1063,
+      "min": [
+        1161.9665,
+        0.0,
+        -334.283
+      ],
+      "max": [
+        1548.4665,
+        40.5,
+        18.717
+      ]
+    },
+    {
+      "name": "near_3_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 16212672,
+      "vertex_count": 7845,
+      "triangle_count": 2615,
+      "min": [
+        1151.4665,
+        0.0,
+        -17.783
+      ],
+      "max": [
+        1545.9665,
+        37.5,
+        384.217
+      ]
+    },
+    {
+      "name": "near_3_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 16714752,
+      "vertex_count": 4320,
+      "triangle_count": 1440,
+      "min": [
+        1167.4665,
+        0.0,
+        394.217
+      ],
+      "max": [
+        1521.9665,
+        74.5,
+        756.217
+      ]
+    },
+    {
+      "name": "near_3_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 16991232,
+      "vertex_count": 3039,
+      "triangle_count": 1013,
+      "min": [
+        1175.4665,
+        0.0,
+        769.717
+      ],
+      "max": [
+        1554.4665,
+        101.5,
+        1163.717
+      ]
+    },
+    {
+      "name": "near_3_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 17185728,
+      "vertex_count": 5016,
+      "triangle_count": 1672,
+      "min": [
+        1136.9665,
+        0.0,
+        1161.217
+      ],
+      "max": [
+        1533.9665,
+        53.0,
+        1541.217
+      ]
+    },
+    {
+      "name": "near_3_4",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 17506752,
+      "vertex_count": 1374,
+      "triangle_count": 458,
+      "min": [
+        1134.4665,
+        0.0,
+        1536.217
+      ],
+      "max": [
+        1508.9665,
+        38.0,
+        1633.217
+      ]
+    },
+    {
+      "name": "near_4_-1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 17594688,
+      "vertex_count": 3636,
+      "triangle_count": 1212,
+      "min": [
+        1477.9665,
+        0.0,
+        -376.783
+      ],
+      "max": [
+        1847.4665,
+        37.0,
+        8.217
+      ]
+    },
+    {
+      "name": "near_4_-2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 17827392,
+      "vertex_count": 120,
+      "triangle_count": 40,
+      "min": [
+        1573.9665,
+        0.0,
+        -435.283
+      ],
+      "max": [
+        1654.9665,
+        11.0,
+        -348.783
+      ]
+    },
+    {
+      "name": "near_4_0",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 17835072,
+      "vertex_count": 10554,
+      "triangle_count": 3518,
+      "min": [
+        1531.4665,
+        0.0,
+        -9.783
+      ],
+      "max": [
+        1838.9665,
+        41.5,
+        389.717
+      ]
+    },
+    {
+      "name": "near_4_1",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 18510528,
+      "vertex_count": 5802,
+      "triangle_count": 1934,
+      "min": [
+        1545.4665,
+        0.0,
+        411.717
+      ],
+      "max": [
+        1828.4665,
+        34.5,
+        775.217
+      ]
+    },
+    {
+      "name": "near_4_2",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 18881856,
+      "vertex_count": 171,
+      "triangle_count": 57,
+      "min": [
+        1608.9665,
+        0.0,
+        768.217
+      ],
+      "max": [
+        1819.9665,
+        10.0,
+        1149.717
+      ]
+    },
+    {
+      "name": "near_4_3",
+      "lod": "near",
+      "file": "buildings_near.bin",
+      "offset_bytes": 18892800,
+      "vertex_count": 537,
+      "triangle_count": 179,
+      "min": [
+        1540.9665,
+        0.0,
+        1143.717
+      ],
+      "max": [
+        1802.4665,
+        30.5,
+        1526.217
+      ]
+    },
+    {
+      "name": "far_-1_-5",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 0,
+      "vertex_count": 240,
+      "triangle_count": 80,
+      "min": [
+        -39.5335,
+        0.0,
+        -3190.283
+      ],
+      "max": [
+        -23.5335,
+        6.5,
+        -3157.783
+      ]
+    },
+    {
+      "name": "far_-1_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 15360,
+      "vertex_count": 363,
+      "triangle_count": 121,
+      "min": [
+        -601.5335,
+        0.0,
+        1800.717
+      ],
+      "max": [
+        2.9665,
+        11.0,
+        1943.217
+      ]
+    },
+    {
+      "name": "far_-1_3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 38592,
+      "vertex_count": 7764,
+      "triangle_count": 2588,
+      "min": [
+        -656.5335,
+        0.0,
+        1904.717
+      ],
+      "max": [
+        22.9665,
+        50.0,
+        2578.717
+      ]
+    },
+    {
+      "name": "far_-1_4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 535488,
+      "vertex_count": 10398,
+      "triangle_count": 3466,
+      "min": [
+        -653.5335,
+        0.0,
+        2519.217
+      ],
+      "max": [
+        16.4665,
+        30.0,
+        3179.717
+      ]
+    },
+    {
+      "name": "far_-2_-1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 1200960,
+      "vertex_count": 228,
+      "triangle_count": 76,
+      "min": [
+        -1283.5335,
+        0.0,
+        -290.783
+      ],
+      "max": [
+        -1135.0335,
+        12.0,
+        11.717
+      ]
+    },
+    {
+      "name": "far_-2_-4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 1215552,
+      "vertex_count": 327,
+      "triangle_count": 109,
+      "min": [
+        -1172.5335,
+        0.0,
+        -2251.783
+      ],
+      "max": [
+        -921.0335,
+        10.0,
+        -1929.283
+      ]
+    },
+    {
+      "name": "far_-2_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 1236480,
+      "vertex_count": 3219,
+      "triangle_count": 1073,
+      "min": [
+        -1288.5335,
+        0.0,
+        1617.717
+      ],
+      "max": [
+        -625.5335,
+        23.5,
+        1932.217
+      ]
+    },
+    {
+      "name": "far_-2_3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 1442496,
+      "vertex_count": 12315,
+      "triangle_count": 4105,
+      "min": [
+        -1298.0335,
+        0.0,
+        1923.217
+      ],
+      "max": [
+        -632.5335,
+        38.0,
+        2571.717
+      ]
+    },
+    {
+      "name": "far_-2_4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 2230656,
+      "vertex_count": 7593,
+      "triangle_count": 2531,
+      "min": [
+        -1285.5335,
+        0.0,
+        2547.217
+      ],
+      "max": [
+        -632.0335,
+        36.0,
+        3124.217
+      ]
+    },
+    {
+      "name": "far_-3_-1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 2716608,
+      "vertex_count": 261,
+      "triangle_count": 87,
+      "min": [
+        -1806.5335,
+        0.0,
+        -385.783
+      ],
+      "max": [
+        -1332.0335,
+        14.0,
+        -159.783
+      ]
+    },
+    {
+      "name": "far_-3_-2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 2733312,
+      "vertex_count": 39,
+      "triangle_count": 13,
+      "min": [
+        -1923.0335,
+        0.0,
+        -872.283
+      ],
+      "max": [
+        -1865.5335,
+        11.0,
+        -814.283
+      ]
+    },
+    {
+      "name": "far_-3_-3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 2735808,
+      "vertex_count": 282,
+      "triangle_count": 94,
+      "min": [
+        -1459.5335,
+        0.0,
+        -1930.783
+      ],
+      "max": [
+        -1320.0335,
+        8.5,
+        -1843.783
+      ]
+    },
+    {
+      "name": "far_-3_-4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 2753856,
+      "vertex_count": 30,
+      "triangle_count": 10,
+      "min": [
+        -1373.5335,
+        0.0,
+        -1947.783
+      ],
+      "max": [
+        -1343.5335,
+        5.5,
+        -1935.283
+      ]
+    },
+    {
+      "name": "far_-3_0",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 2755776,
+      "vertex_count": 39,
+      "triangle_count": 13,
+      "min": [
+        -1589.0335,
+        0.0,
+        55.717
+      ],
+      "max": [
+        -1581.0335,
+        3.5,
+        63.717
+      ]
+    },
+    {
+      "name": "far_-3_1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 2758272,
+      "vertex_count": 516,
+      "triangle_count": 172,
+      "min": [
+        -1960.0335,
+        0.0,
+        733.717
+      ],
+      "max": [
+        -1621.5335,
+        90.5,
+        1292.217
+      ]
+    },
+    {
+      "name": "far_-3_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 2791296,
+      "vertex_count": 5967,
+      "triangle_count": 1989,
+      "min": [
+        -1948.5335,
+        0.0,
+        1275.717
+      ],
+      "max": [
+        -1254.5335,
+        46.0,
+        1925.217
+      ]
+    },
+    {
+      "name": "far_-3_3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 3173184,
+      "vertex_count": 9300,
+      "triangle_count": 3100,
+      "min": [
+        -1956.5335,
+        0.0,
+        1908.217
+      ],
+      "max": [
+        -1271.0335,
+        45.0,
+        2565.717
+      ]
+    },
+    {
+      "name": "far_-3_4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 3768384,
+      "vertex_count": 3249,
+      "triangle_count": 1083,
+      "min": [
+        -1829.0335,
+        0.0,
+        2556.217
+      ],
+      "max": [
+        -1277.0335,
+        41.5,
+        2872.717
+      ]
+    },
+    {
+      "name": "far_-4_-2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 3976320,
+      "vertex_count": 123,
+      "triangle_count": 41,
+      "min": [
+        -2238.5335,
+        0.0,
+        -1187.283
+      ],
+      "max": [
+        -2084.0335,
+        7.5,
+        -943.283
+      ]
+    },
+    {
+      "name": "far_-4_0",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 3984192,
+      "vertex_count": 87,
+      "triangle_count": 29,
+      "min": [
+        -2358.5335,
+        0.0,
+        590.217
+      ],
+      "max": [
+        -2106.0335,
+        12.0,
+        630.717
+      ]
+    },
+    {
+      "name": "far_-4_1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 3989760,
+      "vertex_count": 10035,
+      "triangle_count": 3345,
+      "min": [
+        -2578.0335,
+        0.0,
+        667.217
+      ],
+      "max": [
+        -1934.5335,
+        76.5,
+        1259.217
+      ]
+    },
+    {
+      "name": "far_-4_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 4632000,
+      "vertex_count": 11397,
+      "triangle_count": 3799,
+      "min": [
+        -2600.0335,
+        0.0,
+        1272.717
+      ],
+      "max": [
+        -1897.0335,
+        38.0,
+        1939.717
+      ]
+    },
+    {
+      "name": "far_-4_3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 5361408,
+      "vertex_count": 5850,
+      "triangle_count": 1950,
+      "min": [
+        -2469.5335,
+        0.0,
+        1955.217
+      ],
+      "max": [
+        -1890.0335,
+        34.5,
+        2503.217
+      ]
+    },
+    {
+      "name": "far_-5_1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 5735808,
+      "vertex_count": 2007,
+      "triangle_count": 669,
+      "min": [
+        -2984.5335,
+        0.0,
+        927.217
+      ],
+      "max": [
+        -2566.5335,
+        12.5,
+        1291.217
+      ]
+    },
+    {
+      "name": "far_-5_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 5864256,
+      "vertex_count": 5424,
+      "triangle_count": 1808,
+      "min": [
+        -2912.0335,
+        0.0,
+        1263.717
+      ],
+      "max": [
+        -2539.0335,
+        29.5,
+        1880.217
+      ]
+    },
+    {
+      "name": "far_0_-3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 6211392,
+      "vertex_count": 30,
+      "triangle_count": 10,
+      "min": [
+        35.4665,
+        0.0,
+        -1679.783
+      ],
+      "max": [
+        40.4665,
+        7.0,
+        -1673.783
+      ]
+    },
+    {
+      "name": "far_0_-4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 6213312,
+      "vertex_count": 30,
+      "triangle_count": 10,
+      "min": [
+        75.4665,
+        0.0,
+        -1997.283
+      ],
+      "max": [
+        80.9665,
+        7.5,
+        -1991.783
+      ]
+    },
+    {
+      "name": "far_0_-5",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 6215232,
+      "vertex_count": 177,
+      "triangle_count": 59,
+      "min": [
+        -9.0335,
+        0.0,
+        -3202.783
+      ],
+      "max": [
+        396.4665,
+        11.0,
+        -3122.283
+      ]
+    },
+    {
+      "name": "far_0_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 6226560,
+      "vertex_count": 1797,
+      "triangle_count": 599,
+      "min": [
+        66.4665,
+        0.0,
+        1544.217
+      ],
+      "max": [
+        617.9665,
+        29.5,
+        1915.717
+      ]
+    },
+    {
+      "name": "far_0_3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 6341568,
+      "vertex_count": 8445,
+      "triangle_count": 2815,
+      "min": [
+        -42.5335,
+        0.0,
+        1916.717
+      ],
+      "max": [
+        646.9665,
+        27.5,
+        2566.717
+      ]
+    },
+    {
+      "name": "far_0_4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 6882048,
+      "vertex_count": 12570,
+      "triangle_count": 4190,
+      "min": [
+        -1.5335,
+        0.0,
+        2526.717
+      ],
+      "max": [
+        639.4665,
+        25.5,
+        3209.717
+      ]
+    },
+    {
+      "name": "far_1_-5",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 7686528,
+      "vertex_count": 129,
+      "triangle_count": 43,
+      "min": [
+        657.4665,
+        0.0,
+        -3127.283
+      ],
+      "max": [
+        672.9665,
+        6.5,
+        -3111.783
+      ]
+    },
+    {
+      "name": "far_1_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 7694784,
+      "vertex_count": 4986,
+      "triangle_count": 1662,
+      "min": [
+        635.4665,
+        0.0,
+        1535.217
+      ],
+      "max": [
+        1242.9665,
+        31.5,
+        1930.217
+      ]
+    },
+    {
+      "name": "far_1_3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 8013888,
+      "vertex_count": 10920,
+      "triangle_count": 3640,
+      "min": [
+        632.4665,
+        0.0,
+        1936.717
+      ],
+      "max": [
+        1300.9665,
+        34.5,
+        2574.717
+      ]
+    },
+    {
+      "name": "far_1_4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 8712768,
+      "vertex_count": 10038,
+      "triangle_count": 3346,
+      "min": [
+        633.4665,
+        0.0,
+        2546.217
+      ],
+      "max": [
+        1282.4665,
+        14.0,
+        3126.717
+      ]
+    },
+    {
+      "name": "far_2_-1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 9355200,
+      "vertex_count": 378,
+      "triangle_count": 126,
+      "min": [
+        1829.4665,
+        0.0,
+        -168.783
+      ],
+      "max": [
+        1926.4665,
+        13.0,
+        -18.783
+      ]
+    },
+    {
+      "name": "far_2_0",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 9379392,
+      "vertex_count": 2787,
+      "triangle_count": 929,
+      "min": [
+        1813.9665,
+        0.0,
+        1.217
+      ],
+      "max": [
+        1941.4665,
+        22.5,
+        633.217
+      ]
+    },
+    {
+      "name": "far_2_1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 9557760,
+      "vertex_count": 1599,
+      "triangle_count": 533,
+      "min": [
+        1811.9665,
+        0.0,
+        633.217
+      ],
+      "max": [
+        1935.9665,
+        12.5,
+        1246.717
+      ]
+    },
+    {
+      "name": "far_2_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 9660096,
+      "vertex_count": 2559,
+      "triangle_count": 853,
+      "min": [
+        1265.9665,
+        0.0,
+        1280.717
+      ],
+      "max": [
+        1963.9665,
+        30.5,
+        1935.717
+      ]
+    },
+    {
+      "name": "far_2_3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 9823872,
+      "vertex_count": 7269,
+      "triangle_count": 2423,
+      "min": [
+        1264.4665,
+        0.0,
+        1900.717
+      ],
+      "max": [
+        1948.9665,
+        44.5,
+        2574.717
+      ]
+    },
+    {
+      "name": "far_2_4",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 10289088,
+      "vertex_count": 4149,
+      "triangle_count": 1383,
+      "min": [
+        1275.4665,
+        0.0,
+        2548.217
+      ],
+      "max": [
+        1906.9665,
+        22.5,
+        2925.717
+      ]
+    },
+    {
+      "name": "far_3_-1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 10554624,
+      "vertex_count": 1095,
+      "triangle_count": 365,
+      "min": [
+        1844.4665,
+        0.0,
+        -354.783
+      ],
+      "max": [
+        2564.9665,
+        21.0,
+        -10.783
+      ]
+    },
+    {
+      "name": "far_3_0",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 10624704,
+      "vertex_count": 8883,
+      "triangle_count": 2961,
+      "min": [
+        1928.4665,
+        0.0,
+        5.217
+      ],
+      "max": [
+        2573.9665,
+        34.5,
+        651.217
+      ]
+    },
+    {
+      "name": "far_3_1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 11193216,
+      "vertex_count": 2685,
+      "triangle_count": 895,
+      "min": [
+        1911.4665,
+        0.0,
+        624.717
+      ],
+      "max": [
+        2567.4665,
+        14.0,
+        1300.717
+      ]
+    },
+    {
+      "name": "far_3_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 11365056,
+      "vertex_count": 1467,
+      "triangle_count": 489,
+      "min": [
+        1871.9665,
+        0.0,
+        1276.717
+      ],
+      "max": [
+        2576.9665,
+        12.5,
+        1916.717
+      ]
+    },
+    {
+      "name": "far_3_3",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 11458944,
+      "vertex_count": 5196,
+      "triangle_count": 1732,
+      "min": [
+        1896.4665,
+        0.0,
+        1886.217
+      ],
+      "max": [
+        2376.4665,
+        28.0,
+        2475.717
+      ]
+    },
+    {
+      "name": "far_4_-1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 11791488,
+      "vertex_count": 879,
+      "triangle_count": 293,
+      "min": [
+        2572.4665,
+        0.0,
+        -399.783
+      ],
+      "max": [
+        3191.4665,
+        30.5,
+        -7.283
+      ]
+    },
+    {
+      "name": "far_4_0",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 11847744,
+      "vertex_count": 6624,
+      "triangle_count": 2208,
+      "min": [
+        2545.4665,
+        0.0,
+        -16.783
+      ],
+      "max": [
+        3186.9665,
+        18.0,
+        641.217
+      ]
+    },
+    {
+      "name": "far_4_1",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 12271680,
+      "vertex_count": 3126,
+      "triangle_count": 1042,
+      "min": [
+        2559.4665,
+        0.0,
+        598.217
+      ],
+      "max": [
+        3149.9665,
+        14.0,
+        1271.717
+      ]
+    },
+    {
+      "name": "far_4_2",
+      "lod": "far",
+      "file": "buildings_far.bin",
+      "offset_bytes": 12471744,
+      "vertex_count": 510,
+      "triangle_count": 170,
+      "min": [
+        2476.4665,
+        0.0,
+        1288.217
+      ],
+      "max": [
+        2894.4665,
+        12.0,
+        1767.217
+      ]
+    }
+  ],
+  "polygons": {
+    "land": {
+      "file": "land.bin",
+      "vertex_count": 50172,
+      "triangle_count": 16724,
+      "y": 0.048,
+      "min": [
+        -5632.5335,
+        0.048,
+        -5567.783
+      ],
+      "max": [
+        5497.4665,
+        0.048,
+        5562.217
+      ],
+      "bytes": 602064
+    },
+    "water": {
+      "file": "water.bin",
+      "vertex_count": 3258,
+      "triangle_count": 1086,
+      "y": 0.05,
+      "min": [
+        -5632.5335,
+        0.05,
+        -5567.783
+      ],
+      "max": [
+        5497.4665,
+        0.05,
+        5057.217
+      ],
+      "bytes": 39096
+    },
+    "piers": {
+      "file": "piers.bin",
+      "vertex_count": 2616,
+      "triangle_count": 872,
+      "y": 0.054,
+      "min": [
+        -5107.0335,
+        0.054,
+        -5549.783
+      ],
+      "max": [
+        5497.4665,
+        0.054,
+        4861.717
+      ],
+      "bytes": 31392
+    },
+    "green": {
+      "file": "green.bin",
+      "vertex_count": 35409,
+      "triangle_count": 11803,
+      "y": 0.064,
+      "min": [
+        -5632.5335,
+        0.064,
+        -5567.783
+      ],
+      "max": [
+        5497.4665,
+        0.064,
+        5562.217
+      ],
+      "bytes": 424908
+    }
+  },
+  "roads": {
+    "file": "roads.bin",
+    "vertex_count": 113124,
+    "triangle_count": 37708,
+    "stride_floats": 7,
+    "y": 0.083,
+    "min": [
+      -5637.4902,
+      0.083,
+      -5576.3677
+    ],
+    "max": [
+      5506.2666,
+      0.083,
+      5569.3679
+    ],
+    "bytes": 3167472
+  },
+  "trees": {
+    "file": "trees.bin",
+    "record_count": 10486,
+    "stride_floats": 4,
+    "record_bytes": 16,
+    "bounds": {
+      "min_x": -1635.5335,
+      "max_x": 1637.9665,
+      "min_z": -1663.783,
+      "max_z": 1663.217,
+      "min_scale": 3.0,
+      "max_scale": 30.0
+    },
+    "variant_counts": {
+      "palm_like": 2617,
+      "broadleaf": 5265,
+      "conifer": 2604
+    },
+    "bytes": 167776
+  },
+  "counts": {
+    "scene_buildings_total": 23307,
+    "scene_parts_total": 4566,
+    "scene_models_total": 4,
+    "scene_roads_total": 8637,
+    "near_base_buildings": 806,
+    "near_base_skipped_replaced_by_part": 24,
+    "near_parts": 2998,
+    "near_models": 3,
+    "far_buildings": 4428,
+    "near_building_triangles": 15320,
+    "near_part_triangles": 78499,
+    "near_model_triangles": 4760,
+    "near_total_triangles": 98579,
+    "far_total_triangles": 65127,
+    "building_total_triangles": 163706,
+    "road_triangles": 37708,
+    "ground_triangles": 30485,
+    "tree_records": 10486,
+    "far_simplified_to_convex_or_box": true
+  },
+  "notes": "Buildings are sequential triangle lists, 16 float32 per vertex (64 bytes). Roads are sequential triangles, 7 float32 per vertex. Ground polys are pos-only xyz float32 sequential triangles, baked as disjoint visible regions (priority piers > water > green > land) to prevent aerial depth fighting. Trees are float32 x,z,scale,variant records. All coords in Godot metres (+X east, +Y up, +Z south) aligned to current game origin. Islands omitted (documented). No exterior roof clutter. Far buildings use convex-hull footprint simplification to keep size under budget; near base buildings/parts/models keep original footprints/geometry rules."
+}

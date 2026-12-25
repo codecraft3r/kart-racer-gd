@@ -38,13 +38,13 @@ func _run() -> void:
 		await create_timer(0.75).timeout
 		await _shot("loading")
 	while Time.get_ticks_msec() < deadline:
-		if current_scene != null and current_scene.scene_file_path == "res://default_3d.tscn":
+		if current_scene != null and current_scene.scene_file_path == "res://downtown_vancouver.tscn":
 			break
 		await process_frame
 	await process_frame
 	await process_frame
 	var game := current_scene
-	_check(game != null and game.scene_file_path == "res://default_3d.tscn", "threaded load reached the game")
+	_check(game != null and game.scene_file_path == "res://downtown_vancouver.tscn", "threaded load reached the shipped Vancouver game")
 	if game != null:
 		var start := game.find_child("StartRunButton", true, false) as Button
 		_check(start != null and start.is_visible_in_tree() and not start.disabled, "start button is usable")
