@@ -656,6 +656,10 @@ public partial class TrackBuilder : Node3D
         }
         GenerateVancouverStreetSigns();
 
+        VancouverStreetDetail.Result streetDetail = VancouverStreetDetail.Build(this, _vancouverMap, _vancouverMap.RepairBays);
+        _vancouverStreetDetailMaterial = streetDetail.Material;
+        GD.Print($"TrackBuilder: Vancouver street detail: {streetDetail.TriangleCount} tris ({streetDetail.CurbTriangleCount} curb + {streetDetail.CrosswalkTriangleCount} crosswalk), {streetDetail.DrawCalls} draw calls, {streetDetail.MaterialCount} material, nodes [{string.Join(", ", streetDetail.NodeNames)}], crosswalk intersections {streetDetail.CrosswalkIntersectionCount}/{_vancouverMap.Intersections.Count}, bars {streetDetail.CrosswalkBarCount}, skipped {streetDetail.SkippedIntersections}, repair-bay gaps {streetDetail.RepairBayGapSkips}.");
+
         var collisionTriangles = new List<Vector3>(_vancouverMap.Buildings.Count * 12 + _vancouverMap.Boundary.Count * 6);
         _vancouverMap.AppendCollisionTriangles(collisionTriangles);
         var collisionShape = new ConcavePolygonShape3D { BackfaceCollision = true };
@@ -2128,6 +2132,7 @@ public partial class TrackBuilder : Node3D
     private ShaderMaterial _vancouverWaterMaterial;
     private MeshInstance3D _vancouverWater;
     private StandardMaterial3D _landmarkMaterial;
+    private ShaderMaterial _vancouverStreetDetailMaterial;
 
     internal void SetForeshoreMotion(bool reduced)
     {
@@ -2156,6 +2161,7 @@ public partial class TrackBuilder : Node3D
         _sidewalkMaterial?.SetShaderParameter("rainfall", rain);
         _vancouverRoadMaterial?.SetShaderParameter("daylight", daylight);
         _vancouverRoadMaterial?.SetShaderParameter("rainfall", rain);
+        VancouverStreetDetail.ApplyAtmosphere(_vancouverStreetDetailMaterial, atmosphere);
         float waterAtmosphere = atmosphere == 0 ? 0f : atmosphere == 2 ? 0.62f : 1f;
         _vancouverWaterMaterial?.SetShaderParameter("atmosphere", waterAtmosphere);
     }
