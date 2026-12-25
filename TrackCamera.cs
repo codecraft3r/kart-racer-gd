@@ -62,6 +62,7 @@ public partial class TrackCamera : Camera3D
     private float _smoothedAccelerationLag;
 
     public Node3D TargetVehicle => _targetVehicle;
+    public float BoostKickStrength => _boostFov;
 
     public override void _Ready()
     {
@@ -88,7 +89,10 @@ public partial class TrackCamera : Camera3D
         _targetBody = _targetVehicle as RigidBody3D;
         _targetKart = _targetVehicle as Kart;
         if (_targetKart != null)
+        {
             _targetKart.NitrousFired += OnTargetNitrous;
+            _targetKart.DriftReleased += OnTargetDriftReleased;
+        }
         _hasSnapped = false;
         _boostFov = 0.0f;
         _wasBoosting = false;
@@ -256,9 +260,9 @@ public partial class TrackCamera : Camera3D
     }
 
     /// <summary>
-    /// Adds an additive FOV kick (0..1 strength) for boost or nitrous. It decays
+    /// Adds an additive FOV kick (0..1 strength) for boost, nitrous, or drift release. It decays
     /// smoothly over the following frames and is ignored when reduced motion is on.
-    /// The camera wires itself to the target kart's nitrous event and to Endless
+    /// The camera wires itself to the target kart's nitrous and drift release events and to Endless
     /// Road boost; other callers can use this directly.
     /// </summary>
     public void AddBoostFovKick(float strength = 1.0f)
@@ -289,10 +293,18 @@ public partial class TrackCamera : Camera3D
         AddBoostFovKick(0.9f);
     }
 
+    private void OnTargetDriftReleased()
+    {
+        AddBoostFovKick(0.55f);
+    }
+
     private void UnsubscribeBoostEvents()
     {
         if (_targetKart != null && GodotObject.IsInstanceValid(_targetKart))
+        {
             _targetKart.NitrousFired -= OnTargetNitrous;
+            _targetKart.DriftReleased -= OnTargetDriftReleased;
+        }
 
         _targetKart = null;
         _wasBoosting = false;

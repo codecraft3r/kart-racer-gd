@@ -213,7 +213,7 @@ public partial class KartAIController : Node
 
                 if (!isRammingPlayer)
                 {
-                    targetPos = TaxiMode.Instance.GetStrategicPickupPosition(_kart.GlobalPosition);
+                    targetPos = TaxiMode.Instance.GetStrategicPickupPosition(_kart.GlobalPosition, _kart.OwnerPeerId);
                 }
             }
         }

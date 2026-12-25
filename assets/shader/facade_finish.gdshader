@@ -66,8 +66,25 @@ void fragment() {
 	vec3 face_tint = mix(cool_fill, warm_key, diffuse);
 
 	vec3 base = finish_color * shade * mix(vec3(1.0), face_tint, 0.72);
-	float plaster = 0.972 + 0.028 * sin(world_pos.x * 2.3 + sin(world_pos.y * 3.1 + world_pos.z * 0.8));
-	base *= mix(1.0, plaster, wall * (1.0 - glow_mask));
+
+	// Low-frequency wall structure: floor bands, gentle vertical piers, and broad
+	// stucco/grime patina so large party walls read as lived-in massing (not flat).
+	float wall_mask = wall * (1.0 - glow_mask) * (1.0 - glass_mask * 0.85);
+	float floor_band = 0.5 + 0.5 * sin(world_pos.y * 1.55);
+	float floor_rib = (floor_band - 0.5) * 0.10;
+	float floor_trim = smoothstep(0.86, 0.98, floor_band) * 0.050;
+	float floor_shadow = (1.0 - smoothstep(0.0, 0.30, floor_band)) * 0.040;
+	float wall_u = abs(n.x) > abs(n.z) ? world_pos.z : world_pos.x;
+	float pier = 0.5 + 0.5 * sin(wall_u * 0.55);
+	float pier_shade = (pier - 0.5) * 0.05;
+	float plaster = 0.976 + 0.024 * sin(world_pos.x * 2.1 + sin(world_pos.y * 2.7 + world_pos.z * 0.7));
+	float grime = 0.5 + 0.5 * sin(world_pos.x * 0.18 + world_pos.z * 0.23 + world_pos.y * 0.07);
+	float height_patina = smoothstep(10.0, 1.5, world_pos.y) * 0.06 * grime;
+	float soot = (grime - 0.5) * 0.04;
+	base *= mix(1.0, plaster + floor_rib + pier_shade - soot, wall_mask);
+	base *= 1.0 - floor_shadow * wall_mask;
+	base += vec3(0.03, 0.028, 0.024) * floor_trim * wall_mask;
+	base = mix(base, base * vec3(0.96, 0.95, 0.93), height_patina * wall_mask);
 
 	float fresnel = pow(1.0 - clamp(facing, 0.0, 1.0), 3.0);
 	float wet = atmosphere == 2 ? 1.0 : (atmosphere == 0 ? 0.12 : 0.48);

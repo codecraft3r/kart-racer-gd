@@ -128,6 +128,14 @@ internal sealed class VancouverMap
     internal readonly List<Vector3> Nodes = new();
     internal readonly List<int> Intersections = new();
     private (int To, float Length)[][] _adjacency = Array.Empty<(int, float)[]>();
+    // Reused A* scratch (main thread only). Generation stamps avoid per-call clears.
+    private float[] _routeCost = Array.Empty<float>();
+    private int[] _routeParent = Array.Empty<int>();
+    private int[] _routeVisitStamp = Array.Empty<int>();
+    private int[] _routeSeedStamp = Array.Empty<int>();
+    private int _routeStampCounter;
+    private PriorityQueue<int, float> _routeOpen = new();
+    private readonly List<Vector3> _routeReverse = new();
 
     internal float Width { get; private set; }
     internal float Depth { get; private set; }
@@ -300,6 +308,22 @@ internal sealed class VancouverMap
             route.Add(new Vector3(to.X, 0.1f, to.Z));
             return;
         }
+        EnsureRouteScratch(count);
+        _routeStampCounter++;
+        if (_routeStampCounter <= 0)
+        {
+            Array.Clear(_routeVisitStamp, 0, count);
+            Array.Clear(_routeSeedStamp, 0, count);
+            _routeStampCounter = 1;
+        }
+        int stamp = _routeStampCounter;
+        float[] cost = _routeCost;
+        int[] parent = _routeParent;
+        int[] visitStamp = _routeVisitStamp;
+        int[] seedStamp = _routeSeedStamp;
+        PriorityQueue<int, float> open = _routeOpen;
+        open.Clear();
+
         int goal = 0;
         float bestGoal = float.MaxValue;
         float bestStart = float.MaxValue;
@@ -311,19 +335,15 @@ internal sealed class VancouverMap
             if (ds < bestStart) bestStart = ds;
         }
         float maxSeedDistanceSq = Mathf.Max(bestStart + 0.01f, 32f * 32f);
-        float[] cost = new float[count];
-        int[] parent = new int[count];
-        bool[] seeded = new bool[count];
-        Array.Fill(cost, float.PositiveInfinity);
-        Array.Fill(parent, -1);
-        var open = new PriorityQueue<int, float>();
         for (int i = 0; i < count; i++)
         {
             float ds = Nodes[i].DistanceSquaredTo(from);
             if (ds > maxSeedDistanceSq) continue;
             float g = Mathf.Sqrt(ds);
             cost[i] = g;
-            seeded[i] = true;
+            parent[i] = -1;
+            visitStamp[i] = stamp;
+            seedStamp[i] = stamp;
             open.Enqueue(i, g + Nodes[i].DistanceTo(to));
         }
         if (open.Count == 0)
@@ -333,6 +353,8 @@ internal sealed class VancouverMap
         }
         while (open.TryDequeue(out int node, out float priority))
         {
+            if (visitStamp[node] != stamp)
+                continue;
             if (priority > cost[node] + Nodes[node].DistanceTo(to) + 0.002f)
                 continue;
             if (node == goal) break;
@@ -340,30 +362,48 @@ internal sealed class VancouverMap
             foreach ((int next, float length) in _adjacency[node])
             {
                 float nextCost = baseCost + length;
-                if (nextCost + 0.001f < cost[next])
+                if (visitStamp[next] != stamp || nextCost + 0.001f < cost[next])
                 {
                     cost[next] = nextCost;
                     parent[next] = node;
+                    visitStamp[next] = stamp;
                     open.Enqueue(next, nextCost + Nodes[next].DistanceTo(to));
                 }
             }
         }
-        if (parent[goal] == -1 && !seeded[goal])
+        if ((visitStamp[goal] != stamp || parent[goal] == -1) && seedStamp[goal] != stamp)
         {
             // Disconnected graph piece: fall back to a direct approach.
             route.Add(new Vector3(to.X, 0.1f, to.Z));
             return;
         }
-        var reversed = new List<Vector3>();
+        List<Vector3> reversed = _routeReverse;
+        reversed.Clear();
         for (int n = goal; n != -1; n = parent[n])
         {
+            if (visitStamp[n] != stamp)
+                break;
             reversed.Add(Nodes[n]);
-            if (seeded[n])
+            if (seedStamp[n] == stamp)
                 break;
         }
         for (int i = reversed.Count - 1; i >= 0; i--) route.Add(reversed[i]);
         if (route.Count == 0 || route[^1].DistanceSquaredTo(to) > 1.0f)
             route.Add(new Vector3(to.X, 0.1f, to.Z));
+    }
+
+    private void EnsureRouteScratch(int count)
+    {
+        if (_routeCost.Length >= count && _routeVisitStamp.Length >= count && _routeSeedStamp.Length >= count && _routeParent.Length >= count)
+            return;
+        int newSize = _routeCost.Length == 0 ? count : Math.Max(count, _routeCost.Length * 2);
+        _routeCost = new float[newSize];
+        _routeParent = new int[newSize];
+        _routeVisitStamp = new int[newSize];
+        _routeSeedStamp = new int[newSize];
+        _routeStampCounter = 0;
+        _routeOpen = new PriorityQueue<int, float>();
+        _routeReverse.Clear();
     }
 
     internal Vector3 NearestIntersection(Vector3 position)

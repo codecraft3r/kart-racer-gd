@@ -40,7 +40,7 @@ void fragment() {
 	float kerb = 1.0 / (1.0 + edge * (.75 + edge * .28));
 	float accent_gate = 0.42 + 0.58 * smoothstep(0.0, .62, abs(across) / half_width);
 	vec3 base_wat = vec3(.095, .115, .24);
-	vec3 bounce = neon * kerb * major * accent_gate * 1.45 + pools * .82 + base_wat * .52;
+	vec3 bounce = neon * kerb * major * accent_gate * 0.90 + pools * .55 + base_wat * .52;
 	float shade = texture(street_light_map, (world_pos.xz - map_bounds.xy) * map_bounds.z).a * top;
 
 	// Painted centre dashes and subtle arterial lane lines, in reflection space.
@@ -51,13 +51,13 @@ void fragment() {
 	lane_line *= road_class <= 2 ? 1.0 : 0.0;
 	vec3 paint_colour = road_class == 1 ? vec3(1.0, .68, .22) : vec3(.82, .86, .95);
 
-	vec3 reflected = wet_surface(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish);
+	vec3 reflected = wet_surface_vancouver(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish);
 	vec3 paint = (paint_colour * centre_paint * .58 + vec3(.82, .88, 1.0) * lane_line * .32) * top;
 	vec3 street = pools * (.10 + .055 * (1.0 - daylight));
 	ALBEDO = vec3(.085, .092, .172) * mix(1.0, .82, wear) * (1.0 - shade * .42);
 	SPECULAR = 0.0;
 	ROUGHNESS = 1.0;
-	vec3 kerb_glow = neon * kerb * major * accent_gate * (.12 + .10 * (1.0 - daylight));
-	EMISSION = min((reflected + paint + street + kerb_glow) * top, vec3(2.0));
+	vec3 kerb_glow = neon * kerb * major * accent_gate * (.07 + .055 * (1.0 - daylight));
+	EMISSION = min((reflected + paint + street + kerb_glow) * top, vec3(1.65));
 }
 

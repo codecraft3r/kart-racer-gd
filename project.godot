@@ -32,6 +32,10 @@ EndlessRoadMode="*res://modes/EndlessRoadMode.cs"
 
 project/assembly_name="kart_racer"
 
+[filesystem]
+
+import/blender/enabled=false
+
 [display]
 
 window/size/viewport_width=1920

@@ -36,6 +36,8 @@ The drift fixture supplies controlled velocity and driving input, then verifies 
 
 The scenario engine applies the seed before the scene enters the tree, waits for bounded state predicates, and records assertions and typed observations. Capture follows the rendering server's completed-frame signal. Motion scenarios use fixed simulation pacing for review; they are not frame-time benchmarks.
 
+State captures instantiate the shipped `res://downtown_vancouver.tscn` scene. Each successful result records `scene_path` and asserts `shipped_scene_observed`, so a legacy-grid screenshot cannot pass as proof of the product scene. To inspect `default_3d.tscn` or another scene directly, use `--scene=res://default_3d.tscn`, which runs the separate scene-viewer path.
+
 Each scenario runs in a fresh process through the public runner. Its profile is separate from normal player settings, bindings, unlocks, and records. Required metadata remains mandatory even when optional companion telemetry is disabled.
 
 ## Reading the result

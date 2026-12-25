@@ -61,6 +61,7 @@ public partial class TaxiMode : Node3D
 
     private readonly Dictionary<int, int> _scores = new(); // peerId -> cash earned
     private readonly List<PickupZone> _activeZones = new();
+    private PickupZone _openingPickupZone;
     private const int MaxActiveCustomers = 5;
     private const double MatchStateHeartbeatSeconds = 0.2;
     private double _matchStateHeartbeat;
@@ -789,18 +790,68 @@ public partial class TaxiMode : Node3D
 
         // Give a fresh solo shift a visible first fare on the opening straight.
         // Keep respawns and multiplayer random and avoid a U-turn at launch.
-        Vector3 start = opening ? TrackBuilder.Instance.GetCoastalStart().Origin : Vector3.Zero;
+        Vector3 openingStart = opening ? TrackBuilder.Instance.GetCoastalStart().Origin : Vector3.Zero;
         if (opening && available.Count > 1)
-            available.RemoveAll(p => Mathf.Abs(p.X - start.X) < .1f && p.Z < start.Z);
+            available.RemoveAll(p => Mathf.Abs(p.X - openingStart.X) < .1f && p.Z < openingStart.Z);
         Vector3 spawnPos = available[GD.RandRange(0, available.Count - 1)];
-        if (opening && _activeZones.Count == 0)
+        bool isOpeningFare = opening && _activeZones.Count == 0 && TrackBuilder.Instance != null;
+        if (isOpeningFare)
         {
-            float next = float.MaxValue;
-            foreach (var point in available)
+            Transform3D startTransform = TrackBuilder.Instance.GetCoastalStart();
+            Vector3 start = openingStart;
+            Vector3 forward = startTransform.Basis.Z;
+            forward.Y = 0.0f;
+            if (forward.LengthSquared() > 0.0001f)
             {
-                if (Mathf.Abs(point.X - start.X) > .1f || point.Z <= start.Z || point.Z >= next) continue;
-                next = point.Z;
-                spawnPos = point;
+                forward = forward.Normalized();
+                Vector3 right = Vector3.Up.Cross(forward).Normalized();
+                const float minForward = 12.0f;
+                const float maxLateral = 12.0f;
+                float bestForward = float.MaxValue;
+                float bestForwardAny = float.MaxValue;
+                Vector3 bestCorridor = spawnPos;
+                Vector3 bestAnyForward = spawnPos;
+                bool foundCorridor = false;
+                bool foundForward = false;
+                foreach (Vector3 point in available)
+                {
+                    Vector3 delta = point - start;
+                    delta.Y = 0.0f;
+                    float forwardOffset = delta.Dot(forward);
+                    if (forwardOffset <= 0.0f)
+                        continue;
+                    float lateral = Mathf.Abs(delta.Dot(right));
+                    if (forwardOffset >= minForward && lateral <= maxLateral && forwardOffset < bestForward)
+                    {
+                        bestForward = forwardOffset;
+                        bestCorridor = point;
+                        foundCorridor = true;
+                    }
+                    if (forwardOffset < bestForwardAny)
+                    {
+                        bestForwardAny = forwardOffset;
+                        bestAnyForward = point;
+                        foundForward = true;
+                    }
+                }
+
+                if (foundCorridor)
+                    spawnPos = bestCorridor;
+                else if (foundForward)
+                    spawnPos = bestAnyForward;
+            }
+        }
+        else if (opening && _openingPickupZone != null && IsInstanceValid(_openingPickupZone)
+            && !_openingPickupZone.IsQueuedForDeletion())
+        {
+            // Keep later opening-straight fares outside the reserved opener's
+            // radius so the player's nearest-target HUD actually points at it.
+            float openingDistance = openingStart.DistanceTo(_openingPickupZone.GlobalPosition);
+            var farther = available.FindAll(p => p.DistanceTo(openingStart) >= openingDistance + 16.0f);
+            if (farther.Count > 0)
+            {
+                available = farther;
+                spawnPos = available[GD.RandRange(0, available.Count - 1)];
             }
         }
         int district = TrackBuilder.Instance != null
@@ -886,11 +937,14 @@ public partial class TaxiMode : Node3D
 
         AddChild(newZone);
         _activeZones.Add(newZone);
+        if (isOpeningFare)
+            _openingPickupZone = newZone;
         return true;
     }
 
     private void ClearPickupZones()
     {
+        _openingPickupZone = null;
         foreach (var zone in _activeZones)
         {
             if (IsInstanceValid(zone))
@@ -965,6 +1019,8 @@ public partial class TaxiMode : Node3D
             return;
 
         _activeZones.RemoveAll(z => !IsInstanceValid(z) || z.IsQueuedForDeletion());
+        if (_openingPickupZone != null && (!_activeZones.Contains(_openingPickupZone) || !IsInstanceValid(_openingPickupZone) || _openingPickupZone.IsQueuedForDeletion()))
+            _openingPickupZone = null;
         while (_activeZones.Count < MaxActiveCustomers)
         {
             if (!SpawnSinglePickupZone())
@@ -1790,10 +1846,20 @@ public partial class TaxiMode : Node3D
         return _playerDestinations.TryGetValue(peerId, out Vector3 dest) ? dest : Vector3.Zero;
     }
 
-    public Vector3 GetStrategicPickupPosition(Vector3 from)
+    public Vector3 GetStrategicPickupPosition(Vector3 from, int requesterPeerId = 0)
     {
+        if (_openingPickupZone != null && (!IsInstanceValid(_openingPickupZone) || _openingPickupZone.IsQueuedForDeletion()))
+            _openingPickupZone = null;
+
+        bool reserveOpeningForSoloOnboarding =
+            requesterPeerId > 1
+            && (!Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer)
+            && _openingPickupZone != null;
+
         PickupZone bestZone = null;
         float bestScore = float.MinValue;
+        PickupZone bestZoneIgnoringReserved = null;
+        float bestScoreIgnoringReserved = float.MinValue;
         foreach (PickupZone zone in _activeZones)
         {
             if (!IsInstanceValid(zone) || zone.IsQueuedForDeletion())
@@ -1809,9 +1875,21 @@ public partial class TaxiMode : Node3D
                 bestScore = score;
                 bestZone = zone;
             }
+
+            if (reserveOpeningForSoloOnboarding && zone == _openingPickupZone)
+                continue;
+
+            if (score > bestScoreIgnoringReserved)
+            {
+                bestScoreIgnoringReserved = score;
+                bestZoneIgnoringReserved = zone;
+            }
         }
 
-        return bestZone != null ? bestZone.GlobalPosition : GetNearestPickupPosition(from);
+        PickupZone selected = reserveOpeningForSoloOnboarding && bestZoneIgnoringReserved != null
+            ? bestZoneIgnoringReserved
+            : bestZone;
+        return selected != null ? selected.GlobalPosition : GetNearestPickupPosition(from);
     }
 
     public Vector3 GetNearestPickupPosition(Vector3 from)
