@@ -2,7 +2,7 @@ using Godot;
 
 /// <summary>
 /// High-performance visual juice: Headlights, neon underglow, speed streaks,
-/// exhaust flames, brake lamps, and drift spark/smoke particles for the taxi.
+/// exhaust flames, and drift spark/smoke particles for the taxi.
 /// </summary>
 public partial class DrivingVfx : Node3D
 {
@@ -31,6 +31,21 @@ public partial class DrivingVfx : Node3D
     private bool _lightBudgetApplied;
     private int _lastVehicleOption = -1;
 
+    // Grounded rear-wheel dust/smoke (one coherent system with the tire ribbon).
+    private CpuParticles3D[] _dust;
+    private ShaderMaterial _dustMaterial;
+    private static Shader _dustShader;
+    private static SphereMesh _dustMesh;
+    private static readonly StringName SmokeParam = new("smoke");
+    private static readonly StringName HeatParam = new("heat");
+    private float _lastKnownSpeed;
+    private float _puffTimer;
+    private bool _wasAirborneProxy;
+    private bool _dustVisible;
+    private Color _lastDustColor = Colors.Transparent;
+    private float _lastDustHeat = -1.0f;
+    private Vector4 _lastDustEmission = new(float.NaN, float.NaN, float.NaN, float.NaN); // initialVel, scaleMax, damping, gravityY
+
     private Color? _glowColor;
     private bool _noGlow;
     private bool _prismatic;
@@ -41,6 +56,7 @@ public partial class DrivingVfx : Node3D
     // timer can wrap seamlessly instead of growing without bound.
     private const float SparkPhasePeriod = Mathf.Tau * 20.0f;
     private static readonly Color TrailWarmColor = new(1.0f, 0.953f, 0.659f);
+    private static readonly Color TrailBrakeColor = new(1.0f, 0.58f, 0.12f);
     private static readonly string[] BaseHeadlightNames = { "HeadlightLeft", "HeadlightRight" };
 
     private bool _realtimeLights;
@@ -89,7 +105,7 @@ public partial class DrivingVfx : Node3D
     public override void _Ready()
     {
         _kart = GetParent()?.GetParent() as Kart ?? GetParent() as Kart;
-        
+
         _streakMaterial = new ShaderMaterial
         {
             Shader = _trailShader ??= GD.Load<Shader>("res://assets/shader/tire_ribbon.gdshader")
@@ -172,6 +188,56 @@ public partial class DrivingVfx : Node3D
             };
             AddChild(spark);
             _driftSparks[i] = spark;
+        }
+
+        SetupDust();
+    }
+
+    private void SetupDust()
+    {
+        _dustShader ??= GD.Load<Shader>("res://assets/shader/drivefx_smoke.gdshader");
+        _dustMesh ??= new SphereMesh { Radius = 0.26f, Height = 0.52f, RadialSegments = 8, Rings = 4 };
+        _dustMaterial = new ShaderMaterial { Shader = _dustShader };
+        _dustMaterial.SetShaderParameter(SmokeParam, new Color(0.74f, 0.76f, 0.78f, 0.0f));
+        _dustMaterial.SetShaderParameter(HeatParam, 0.0f);
+
+        // Fade out over lifetime so puffs settle instead of popping.
+        var fade = new Gradient();
+        fade.SetColor(0, new Color(1f, 1f, 1f, 0.0f));
+        fade.AddPoint(0.18f, new Color(1f, 1f, 1f, 0.85f));
+        fade.SetColor(fade.GetPointCount() - 1, new Color(1f, 1f, 1f, 0.0f));
+
+        _dust = new CpuParticles3D[2];
+        for (int i = 0; i < 2; i++)
+        {
+            var p = new CpuParticles3D
+            {
+                Name = $"RearDust{i}",
+                Mesh = _dustMesh,
+                MaterialOverride = _dustMaterial,
+                Emitting = false,
+                Amount = 14,
+                Lifetime = 0.58f,
+                OneShot = false,
+                Explosiveness = 0.02f,
+                Randomness = 0.42f,
+                LocalCoords = false,
+                Direction = new Vector3(0f, 1.0f, -0.35f),
+                Spread = 30.0f,
+                Gravity = new Vector3(0f, 0.55f, 0f),
+                InitialVelocityMin = 0.45f,
+                InitialVelocityMax = 1.35f,
+                DampingMin = 0.8f,
+                DampingMax = 1.8f,
+                ScaleAmountMin = 0.28f,
+                ScaleAmountMax = 0.72f,
+                ColorRamp = fade,
+                Position = new Vector3(i == 0 ? -0.48f : 0.48f, 0.03f, -0.82f),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Visible = false
+            };
+            AddChild(p);
+            _dust[i] = p;
         }
     }
 
@@ -292,26 +358,41 @@ public partial class DrivingVfx : Node3D
             _trailShape.W = axles.X;
             _lastTrailShape = new Vector4(float.NaN, float.NaN, float.NaN, float.NaN); // Force the next shape push.
             _lastExhaustLength = -1.0f;
+            _lastDustEmission = new Vector4(float.NaN, float.NaN, float.NaN, float.NaN);
             _underglow.Visible = _realtimeLights && !_noGlow;
             _exhaust.Position = new Vector3(0f, .01f, _lastVehicleOption switch
             {
                 1 => -1.41f, 2 or 3 or 4 => -1.62f, 5 => -1.70f, _ => -1.52f
             });
+            // Keep smoke at the rear wheel contact points for this body.
+            if (_dust != null)
+            {
+                for (int i = 0; i < _dust.Length; i++)
+                    _dust[i].Position = new Vector3(i == 0 ? -axles.X : axles.X, 0.03f, axles.W);
+            }
         }
 
         float dt = (float)delta;
         float speed = _kart.LinearVelocity.Length();
         float speedRatio = Mathf.Clamp(speed / Mathf.Max(1.0f, _kart.MaxForwardSpeed), 0.0f, 1.0f);
         float drift = _kart.DriftAmount;
+        bool braking = _kart.CurrentDriftPhase != Kart.DriftPhase.None || (speed > 2.0f && _kart.BrakeInputActive);
+        bool grounded = Mathf.Abs(_kart.LinearVelocity.Y) < 2.6f;
 
         _nitrousSeconds = Mathf.Max(0f, _nitrousSeconds - dt);
         bool boosting = EndlessRoadMode.Instance?.IsBoostingFor(_kart) == true;
         bool showFlame = boosting || _nitrousSeconds > 0f;
         float boostFx = boosting ? 1f : Mathf.Clamp(_nitrousSeconds / .40f, 0f, 1f);
         if (AccessibilitySettings.ReducedMotion) boostFx *= .50f;
-        float trailIntensity = Mathf.Clamp((speed - 7.0f) / 14.0f, 0.0f, 1.0f) * Mathf.Lerp(.19f, .8f, drift);
-        trailIntensity = Mathf.Clamp(trailIntensity + .53f * boostFx, 0f, 1f);
-        bool showStreaks = trailIntensity > .057f;
+
+        // Ribbon: drift/skid contrast is visible at speed, but cruise stays restrained.
+        bool brakingSkid = braking && grounded && speed > 6.0f && drift < 0.22f;
+        float driftSkid = Mathf.Clamp((speed - 5.0f) / 11.0f, 0.0f, 1.0f) * Mathf.Lerp(0.08f, 1.0f, drift);
+        float brakeSkid = brakingSkid ? Mathf.Clamp((speed - 6.0f) / 16.0f, 0.0f, 1.0f) * 0.58f : 0.0f;
+        float boostSkid = showFlame ? Mathf.Clamp((speed - 4.0f) / 10.0f, 0.0f, 1.0f) * 0.62f * boostFx : 0.0f;
+        float trailIntensity = Mathf.Max(driftSkid, Mathf.Max(brakeSkid, boostSkid * 0.55f));
+        trailIntensity = Mathf.Clamp(trailIntensity + boostSkid * 0.45f, 0f, 1f);
+        bool showStreaks = trailIntensity > .055f;
         if (showStreaks != _streaksVisible)
         {
             _streaksVisible = showStreaks;
@@ -323,8 +404,15 @@ public partial class DrivingVfx : Node3D
             // material once per visible step instead of every frame.
             Color tint = drift > .45f
                 ? _trailHotColor
-                : _trailBaseColor.Lerp(TrailWarmColor, Mathf.Snapped(boostFx, 1f / 16f) * .30f);
-            tint.A = Mathf.Snapped(trailIntensity * (drift > .45f ? .72f : .54f), 1f / 32f);
+                : brakingSkid
+                    ? TrailBrakeColor.Lerp(_trailBaseColor, 0.25f)
+                    : _trailBaseColor.Lerp(TrailWarmColor, Mathf.Snapped(boostFx, 1f / 16f) * .34f);
+            float alpha = drift > .45f
+                ? Mathf.Lerp(0.42f, 0.78f, trailIntensity)
+                : brakingSkid
+                    ? Mathf.Lerp(0.24f, 0.52f, trailIntensity)
+                    : Mathf.Lerp(0.16f, 0.46f, trailIntensity);
+            tint.A = Mathf.Snapped(alpha, 1f / 32f);
             if (tint != _lastStreakColor)
             {
                 _lastStreakColor = tint;
@@ -362,11 +450,10 @@ public partial class DrivingVfx : Node3D
         }
 
         // Braking lamps
-        bool braking = _kart.CurrentDriftPhase != Kart.DriftPhase.None || (speed > 2.0f && _kart.BrakeInputActive);
         _kart.StepWheels(dt, braking, showFlame);
 
         // Drift Sparks & Tire Friction Particles
-        bool isDrifting = drift > 0.2f && speed > 5.0f;
+        bool isDrifting = drift > 0.2f && speed > 5.0f && grounded;
         _sparkTimer = Mathf.PosMod(_sparkTimer + dt * 35.0f, SparkPhasePeriod);
         if (isDrifting)
         {
@@ -397,11 +484,113 @@ public partial class DrivingVfx : Node3D
         {
             for (int i = 0; i < _driftSparks.Length; i++)
             {
-                float jitterX = Mathf.Sin(_sparkTimer + i * 1.7f) * 0.12f;
-                float jitterY = Mathf.Abs(Mathf.Cos(_sparkTimer * 1.3f + i)) * 0.14f;
-                float jitterZ = -0.85f - Mathf.Abs(Mathf.Sin(_sparkTimer * 0.9f + i)) * 0.45f;
                 float baseWheelX = (i % 2 == 0 ? -0.48f : 0.48f);
-                _driftSparks[i].Position = new Vector3(baseWheelX + jitterX, -.19f + jitterY, jitterZ);
+                if (AccessibilitySettings.ReducedMotion)
+                {
+                    _driftSparks[i].Position = new Vector3(baseWheelX, -0.12f, -0.92f);
+                }
+                else
+                {
+                    float jitterX = Mathf.Sin(_sparkTimer + i * 1.7f) * 0.12f;
+                    float jitterY = Mathf.Abs(Mathf.Cos(_sparkTimer * 1.3f + i)) * 0.14f;
+                    float jitterZ = -0.85f - Mathf.Abs(Mathf.Sin(_sparkTimer * 0.9f + i)) * 0.45f;
+                    _driftSparks[i].Position = new Vector3(baseWheelX + jitterX, -.19f + jitterY, jitterZ);
+                }
+            }
+        }
+
+        // Grounded rear-wheel smoke/dust: drift, boost/speed, and short impact/landing puffs.
+        float decel = (_lastKnownSpeed - speed) / Mathf.Max(dt, 0.0001f);
+        bool airborneProxy = !grounded || _kart.GlobalPosition.Y > 2.0f;
+        bool landing = _wasAirborneProxy && !airborneProxy && speed > 3.0f;
+        bool impact = grounded && _lastKnownSpeed > 7.0f && decel > 16.0f;
+        if (landing || impact)
+            _puffTimer = Mathf.Max(_puffTimer, impact ? 0.24f : 0.18f);
+        _puffTimer = Mathf.Max(0.0f, _puffTimer - dt);
+        _wasAirborneProxy = airborneProxy;
+        _lastKnownSpeed = speed;
+
+        bool driftDust = isDrifting && !AccessibilitySettings.ReducedMotion;
+        bool speedDust = grounded && speed > 12.5f && (showFlame || speedRatio > 0.72f);
+        bool brakeDust = brakingSkid && speed > 10.0f;
+        bool puff = _puffTimer > 0.0f && grounded && speed > 1.5f;
+        bool wantDust = grounded && (driftDust || speedDust || brakeDust || puff);
+
+        // Reduced motion: cut dust particle motion cleanly (no rapid/flying trails).
+        // Static readability remains in the tire ribbon, brake/boost lamps, and sparks.
+        if (AccessibilitySettings.ReducedMotion)
+        {
+            wantDust = false;
+            driftDust = false;
+            speedDust = false;
+            brakeDust = false;
+            puff = false;
+        }
+
+        if (wantDust != _dustVisible)
+        {
+            _dustVisible = wantDust;
+            for (int i = 0; i < _dust.Length; i++)
+            {
+                _dust[i].Emitting = wantDust;
+                // Keep visible so in-flight particles fade naturally; no new particles emitted when off.
+                _dust[i].Visible = true;
+            }
+        }
+
+        if (wantDust)
+        {
+            float dustIntensity = 0.0f;
+            if (driftDust) dustIntensity = Mathf.Max(dustIntensity, Mathf.Lerp(0.35f, 0.78f, drift));
+            if (speedDust) dustIntensity = Mathf.Max(dustIntensity, Mathf.Lerp(0.18f, 0.42f, speedRatio) + (showFlame ? 0.12f * boostFx : 0.0f));
+            if (brakeDust) dustIntensity = Mathf.Max(dustIntensity, 0.28f + 0.10f * Mathf.Clamp((speed - 10.0f) / 12.0f, 0.0f, 1.0f));
+            if (puff) dustIntensity = Mathf.Max(dustIntensity, impact ? 0.62f : 0.42f);
+            dustIntensity = Mathf.Clamp(dustIntensity, 0.0f, 0.85f);
+
+            float heat = (showFlame ? 0.45f * boostFx : 0.0f) + (drift > 0.45f ? 0.18f * drift : 0.0f);
+            Color dustColor = new Color(0.72f, 0.74f, 0.77f, Mathf.Snapped(dustIntensity * 0.34f, 1f / 32f));
+            float snappedHeat = Mathf.Snapped(heat, 1f / 16f);
+            if (dustColor != _lastDustColor)
+            {
+                _lastDustColor = dustColor;
+                _dustMaterial.SetShaderParameter(SmokeParam, dustColor);
+            }
+            if (!Mathf.IsEqualApprox(snappedHeat, _lastDustHeat))
+            {
+                _lastDustHeat = snappedHeat;
+                _dustMaterial.SetShaderParameter(HeatParam, snappedHeat);
+            }
+
+            // Keep puffs grounded: low launch velocity, short rise, quick damping.
+            float initialVel = Mathf.Lerp(0.55f, 1.45f, dustIntensity);
+            float scaleMax = Mathf.Lerp(0.55f, 1.05f, dustIntensity);
+            float damping = Mathf.Lerp(1.4f, 2.2f, 1.0f - dustIntensity * 0.35f);
+            float gravityY = 0.45f + dustIntensity * 0.20f;
+            if (AccessibilitySettings.ReducedMotion)
+            {
+                initialVel = 0.25f;
+                scaleMax = 0.55f;
+                damping = 2.4f;
+                gravityY = 0.20f;
+            }
+            var emission = new Vector4(
+                Mathf.Snapped(initialVel, 1f / 16f),
+                Mathf.Snapped(scaleMax, 1f / 16f),
+                Mathf.Snapped(damping, 1f / 16f),
+                Mathf.Snapped(gravityY, 1f / 16f));
+            if (emission != _lastDustEmission)
+            {
+                _lastDustEmission = emission;
+                for (int i = 0; i < _dust.Length; i++)
+                {
+                    _dust[i].InitialVelocityMin = emission.X * 0.55f;
+                    _dust[i].InitialVelocityMax = emission.X;
+                    _dust[i].ScaleAmountMin = 0.24f;
+                    _dust[i].ScaleAmountMax = emission.Y;
+                    _dust[i].DampingMin = emission.Z * 0.65f;
+                    _dust[i].DampingMax = emission.Z;
+                    _dust[i].Gravity = new Vector3(0f, emission.W, 0f);
+                }
             }
         }
 
