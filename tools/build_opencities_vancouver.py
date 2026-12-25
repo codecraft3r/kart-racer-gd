@@ -14,6 +14,7 @@ import shapely
 from shapely.geometry import Polygon, MultiPolygon, Point, LineString, MultiLineString, GeometryCollection
 from shapely.ops import unary_union, triangulate
 from shapely import affinity
+from shapely import constrained_delaunay_triangles
 
 ROOT = Path(__file__).resolve().parents[1]
 # Reference source (read-only)
@@ -955,6 +956,54 @@ def build_ground_polys(polys, y):
     return out, total_tris
 
 
+def build_ground_union(polys):
+    """Union half-metre source polygons after conversion to game metres."""
+    shapes = []
+    for flat in polys:
+        if not flat or len(flat) < 6:
+            continue
+        clean = ring_game_points(flat)
+        if len(clean) > 1 and abs(clean[0][0]-clean[-1][0]) < 1e-6 and abs(clean[0][1]-clean[-1][1]) < 1e-6:
+            clean = clean[:-1]
+        if len(clean) < 3:
+            continue
+        try:
+            poly = Polygon(clean)
+            if not poly.is_valid:
+                poly = poly.buffer(0)
+            if not poly.is_empty:
+                shapes.append(poly)
+        except Exception:
+            continue
+    return unary_union(shapes) if shapes else GeometryCollection()
+
+
+def triangulate_visible_ground(geom, y):
+    """Triangulate an already-disjoint ground layer (respecting holes)."""
+    out = []
+    tris = 0
+    if geom is None or geom.is_empty:
+        return out, tris
+    try:
+        tset = constrained_delaunay_triangles(geom)
+        candidates = list(tset.geoms) if hasattr(tset, 'geoms') else [tset]
+    except Exception:
+        candidates = []
+    for tri in candidates:
+        if tri.is_empty or tri.area < 0.001:
+            continue
+        rp = tri.representative_point()
+        if not (geom.contains(rp) or geom.boundary.distance(rp) < 0.02):
+            continue
+        coords = list(tri.exterior.coords)[:3]
+        if len(coords) < 3:
+            continue
+        for px, pz in coords:
+            out.extend([float(px), float(y), float(pz)])
+        tris += 1
+    return out, tris
+
+
 def build_trees(trees_bin_path: Path, boundary_poly: Polygon, buffer_m: float = 300.0):
     data = trees_bin_path.read_bytes()
     n = len(data) // 6
@@ -1366,17 +1415,31 @@ def main():
     (OUT_DIR / 'buildings_far.bin').write_bytes(bytes(far_blob))
 
     # --- ground polys ---
-    def write_ground(name, polys, y):
-        verts, tris = build_ground_polys(polys, y)
+    # OpenCities draws land, green, water and piers with depthWrite disabled in
+    # priority order. The source polygons intentionally overlap (100% of water
+    # and green sit on top of land). Bake the visible topmost disjoint regions
+    # so the Godot depth buffer gives deterministic results from street level
+    # through an 840 m whole-island camera.
+    land_geom = build_ground_union(land)
+    water_geom = build_ground_union(water)
+    green_geom = build_ground_union(green)
+    piers_geom = build_ground_union(piers)
+    piers_visible = piers_geom
+    water_visible = water_geom.difference(piers_visible)
+    green_visible = green_geom.difference(piers_visible).difference(water_visible)
+    land_visible = land_geom.difference(piers_visible).difference(water_visible).difference(green_visible)
+
+    def write_ground(name, geom, y):
+        verts, tris = triangulate_visible_ground(geom, y)
         b = struct.pack('<' + 'f'*len(verts), *verts) if verts else b''
         (OUT_DIR / name).write_bytes(b)
         mn,mx = bbox_of_flat3(verts)
         return {'file': name, 'vertex_count': len(verts)//3, 'triangle_count': tris, 'y': y, 'min': [round(x,4) for x in mn], 'max': [round(x,4) for x in mx], 'bytes': len(b)}
 
-    land_info = write_ground('land.bin', land, 0.048)
-    water_info = write_ground('water.bin', water, 0.050)
-    piers_info = write_ground('piers.bin', piers, 0.054)
-    green_info = write_ground('green.bin', green, 0.064)
+    land_info = write_ground('land.bin', land_visible, 0.048)
+    water_info = write_ground('water.bin', water_visible, 0.050)
+    piers_info = write_ground('piers.bin', piers_visible, 0.054)
+    green_info = write_ground('green.bin', green_visible, 0.064)
 
     # --- roads ---
     road_floats, road_tris = build_roads(roads)
@@ -1469,7 +1532,7 @@ def main():
             'tree_records': trees_count,
             'far_simplified_to_convex_or_box': simplified_far,
         },
-        'notes': 'Buildings are sequential triangle lists, 16 float32 per vertex (64 bytes). Roads are sequential triangles, 7 float32 per vertex. Ground polys are pos-only xyz float32 sequential triangles. Trees are float32 x,z,scale,variant records. All coords in Godot metres (+X east, +Y up, +Z south) aligned to current game origin. Islands omitted (documented). No exterior roof clutter. Far buildings use convex-hull footprint simplification to keep size under budget; near base buildings/parts/models keep original footprints/geometry rules.'
+        'notes': 'Buildings are sequential triangle lists, 16 float32 per vertex (64 bytes). Roads are sequential triangles, 7 float32 per vertex. Ground polys are pos-only xyz float32 sequential triangles, baked as disjoint visible regions (priority piers > water > green > land) to prevent aerial depth fighting. Trees are float32 x,z,scale,variant records. All coords in Godot metres (+X east, +Y up, +Z south) aligned to current game origin. Islands omitted (documented). No exterior roof clutter. Far buildings use convex-hull footprint simplification to keep size under budget; near base buildings/parts/models keep original footprints/geometry rules.'
     }
 
     (OUT_DIR / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
@@ -1546,7 +1609,8 @@ def main():
     doc_lines.append('- Sequential triangle lists, pos-only.')
     doc_lines.append('- Stride: 3 float32 per vertex: x,y,z.')
     doc_lines.append('- Y values: land=0.048, water=0.050, piers=0.054, green=0.064.')
-    doc_lines.append('- Triangulated with shapely buffer(0) repair + constrained Delaunay/triangulate fallback, keeping triangles whose representative point lies inside polygon.')
+    doc_lines.append('- OpenCities source polygons intentionally overlap (water and green sit on land). The converter unions each family, then bakes disjoint visible regions in priority order piers > water > green > land, so the Godot depth buffer cannot flicker between overlapping coplanar layers from aerial cameras.')
+    doc_lines.append('- Triangulated with shapely buffer(0) repair + constrained Delaunay, keeping triangles whose representative point lies inside the visible region and excluding holes.')
     doc_lines.append('')
     doc_lines.append('### Roads (roads.bin)')
     doc_lines.append('- Sequential triangle lists.')

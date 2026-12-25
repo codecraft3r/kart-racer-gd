@@ -314,6 +314,22 @@ public partial class TrackBuilder : Node3D
         {
             ground.Size = new Vector3(_vancouverMap.Width + 3600f, 1f, _vancouverMap.Depth + 3600f);
             ground.Position = new Vector3(0f, -0.5f, 0f);
+            if (openCities != null)
+            {
+                // Keep the CSG collision floor at y=0 for kart physics, but
+                // make its visual surface transparent. OpenCities land/water
+                // polygons supply the visible floor; at 840 m the CSG top and
+                // the flat map layers otherwise lose their depth separation in
+                // the depth buffer and flicker between water and land colors.
+                ground.Material = new StandardMaterial3D
+                {
+                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                    Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                    AlbedoColor = new Color(0f, 0f, 0f, 0f),
+                    CullMode = BaseMaterial3D.CullModeEnum.Disabled
+                };
+                ground.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            }
         }
 
         BuildCityKit();
@@ -336,7 +352,10 @@ public partial class TrackBuilder : Node3D
             Name = "DowntownVancouverWater",
             Mesh = new PlaneMesh { Size = new Vector2(_vancouverMap.Width + 4200f, _vancouverMap.Depth + 4200f) },
             MaterialOverride = _vancouverWaterMaterial,
-            Position = new Vector3(0f, openCities != null ? 0.020f : 0.036f, 0f),
+            // The unbounded horizon fill sits well below the disjoint
+            // OpenCities water/land polygons so it cannot z-fight with them
+            // from the whole-island camera.
+            Position = new Vector3(0f, openCities != null ? -60f : 0.036f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         AddChild(_vancouverWater);

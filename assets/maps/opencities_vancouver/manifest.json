@@ -37,20 +37,20 @@
       "sha256": "6260a8274b1749131e12369431534af16f80ceeafbd4796c9b0ca3f4d223a501"
     },
     "land.bin": {
-      "bytes": 82332,
-      "sha256": "893bd39a88b252601768c791fb953f8acfe7ba98b26f2dd6a3fd92efdb1a2d35"
+      "bytes": 602064,
+      "sha256": "35221c6e732e6bf68be05778dfd1cae8f6ada3c810df613b950344bd48fdb13a"
     },
     "water.bin": {
-      "bytes": 38520,
-      "sha256": "560d8676939c2ab2a89779f2aab160c7554b0a1e78d53db3924c45b271d51de8"
+      "bytes": 39096,
+      "sha256": "388fa82596df2208ef00596b4fdb4ab2f73ad57bb6177e795a39e15161e3cfa0"
     },
     "piers.bin": {
-      "bytes": 30960,
-      "sha256": "44f6e9f055b846cf6ba91305267cb6399f7695792c5273f6dbfbcec572059e49"
+      "bytes": 31392,
+      "sha256": "7c2bb7ed35a02aec283e2007b2b16ebb73d7f0ebeb87fba996ce435581ffa644"
     },
     "green.bin": {
-      "bytes": 422640,
-      "sha256": "3e6d297cbc992cb88e74293d1654ee935701e48fe8180f8eb82f751b014b4100"
+      "bytes": 424908,
+      "sha256": "a41f7109d5c72086ff291e404ef344a79c828ef41835ad899ccc75a071a61ded"
     },
     "roads.bin": {
       "bytes": 3167472,
@@ -2262,8 +2262,8 @@
   "polygons": {
     "land": {
       "file": "land.bin",
-      "vertex_count": 6861,
-      "triangle_count": 2287,
+      "vertex_count": 50172,
+      "triangle_count": 16724,
       "y": 0.048,
       "min": [
         -5632.5335,
@@ -2275,12 +2275,12 @@
         0.048,
         5562.217
       ],
-      "bytes": 82332
+      "bytes": 602064
     },
     "water": {
       "file": "water.bin",
-      "vertex_count": 3210,
-      "triangle_count": 1070,
+      "vertex_count": 3258,
+      "triangle_count": 1086,
       "y": 0.05,
       "min": [
         -5632.5335,
@@ -2292,12 +2292,12 @@
         0.05,
         5057.217
       ],
-      "bytes": 38520
+      "bytes": 39096
     },
     "piers": {
       "file": "piers.bin",
-      "vertex_count": 2580,
-      "triangle_count": 860,
+      "vertex_count": 2616,
+      "triangle_count": 872,
       "y": 0.054,
       "min": [
         -5107.0335,
@@ -2309,12 +2309,12 @@
         0.054,
         4861.717
       ],
-      "bytes": 30960
+      "bytes": 31392
     },
     "green": {
       "file": "green.bin",
-      "vertex_count": 35220,
-      "triangle_count": 11740,
+      "vertex_count": 35409,
+      "triangle_count": 11803,
       "y": 0.064,
       "min": [
         -5632.5335,
@@ -2326,7 +2326,7 @@
         0.064,
         5562.217
       ],
-      "bytes": 422640
+      "bytes": 424908
     }
   },
   "roads": {
@@ -2384,9 +2384,9 @@
     "far_total_triangles": 65127,
     "building_total_triangles": 163706,
     "road_triangles": 37708,
-    "ground_triangles": 15957,
+    "ground_triangles": 30485,
     "tree_records": 10486,
     "far_simplified_to_convex_or_box": true
   },
-  "notes": "Buildings are sequential triangle lists, 16 float32 per vertex (64 bytes). Roads are sequential triangles, 7 float32 per vertex. Ground polys are pos-only xyz float32 sequential triangles. Trees are float32 x,z,scale,variant records. All coords in Godot metres (+X east, +Y up, +Z south) aligned to current game origin. Islands omitted (documented). No exterior roof clutter. Far buildings use convex-hull footprint simplification to keep size under budget; near base buildings/parts/models keep original footprints/geometry rules."
+  "notes": "Buildings are sequential triangle lists, 16 float32 per vertex (64 bytes). Roads are sequential triangles, 7 float32 per vertex. Ground polys are pos-only xyz float32 sequential triangles, baked as disjoint visible regions (priority piers > water > green > land) to prevent aerial depth fighting. Trees are float32 x,z,scale,variant records. All coords in Godot metres (+X east, +Y up, +Z south) aligned to current game origin. Islands omitted (documented). No exterior roof clutter. Far buildings use convex-hull footprint simplification to keep size under budget; near base buildings/parts/models keep original footprints/geometry rules."
 }

@@ -48,7 +48,8 @@ Far (640 m chunks): simplified base buildings outside near region within 3200 m 
 - Sequential triangle lists, pos-only.
 - Stride: 3 float32 per vertex: x,y,z.
 - Y values: land=0.048, water=0.050, piers=0.054, green=0.064.
-- Triangulated with shapely buffer(0) repair + constrained Delaunay/triangulate fallback, keeping triangles whose representative point lies inside polygon.
+- OpenCities source polygons intentionally overlap (water and green sit on land). The converter unions each family, then bakes disjoint visible regions in priority order piers > water > green > land, so the Godot depth buffer cannot flicker between overlapping coplanar layers from aerial cameras.
+- Triangulated with shapely buffer(0) repair + constrained Delaunay, keeping triangles whose representative point lies inside the visible region and excluding holes.
 
 ### Roads (roads.bin)
 - Sequential triangle lists.
@@ -75,9 +76,9 @@ assets/maps/opencities_vancouver/manifest.json lists format version, source/alig
 - Far: buildings=4428, triangles=65127, simplified=True.
 - Combined building triangles: 163706.
 - Roads: 8637 roads, 37708 triangles.
-- Ground triangles: land=2287, water=1070, piers=860, green=11740.
+- Ground triangles: land=16724, water=1086, piers=872, green=11803.
 - Trees kept: 10486 (variants palm=2617 broadleaf=5265 conifer=2604), bounds={'min_x': -1635.533501785685, 'max_x': 1637.966498214315, 'min_z': -1663.7830000000924, 'max_z': 1663.2169999999076, 'min_scale': 3.0, 'max_scale': 30.0}.
-- Output total bytes: 35341252 (33.7 MB).
+- Output total bytes: 35864260 (34.2 MB).
 
 ## Conversion command
     $env:OPENCITIES_SRC="C:\Users\Windows\Documents\kart-racer-gd\work\overnight\opencities_src"
