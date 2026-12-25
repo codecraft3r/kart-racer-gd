@@ -3,6 +3,7 @@
 **Branch:** `codex/aaa-visual-hillclimb`  
 **Baseline commit:** `cc07f83`  
 **Visual hillclimb code head:** `b14e12c`  
+**Delivery addendum:** final commit on `codex/aaa-visual-hillclimb` adds explicit OpenCities/data credits, `ATTRIBUTION.json`, the PCK contents audit and refreshed verification evidence only; world, gameplay and performance code are unchanged from `b14e12c`.  
 **Deliverable bundle:** `artifacts/overnight/`  
 **Status:** Complete and locally verified. Nothing was pushed or deployed.
 
@@ -25,7 +26,7 @@ Matched evidence shows a large visible jump. The candidate won **10/10 randomize
 | Native 720p quiet performance | **PASS**, 60 fps, zero frames >33 ms |
 | Controller mapping / window resizing | Simulated joypad + keyboard PASS; live 960×540 / 720p / 1080p resize PASS |
 | Multiplayer two-instance loopback | 3 clean complete passes; one earlier marginal 0.75 m convergence miss disclosed |
-| OpenCities attribution | MIT code, ODbL/OGL data licenses and attribution shipped |
+| OpenCities attribution | MIT code, ODbL/OGL data licenses, `ATTRIBUTION.json`, on-screen credits and PCK contents audit passed |
 | Push / deploy | None |
 
 ## Primary before/after media
@@ -52,6 +53,7 @@ Matched evidence shows a large visible jump. The candidate won **10/10 randomize
 - Added `world/OpenCitiesVancouver.cs`, loading through `Godot.FileAccess` for export compatibility. Near buildings use 72 chunks at 384 m, far buildings use 50 chunks at 640 m, and each chunk carries position, normal, UV, baked color, facade code, seed and total height.
 - OpenCities now supplies visual buildings, roof sections, Canada Place, BC Place, Science World, 8,637 road ribbons, land, water, piers, parks, and 10,486 street-tree records. Ground families are baked as disjoint visible regions in priority order piers > water > green > land. Six layered gameplay landmarks remain, with clearances around their footprints and a 36 m northwest approach to Harbour Centre. The three replaced landmark nodes remain as logical anchors for cameras and minimap lookup.
 - The gameplay road graph (727 roads, 263 intersections), spawn, pickup zones, repair bays, street blades, street lamps, promenade crowds, boundary and 8,502-triangle collision remain intact.
+- The credits screen now explicitly names **OpenCities (MIT)** and the **OpenStreetMap contributors / City of Vancouver / LidarBC** data sources in two fitted rows, and `assets/maps/opencities_vancouver/ATTRIBUTION.json` ships as a machine-readable resource asserted by the Vancouver map smoke test.
 - Corrected five defects found during integration: double-halved OpenCities road widths, swapped point-roof axes, Godot-normalized tangent metadata erasing facade detail, overlapping landmark geometry, and overlapping crosswalk bars.
 - Fixed a verified aerial depth bug after integration QA: 100% of water and park polygons overlap land in OpenCities source data, while a visual CSG floor and horizon water plane also fought the flat layers at 840 m. The converter now bakes disjoint visible layers; the CSG floor stays collidable at y=0 but is visually transparent; the horizon fill sits below the map; and Vancouver fog scale was reduced from 0.22 to 0.12. Repeated whole-island captures now hold the same coastline and city instead of switching between pink land and blue water.
 
@@ -115,6 +117,7 @@ Details and logs are in `docs/overnight/REGRESSION.md`.
 
 - `.\tools\dev.ps1 test`: exit 0, all 41 smoke tests plus import and runtime boot.
 - Rendered `full` harness: 15/15 scenarios and 201/201 assertions passed, including menus, gameplay, drift, boost, Endless, vehicles, boarding, dropoff, repair, pause, settings, credits, results, multiplayer lobby and city overview.
+- Final credits/attribution polish was rechecked by `full_suite_final4.log` (exit 0, 41/41 smoke tests, 30-check Vancouver map test) and a refreshed full harness run (`20261225-015522975-be0341d3`, 15/15, 201/201). The refreshed credits frame shows all credit rows fully inside the panel at 720p.
 - The matched baseline `full` harness also passed 15/15 and 201/201 assertions, covering every state before/after.
 - An actual input-driven fare on shipped Vancouver boarded the opening Burrard passenger, followed 102 A* waypoints and stopped at the destination for a $960 payout with only move controls. Complete fare/shift tests additionally verify quota clear into intermission, pit repair, raised quotas, time expiry into run over and retry.
 - The final 22.7 s input-driven drive has identical telemetry to baseline across launch, turns, drift, brake, collision/health loss, recovery and finish.
@@ -142,7 +145,7 @@ Details and logs are in `docs/overnight/REGRESSION.md`.
 4. **Street detail is deliberately bounded.** 193/263 intersections receive 945 crosswalk bars; 70 lack a qualifying approach. Curbs use clipped gaps rather than fully rounded junction geometry, and repair-bay gap skips were zero because no midpoint fell inside the exclusion radius.
 5. **Terrain stays flat.** OpenCities hills/decks were not baked into collision or road elevation in this pass, preserving handling and all gameplay routes.
 6. **Blindness and per-experiment perf are partial.** The parent saw intermediate captures and holdouts were used during QA. E08/E09 received isolated 1080p candidate measurements; E04/E05/E06/E07 were assessed primarily through the combined quiet measurement rather than separate per-experiment runs.
-7. **Export packaging remains unverified in this checkout.** No export preset or Godot export templates are installed. Runtime file access is PCK-safe, and `.gitattributes` marks `*.bin binary`. Export presets must include `assets/maps/opencities_vancouver/*.bin` or an equivalent `*.bin` filter.
+7. **Full export remains unverified; PCK contents passed audit.** No export preset is committed and Godot export templates are not installed, so an executable/Web export was not built or launched end to end. A temporary Windows Desktop pack produced a 371,935,700-byte PCK (1,581 entries); `pck_audit.py` verified all nine OpenCities map binaries/manifests plus `ATTRIBUTION.json` byte-for-byte against source (10/10). Managed DLLs are external to PCK, and non-resource `.md`/`.txt` license texts are excluded by `all_resources`; a real CI export preset must include `*.bin` and ship the license texts or equivalent attribution alongside the build. Temporary preset and PCK were removed. Runtime loads through `Godot.FileAccess`, and `.gitattributes` marks `*.bin binary`.
 8. **Hardware caveats.** The host has 16 GB RAM and Intel Iris Xe, not a physical 8 GB machine. Controller proof used injected Godot joypad events rather than a physical pad. Multiplayer had one marginal convergence flake before three clean passes.
 
 ## Worker and provider accounting

@@ -76,6 +76,9 @@ func _run() -> void:
 	_ok(oc_near + oc_far > 0 and oc_meta_ok == oc_near + oc_far, "OpenCities facades carry baked palette, facade and height metadata")
 	_ok(oc_tree_batches >= 8, "OpenCities street trees instantiate in bounded spatial batches")
 	_ok(FileAccess.file_exists("res://assets/maps/opencities_vancouver/ATTRIBUTION.md") and FileAccess.file_exists("res://assets/maps/opencities_vancouver/DATA-LICENSE.md") and FileAccess.file_exists("res://assets/maps/opencities_vancouver/LICENSE_OPENCITIES_MIT.txt"), "OpenCities attribution and ODbL/data license files ship with the map")
+	var oc_attribution_path := "res://assets/maps/opencities_vancouver/ATTRIBUTION.json"
+	var oc_attribution: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(oc_attribution_path)) if FileAccess.file_exists(oc_attribution_path) else {}
+	_ok(String(oc_attribution.get("credit", "")).contains("OpenCities") and (oc_attribution.get("opencities", {}) as Dictionary).get("code_license", "") == "MIT" and (oc_attribution.get("sources", []) as Array).size() == 3, "machine-readable OpenCities and Vancouver data attribution ships as a resource")
 	_ok(crowd_count == (map_data["crowds"] as Array).size(), "animated promenade crowds walk the real sidewalks")
 	var intersections: Array = tb.call("GetIntersectionPositionsArray")
 	_ok(intersections.size() == (map_data["intersections"] as Array).size(), "real road junctions drive pickups and navigation")

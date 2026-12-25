@@ -1,7 +1,6 @@
 # OpenCities Vancouver compact assets
 
-Generated for PAIN TAXI (Godot 4.6.3 C#/GL Compatibility) as data for a future C# runtime loader.
-This pass emits geometry/data only; no existing tracked files were modified.
+Generated for PAIN TAXI (Godot 4.6.3 C#/GL Compatibility) and now loaded by the shipped Vancouver scene through `world/OpenCitiesVancouver.cs`; see `FINAL_REPORT.md` and `REGRESSION.md` for integration and verification.
 
 ## Source
 - Repo: https://github.com/william-wei-zhu/opencities
@@ -9,7 +8,7 @@ This pass emits geometry/data only; no existing tracked files were modified.
 - Path: places/ca/vancouver
 - Code license: MIT (assets/maps/opencities_vancouver/LICENSE_OPENCITIES_MIT.txt)
 - Data licenses: ODbL 1.0, Open Government Licence - Vancouver, Open Government License - British Columbia (assets/maps/opencities_vancouver/DATA-LICENSE.md)
-- Attribution: assets/maps/opencities_vancouver/ATTRIBUTION.md
+- Attribution: assets/maps/opencities_vancouver/ATTRIBUTION.md and machine-readable `ATTRIBUTION.json` (exported as a Godot resource and asserted by `tests/vancouver_map_smoke_test.gd`; the credits screen also names OpenCities, OpenStreetMap, City of Vancouver and LidarBC).
 
 ## Alignment
 OpenCities scene coordinates are half-metres, +X east, +Y north, relative to OpenCities center [49.283, -123.119].

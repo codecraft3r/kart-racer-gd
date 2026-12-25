@@ -2087,7 +2087,9 @@ public partial class RetroNeonCabShell : CanvasLayer
         AddCredit(crew, "SOUND EFFECTS", "Kenney • rubberduck • OpenGameArt contributors");
         AddCredit(crew, "TIRE SKID", "audible-edge (Tom Haigh), CC BY 3.0");
         AddCredit(crew, "CROWN VICTORIA TAXI", "Crown Victoria Taxi 2.0 by MAC2001, CC BY 3.0");
-        AddCredit(crew, "VANCOUVER MAP DATA", "© OpenStreetMap contributors, ODbL 1.0");
+        AddCredit(crew, "OPENCITIES 3D MAP", "3D Vancouver geometry derived from OpenCities • MIT");
+        AddCredit(crew, "VANCOUVER DATA", "© OpenStreetMap contributors, ODbL 1.0");
+        AddCredit(crew, "ADDITIONAL DATA", "City of Vancouver • LidarBC • OGL");
         // The crew list sits directly in the panel: the panel is already the scroll viewport,
         // and a nested scroller clipped the list and added a stray horizontal bar.
         stack.AddChild(WrapDarkBox("CreditsListBox", crew));

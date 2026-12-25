@@ -1,7 +1,7 @@
 # Overnight visual hillclimb — reviewer bundle
 
 Branch: `codex/aaa-visual-hillclimb` (local only, not pushed or deployed).  
-Baseline: `cc07f83`. Visual hillclimb code head: `b14e12c`.  
+Baseline: `cc07f83`. Visual hillclimb code head: `b14e12c`; the final attribution/credits polish and packaging audit follow on the same branch and leave world/gameplay/performance code unchanged.  
 Canonical reports and reproduction notes are tracked in `docs/overnight/` and copied under `reports/` here.
 
 ## Start here
@@ -13,7 +13,7 @@ Canonical reports and reproduction notes are tracked in `docs/overnight/` and co
 5. `reports/PERFORMANCE.md` — baseline/final native 720p/1080p tables and quality presets.
 6. `reports/PARETO.md` — visual-quality vs frame-time Pareto frontier and preset tradeoffs.
 7. `reports/BLIND_REVIEW.md` — randomized-label pair scores and weighted rubric.
-8. `reports/REGRESSION.md` — 41/41 tests, 15/15 rendered states, telemetry parity, controller, resize and multiplayer evidence.
+8. `reports/REGRESSION.md` — 41/41 tests, 30/30 Vancouver map checks, 15/15 rendered states, telemetry parity, controller, resize, multiplayer and PCK contents-audit evidence.
 
 ## Folder map
 
@@ -25,11 +25,11 @@ Canonical reports and reproduction notes are tracked in `docs/overnight/` and co
 | `views/countdown/` | Live 3 / 2 / 1 / GO frames and manifest from final build |
 | `reviews/` | Labelled matched pairs, report sheets, countdown sheet, E05 dust pair sheet, rejected E08/E09 crops |
 | `reviews/blind/` | Ten randomized-label A/B pairs and the post-scoring mapping JSON |
-| `harness/` | Final rendered `full` suite sheet, HTML report, manifest and 15 scenario PNGs (15/15 scenarios, 201/201 assertions) |
+| `harness/` | Final rendered `full` suite sheet, HTML report, manifest and 15 scenario PNGs (15/15 scenarios, 201/201 assertions), refreshed after the fitted OpenCities/data credits rows |
 | `harness_baseline/` | Matched baseline `full` suite sheet/report/manifest and 15 PNGs at `cc07f83` |
 | `perf/` | Baseline and final frame CSVs/summaries, preset measurements, raw confirmation and repeat runs, settings CFGs |
-| `regression/` | Full test logs, controller/resize/multiplayer logs, resized live frames, ground-depth fix SHA proof |
-| `scripts/` | Perf analyzer, review/blind-pair generator, controller, resize and input-driven Vancouver fare completion checks |
+| `regression/` | Full test logs, PCK export log and byte-for-byte OpenCities contents audit, controller/resize/multiplayer logs, resized live frames, ground-depth fix SHA proof |
+| `scripts/` | Perf analyzer, PCK audit, state-sheet builder, review/blind-pair generator, controller, resize and input-driven Vancouver fare completion checks |
 | `reports/` | Copies of all `docs/overnight/*.md` reports and the OpenCities data/format document |
 
 ## Evidence note
