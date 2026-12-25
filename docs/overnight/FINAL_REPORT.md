@@ -18,12 +18,13 @@ Matched evidence shows a large visible jump. The candidate won **10/10 randomize
 | --- | --- |
 | C# build (`--warnaserror`) | PASS, 0 warnings / 0 errors |
 | Automated smoke suite | **41/41 passed**, plus import and 180-frame boot |
-| Rendered full harness | **15/15 scenarios, 201/201 assertions** |
+| Rendered full harness | **15/15 scenarios, 201/201 assertions** on both baseline and final |
+| Input-driven fare completion on Vancouver | **PASS**, one full fare delivered by controls only, 102 street waypoints, $960 payout |
 | Full-speed baseline/final telemetry | **Identical**, 1,320/1,320 rows × 15 columns |
 | Native 1080p quiet performance | **PASS**, ~60 fps, zero frames >33 ms |
 | Native 720p quiet performance | **PASS**, 60 fps, zero frames >33 ms |
 | Controller mapping / window resizing | Simulated joypad + keyboard PASS; live 960×540 / 720p / 1080p resize PASS |
-| Multiplayer two-instance loopback | 2 clean complete passes; one marginal 0.75 m convergence miss disclosed |
+| Multiplayer two-instance loopback | 3 clean complete passes; one earlier marginal 0.75 m convergence miss disclosed |
 | OpenCities attribution | MIT code, ODbL/OGL data licenses and attribution shipped |
 | Push / deploy | None |
 
@@ -40,6 +41,7 @@ Matched evidence shows a large visible jump. The candidate won **10/10 randomize
 | Randomized blind pairs | `artifacts/overnight/reviews/blind/` | 10 shuffled A/B pairs plus sealed mapping JSON |
 | Countdown/GO beat | `artifacts/overnight/reviews/sheet_countdown_final.jpg` | Live 3 / 2 / 1 / GO frames from final build |
 | Rendered state sheet | `artifacts/overnight/harness/sheet_full.png` | 15 menu/gameplay/mode/settings/results/lobby states |
+| Baseline state sheet | `artifacts/overnight/harness_baseline/sheet_full.png` | Matched 15-state baseline harness at `cc07f83`, 201/201 assertions |
 | Raw view sets | `artifacts/overnight/views/{before,after,countdown}/` | 18 baseline PNGs, 18 final PNGs, 4 countdown PNGs + manifests |
 
 ## What changed
@@ -76,7 +78,7 @@ Quiet `visual-worst` scenario, six live rivals, seed 1337, 4 s warm-up + 10 s me
 
 Both final native runs produced zero frames slower than 33 ms. Static new visual geometry totals about 267k triangles across buildings, roads, disjoint ground and street detail, plus instanced trees, offset by removing the old procedural building/property batches and hiding the visual CSG floor, so draw calls fell by two and node count fell by 86. The measured working set stays below 0.9 GB, appropriate for the 8 GB target budget. The host itself has 16 GB installed and is disclosed as such.
 
-Existing display controls cover presets. Final measured native 100%, Balanced 82% 3D and Retro 4× presets hold about 60 fps at 720p and 1080p. Native and Balanced82 recorded zero >33 ms frames; Retro 4× at 720p had one 33.02 ms edge frame while its 1080p run had zero. Raw outlier runs are retained alongside clean runs.
+Existing display controls cover presets. Final measured native 100%, Balanced 82% 3D and Retro 4× presets hold about 60 fps at 720p and 1080p. Native and Balanced82 recorded zero >33 ms frames; Retro 4× at 720p had one 33.02 ms edge frame while its 1080p run had zero. Raw outlier runs are retained alongside clean runs. The explicit visual-quality versus frame-time Pareto frontier is in `docs/overnight/PARETO.md`.
 
 ## Experiment ranking and failed experiments
 
@@ -111,13 +113,14 @@ Protocol, pair scores, unblinded mapping and weighted rubric are in `docs/overni
 
 Details and logs are in `docs/overnight/REGRESSION.md`.
 
-- `.	oolsdev.ps1 test`: exit 0, all 41 smoke tests plus import and runtime boot.
+- `.\tools\dev.ps1 test`: exit 0, all 41 smoke tests plus import and runtime boot.
 - Rendered `full` harness: 15/15 scenarios and 201/201 assertions passed, including menus, gameplay, drift, boost, Endless, vehicles, boarding, dropoff, repair, pause, settings, credits, results, multiplayer lobby and city overview.
-- Complete fare/shift tests verify boarding, dropoff, quota clear into intermission, pit repair, raised quotas, time expiry into run over, and retry.
+- The matched baseline `full` harness also passed 15/15 and 201/201 assertions, covering every state before/after.
+- An actual input-driven fare on shipped Vancouver boarded the opening Burrard passenger, followed 102 A* waypoints and stopped at the destination for a $960 payout with only move controls. Complete fare/shift tests additionally verify quota clear into intermission, pit repair, raised quotas, time expiry into run over and retry.
 - The final 22.7 s input-driven drive has identical telemetry to baseline across launch, turns, drift, brake, collision/health loss, recovery and finish.
 - Simulated physical keyboard and joypad events drove the real kart and mapped every required control, including drift and boost. No physical controller was attached.
 - Live window resize passed at 960×540, 1280×720 and 1920×1080 with stable 16:9 HUD safe areas.
-- Two-instance ENet host + two clients passed fully on two runs, including reconnect, panel, repair, weapon and seated-passenger sync. One earlier run narrowly missed a 0.75 m convergence tolerance and is reported as a timing-sensitive flake.
+- Two-instance ENet host + two clients passed fully on three runs, including the final build, with reconnect, panel, repair, weapon and seated-passenger sync. One earlier run narrowly missed a 0.75 m convergence tolerance and is reported as a timing-sensitive flake.
 
 ## Reusable components
 
@@ -128,6 +131,7 @@ Details and logs are in `docs/overnight/REGRESSION.md`.
 | `world/VancouverStreetDetail.cs` and shader | Generic collision-neutral curb/crosswalk batching from any `VancouverMap` road graph |
 | `DrivingVfx.cs` dust/ribbon additions and `drivefx_smoke.gdshader` | Pooled low-particle grounded smoke and skid cues with reduced-motion gating |
 | `tools/overnight_views.gd`, `overnight_drive_tour.gd`, `overnight_countdown.gd` | Deterministic locked/holdout captures, input-driven movie/telemetry walkthrough and countdown proof |
+| `drive_delivery_vancouver.gd`, matched baseline harness, `PARETO.md` | Input-only full-fare regression on the shipped city and explicit before/after performance/quality evidence |
 | `work/overnight/scripts/` (copied in `artifacts/overnight/scripts/`) | Perf percentile analysis, review/blind-pair generator, controller and resize checks |
 
 ## Known limitations and outstanding improvements
@@ -139,7 +143,7 @@ Details and logs are in `docs/overnight/REGRESSION.md`.
 5. **Terrain stays flat.** OpenCities hills/decks were not baked into collision or road elevation in this pass, preserving handling and all gameplay routes.
 6. **Blindness and per-experiment perf are partial.** The parent saw intermediate captures and holdouts were used during QA. E08/E09 received isolated 1080p candidate measurements; E04/E05/E06/E07 were assessed primarily through the combined quiet measurement rather than separate per-experiment runs.
 7. **Export packaging remains unverified in this checkout.** No export preset or Godot export templates are installed. Runtime file access is PCK-safe, and `.gitattributes` marks `*.bin binary`. Export presets must include `assets/maps/opencities_vancouver/*.bin` or an equivalent `*.bin` filter.
-8. **Hardware caveats.** The host has 16 GB RAM and Intel Iris Xe, not a physical 8 GB machine. Controller proof used injected Godot joypad events rather than a physical pad. Multiplayer had one marginal convergence flake before two clean passes.
+8. **Hardware caveats.** The host has 16 GB RAM and Intel Iris Xe, not a physical 8 GB machine. Controller proof used injected Godot joypad events rather than a physical pad. Multiplayer had one marginal convergence flake before three clean passes.
 
 ## Worker and provider accounting
 
@@ -153,4 +157,4 @@ dotnet build kart_racer.sln --nologo --warnaserror
 .\tools\dev.ps1 capture -Suite full -Resolution 1280x720 -Output work/overnight/final/harness_full
 ```
 
-Rendered capture commands and exact paths are in `docs/overnight/PERFORMANCE.md`, `REGRESSION.md`, `EXPERIMENTS.md`, `BLIND_REVIEW.md`, and `docs/overnight/opencities_vancouver.md`. Every curated deliverable is indexed in `artifacts/overnight/README.md`.
+Rendered capture commands and exact paths are in `docs/overnight/PERFORMANCE.md`, `REGRESSION.md`, `EXPERIMENTS.md`, `BLIND_REVIEW.md`, `PARETO.md`, and `docs/overnight/opencities_vancouver.md`. Every curated deliverable is indexed in `artifacts/overnight/README.md`.

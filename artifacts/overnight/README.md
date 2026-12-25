@@ -11,8 +11,9 @@ Canonical reports and reproduction notes are tracked in `docs/overnight/` and co
 3. `reports/FINAL_REPORT.md` — outcome, changes, results, limitations and remaining opportunities.
 4. `reports/EXPERIMENTS.md` — ranked experiments, failure notes and commits.
 5. `reports/PERFORMANCE.md` — baseline/final native 720p/1080p tables and quality presets.
-6. `reports/BLIND_REVIEW.md` — randomized-label pair scores and weighted rubric.
-7. `reports/REGRESSION.md` — 41/41 tests, 15/15 rendered states, telemetry parity, controller, resize and multiplayer evidence.
+6. `reports/PARETO.md` — visual-quality vs frame-time Pareto frontier and preset tradeoffs.
+7. `reports/BLIND_REVIEW.md` — randomized-label pair scores and weighted rubric.
+8. `reports/REGRESSION.md` — 41/41 tests, 15/15 rendered states, telemetry parity, controller, resize and multiplayer evidence.
 
 ## Folder map
 
@@ -24,10 +25,11 @@ Canonical reports and reproduction notes are tracked in `docs/overnight/` and co
 | `views/countdown/` | Live 3 / 2 / 1 / GO frames and manifest from final build |
 | `reviews/` | Labelled matched pairs, report sheets, countdown sheet, E05 dust pair sheet, rejected E08/E09 crops |
 | `reviews/blind/` | Ten randomized-label A/B pairs and the post-scoring mapping JSON |
-| `harness/` | Final rendered `full` suite contact sheet, HTML report and manifest (15/15 scenarios, 201/201 assertions) |
+| `harness/` | Final rendered `full` suite sheet, HTML report, manifest and 15 scenario PNGs (15/15 scenarios, 201/201 assertions) |
+| `harness_baseline/` | Matched baseline `full` suite sheet/report/manifest and 15 PNGs at `cc07f83` |
 | `perf/` | Baseline and final frame CSVs/summaries, preset measurements, raw confirmation and repeat runs, settings CFGs |
 | `regression/` | Full test logs, controller/resize/multiplayer logs, resized live frames, ground-depth fix SHA proof |
-| `scripts/` | Perf analyzer, review/blind-pair generator, controller and resize checks |
+| `scripts/` | Perf analyzer, review/blind-pair generator, controller, resize and input-driven Vancouver fare completion checks |
 | `reports/` | Copies of all `docs/overnight/*.md` reports and the OpenCities data/format document |
 
 ## Evidence note
