@@ -2,8 +2,8 @@
 
 ## Automated suite
 
-- `.	oolsdev.ps1 test` on the final combined branch: **exit 0**.
-- 41/41 `tests/*smoke_test.gd` passed, plus Godot import and the 180-frame headless runtime boot. Full log: `work/overnight/logs/full_suite_final.log`.
+- `.	oolsdev.ps1 test` on the final combined branch after the ground-layer/fog fix: **exit 0**.
+- 41/41 `tests/*smoke_test.gd` passed, plus Godot import and the 180-frame headless runtime boot. Final log: `work/overnight/logs/full_suite_final2.log` (pre-fix full pass retained at `full_suite_final.log`). One standalone ride-feedback run immediately after changing ground layers logged a receipt-timing miss while the legacy grid test ran under load, then passed immediately on rerun and passed in the complete final suite.
 - Covers menus/UI shell, loading, all single-player shift/fare/boarding/dropoff/repair/result states, Endless Road/Daily, permits/districts/rivals, skills/cosmetics/achievements, chop shop/weapons, route scratch reuse, harbor/waterfront visuals, audio manifest/system, reduced motion, and the updated 29-check Vancouver map smoke test.
 - `dotnet build kart_racer.sln --nologo --warnaserror`: 0 warnings, 0 errors.
 
@@ -12,7 +12,7 @@
 - Baseline `work/overnight/baseline/video/` vs final `work/overnight/final/video/`, seed 1337, 1280×720, fixed 60 fps, 1320 physics ticks (22.7 s, 1362 movie frames).
 - All 15 telemetry columns across all 1320 rows are **identical** between baseline and final (maximum absolute numeric difference `0.0`, zero string/phase differences). This covers launch, straight speed, turns, drift (`drift_amount` 46 non-zero rows), braking, curb/wall impact (`health` minimum 71), recovery, cruise and finish, plus camera FOV response.
 - Max speed 26.646 m/s; average speed 14.4761 m/s; drift samples 29 in the manifest criteria; impact/recovery observed; game phase active throughout. No handling/timing/physics change was introduced.
-- Final movie: MJPEG AVI 1280×720 @60, 1362 frames, 22.7 s, PCM audio track; keyframes and manifest in the same folder.
+- Final movie: MJPEG AVI 1280×720 @60, 1362 frames, 22.7 s, 146.7 MB, PCM audio track; keyframes and manifest in the same folder. Telemetry was rechecked after the final ground-layer/fog fix and remains identical to baseline.
 - Final keyframes show grounded dust on drift/impact and the updated OpenCities city/road while preserving exact physics telemetry.
 
 ## Race completion, AI and modes
@@ -21,7 +21,7 @@
 - `ride_feedback_smoke_test.gd` verifies first-shift quota HUD, boarding hold/GO, receipt/cash layout, run-over results, pause/retry, and repair start/release.
 - `endless_road_*_smoke_test.gd` cover Endless/Daily launch, boost loop, takedown/wreck, streaming road chunks and return to Vancouver.
 - Six live AI rivals run throughout the `visual-worst` performance scenario and in normal game modes; opening-fare and rival selection tests pass (`vancouver_opening_fare_smoke_test.gd`, part of the 41-test suite).
-- Rendered harness final `full` suite: **15/15 scenarios passed, 201/201 scenario assertions**, status `passed`, at 1280×720 seed 1337 on the shipped Vancouver scene. States: menu, gameplay, drift, boost, endless_road, vehicle, boarding, dropoff, repair, pause, settings, credits, results, multiplayer_lobby, city_overview. Run: `work/overnight/final/harness_full/20261225-003311403-a523ba77/` (`manifest.json`, `report.html`, `sheet_full.png`, `scenarios/*/*.png`). Command: `.\tools\dev.ps1 capture -Suite full -Resolution 1280x720 -Output work/overnight/final/harness_full`.
+- Rendered harness final `full` suite: **15/15 scenarios passed, 201/201 scenario assertions**, status `passed`, at 1280×720 seed 1337 on the shipped Vancouver scene. States: menu, gameplay, drift, boost, endless_road, vehicle, boarding, dropoff, repair, pause, settings, credits, results, multiplayer_lobby, city_overview. Final run: `work/overnight/final/harness_full_final/20261225-011755918-e639fed9/` (`manifest.json`, `report.html`, `sheet_full.png`, `scenarios/*/*.png`); pre-ground-fix run retained at `work/overnight/final/harness_full/20261225-003311403-a523ba77/`. Command: `.\tools\dev.ps1 capture -Suite full -Resolution 1280x720 -Output work/overnight/final/harness_full_final`.
 
 ## Keyboard and controller
 
@@ -39,7 +39,7 @@
 ## Multiplayer
 
 - `.	ools	est_multiplayer_local.ps1` runs host + two sequential clients (real ENet loopback) in headless mode with the shipped networked scene.
-- **Two clean complete passes** on ports 17124 and 17125 (`work/overnight/logs/multiplayer_local_final_run2.log`, `run3.log`): host/client connection, stock network handling, panel sync, repair sync, weapon state sync, disconnect, reconnect, seated-passenger/wallet/health restoration, and client snapshot convergence (0.53/0.08 m and 0.53/0.03 m).
+- **Three clean complete passes** on ports 17124, 17125 and 17126, including a final run after the ground-layer/fog fix (`work/overnight/logs/multiplayer_local_final_run2.log`, `run3.log`, `run4.log`): host/client connection, stock network handling, panel sync, repair sync, weapon state sync, disconnect, reconnect, seated-passenger/wallet/health restoration, and client snapshot convergence (0.53/0.08 m, 0.53/0.03 m, and 0.63/0.04 m).
 - **One earlier run** on port 17123 missed the smoke script's 0.75 m convergence assertion marginally (printed distance 0.75) while panel/repair/disconnect paths remained healthy (`multiplayer_local_final.log`). No network/physics code changed in this pass; this is recorded as a timing-sensitive flake rather than hidden.
 - No code path in `MultiplayerManager.cs`, `GameManager.cs`, `Kart.cs` physics, RPCs or hosted-match movement was edited by this visual hillclimb.
 

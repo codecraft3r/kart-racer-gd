@@ -1,7 +1,7 @@
 # Overnight visual hillclimb — reviewer bundle
 
 Branch: `codex/aaa-visual-hillclimb` (local only, not pushed or deployed).  
-Baseline: `cc07f83`. Visual hillclimb code head: `cda40d7`.  
+Baseline: `cc07f83`. Visual hillclimb code head: `b14e12c`.  
 Canonical reports and reproduction notes are tracked in `docs/overnight/` and copied under `reports/` here.
 
 ## Start here
@@ -22,11 +22,11 @@ Canonical reports and reproduction notes are tracked in `docs/overnight/` and co
 | `views/before/` | 18 baseline PNGs at 1280×720 (12 locked + 6 holdout) and manifest |
 | `views/after/` | 18 final PNGs at matching cameras/resolution/state and manifest |
 | `views/countdown/` | Live 3 / 2 / 1 / GO frames and manifest from final build |
-| `reviews/` | Labelled matched pairs, report sheets, countdown sheet, E05 dust pair sheet |
+| `reviews/` | Labelled matched pairs, report sheets, countdown sheet, E05 dust pair sheet, rejected E08/E09 crops |
 | `reviews/blind/` | Ten randomized-label A/B pairs and the post-scoring mapping JSON |
 | `harness/` | Final rendered `full` suite contact sheet, HTML report and manifest (15/15 scenarios, 201/201 assertions) |
 | `perf/` | Baseline and final frame CSVs/summaries, preset measurements, raw confirmation and repeat runs, settings CFGs |
-| `regression/` | Full test log, controller/resize/multiplayer logs, resized live frames |
+| `regression/` | Full test logs, controller/resize/multiplayer logs, resized live frames, ground-depth fix SHA proof |
 | `scripts/` | Perf analyzer, review/blind-pair generator, controller and resize checks |
 | `reports/` | Copies of all `docs/overnight/*.md` reports and the OpenCities data/format document |
 
@@ -34,4 +34,4 @@ Canonical reports and reproduction notes are tracked in `docs/overnight/` and co
 
 The `.avi` files are the raw Movie Maker captures. The `.mp4` gameplay files are full-length viewing copies with no cuts or retiming. The comparison MP4 composites scaled halves of the two raw clips onto a labelled 1920×1080 frame. No screenshots were edited and no render resolution was lowered for the benchmark: both performance runs used the shipped native 100% 3D default, while Retro 4× and Balanced 82% are documented separately as user-selectable presets.
 
-Quick result: candidate preferred in 10/10 randomized pairs, weighted rubric 55.3→77.0, identical 1,320-row physics telemetry, native 1080p 60.09 fps / p99 18.69 ms / 871 MB working set, native 720p 60.00 fps / p99 20.26 ms / 816 MB, zero frames >33 ms.
+Quick result: candidate preferred in 10/10 randomized pairs, weighted rubric 55.3→77.0, identical 1,320-row physics telemetry, final native 1080p 59.90 fps / p99 19.81 ms / 888.9 MB working set, native 720p 59.86 fps / p99 21.29 ms / 819.4 MB, zero frames >33 ms.

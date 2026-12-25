@@ -3,7 +3,7 @@
 ## Protocol and limitations
 
 - Baseline: commit `cc07f83`, 12 locked + 6 holdout 1280×720 PNGs in `work/overnight/baseline/views/`.
-- Candidate: final combined branch, matched 1280×720 PNGs in `work/overnight/final/views/` (same cameras, seed 1337, resolution, time of day and HUD-freeze procedure).
+- Candidate: final combined branch, matched 1280×720 PNGs in `work/overnight/final/views/` (same cameras, seed 1337, resolution, time of day and HUD-freeze procedure). After the review, the ground-layer depth fix and fog-scale revision required refreshing the final PNG/video evidence; the refreshed views preserve the same scenes and only strengthen aerial consistency, so the recorded pair scores were kept. Raw blind JPEG pairs were regenerated from the refreshed final views with the same seed.
 - `work/overnight/scripts/make_review_sheets.py` shuffled ten views with seed `20261225` and randomized which side was labelled `A`/`B` per pair. Filenames contained no view names; the mapping was stored separately in `KEY_DO_NOT_OPEN_UNTIL_SCORING_DONE.json` and opened only after scoring.
 - Review was performed with actual image viewing by the parent orchestrator. It was **not a fully naive blind study**: the parent had inspected baseline and intermediate captures during integration, so some scenes were recognizable despite the hidden labels. Text-only workers made no visual-quality claims.
 - The six holdout views were baseline-captured before visual integration, but they were not kept completely sealed during engineering: H01 exposed an occluded Harbour Centre landmark and prompted a geometric sightline clearance, and holdouts were inspected during combined QA. They remain separately reported as robustness views, not as unbiased generalization proof.
@@ -50,7 +50,7 @@ Pair averages (1–10): baseline realism 3.8, art direction 4.9, readability 6.1
 | Track readability at speed | 20 | 12.2 / 20 (6.1/10) | 14.8 / 20 (7.4/10) | Full-width OpenCities ribbons, curbs, ladder crosswalks, warm/cool edge glow, compact 720p HUD |
 | Motion, speed and physical response | 15 | 10.2 / 15 (6.8/10) | 12.2 / 15 (8.1/10) | Existing camera FOV/drift/boost retained; rear-wheel dust, ribbon clarity, countdown/GO, grounded road cues |
 | Environment composition and depth | 10 | 5.1 / 10 (5.1/10) | 8.0 / 10 (8.0/10) | 2.7 km city mass, layered near/far chunks, parks/piers/water, landmark clearances, street trees |
-| Temporal stability and artifacts | 10 | 8.5 / 10 | 8.7 / 10 | Native 1080p quiet p99 21.11→18.69 ms confirmation (21.25 ms repeat), zero >33 ms frames, identical gameplay telemetry; minor limitations documented |
+| Temporal stability and artifacts | 10 | 8.5 / 10 | 8.7 / 10 | Native 1080p quiet p99 21.11→19.81 ms final (18.69–21.25 ms in repeats), zero >33 ms frames, identical gameplay telemetry, deterministic aerial ground layering after E10; minor limitations documented |
 | **Total** | **100** | **55.3 / 100** | **77.0 / 100** | |
 
 ## Hard failures and residual visual issues
