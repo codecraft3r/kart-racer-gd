@@ -293,6 +293,16 @@ public partial class TrackBuilder : Node3D
     private void BuildDowntownVancouver()
     {
         _vancouverMap = VancouverMap.Load();
+        _openCities = null;
+        try
+        {
+            _openCities = OpenCitiesVancouver.Load();
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"OpenCities Vancouver assets unavailable; using procedural map fallback: {ex.Message}");
+        }
+        OpenCitiesVancouver openCities = _openCities;
         CreateMaterials();
         MaxHalfX = _vancouverMap.Width * 0.5f;
         MaxHalfZ = _vancouverMap.Depth * 0.5f;
@@ -326,30 +336,80 @@ public partial class TrackBuilder : Node3D
             Name = "DowntownVancouverWater",
             Mesh = new PlaneMesh { Size = new Vector2(_vancouverMap.Width + 4200f, _vancouverMap.Depth + 4200f) },
             MaterialOverride = _vancouverWaterMaterial,
-            Position = new Vector3(0f, 0.036f, 0f),
+            Position = new Vector3(0f, openCities != null ? 0.020f : 0.036f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         AddChild(_vancouverWater);
 
-        var landMaterial = new ShaderMaterial
+        _openCitiesFacadeMaterial = new ShaderMaterial
         {
-            Shader = GD.Load<Shader>("res://assets/shader/vancouver_ground.gdshader")
+            Shader = GD.Load<Shader>("res://assets/shader/opencities_facade.gdshader")
         };
+        _openCitiesTreeMaterial = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://assets/shader/opencities_tree.gdshader")
+        };
+        _openCitiesGroundMaterials.Clear();
+
+        ArrayMesh landMesh = null;
+        ArrayMesh roadMesh = null;
+        if (openCities != null)
+        {
+            // OpenCities polygons replace the old island fill and ribbons as
+            // the primary visual map while the existing road graph remains
+            // the gameplay, routing and collision authority.
+            if (openCities.GetLayer("water") is { } waterLayer)
+            {
+                AddChild(new MeshInstance3D
+                {
+                    Name = "OpenCitiesWater",
+                    Mesh = openCities.BuildPositionMesh(waterLayer, "OpenCitiesWater"),
+                    MaterialOverride = _vancouverWaterMaterial,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                });
+            }
+            if (openCities.GetLayer("land") is { } landLayer)
+                landMesh = openCities.BuildPositionMesh(landLayer, "DowntownVancouverLand");
+            roadMesh = openCities.BuildRoadMesh();
+        }
+
+        if (landMesh == null)
+            landMesh = _vancouverMap.BuildLandMesh();
+        ShaderMaterial landMaterial = openCities != null
+            ? OpenCitiesGroundMaterial(new Color(.165f, .185f, .305f), new Color(.24f, .25f, .38f), .38f, .16f, 1f, 1f)
+            : new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/vancouver_ground.gdshader") };
         AddChild(new MeshInstance3D
         {
             Name = "DowntownVancouverLand",
-            Mesh = _vancouverMap.BuildLandMesh(),
+            Mesh = landMesh,
             MaterialOverride = landMaterial,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
+        if (openCities != null)
+        {
+            AddOpenCitiesGroundLayer(openCities, "green", "OpenCitiesGreen",
+                new Color(.06f, .16f, .105f), new Color(.16f, .28f, .16f), .62f, .04f, 0f, 0f);
+            AddOpenCitiesGroundLayer(openCities, "piers", "OpenCitiesPiers",
+                new Color(.30f, .27f, .24f), new Color(.42f, .36f, .29f), .48f, .08f, 1f, 0f);
+        }
+        roadMesh ??= _vancouverMap.BuildRoadMesh();
         AddChild(new MeshInstance3D
         {
             Name = "DowntownVancouverRoads",
-            Mesh = _vancouverMap.BuildRoadMesh(),
+            Mesh = roadMesh,
             MaterialOverride = _vancouverRoadMaterial,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
 
+        // OpenCities footprints, rooftop parts and landmark models replace the
+        // procedural kit boxes. The old multi-mesh path remains below as a
+        // resilient fallback when the baked OpenCities files are unavailable.
+        if (openCities != null)
+        {
+            AddOpenCitiesBuildings(openCities);
+        }
+        else
+        {
         // Spatial chunks keep the 2.7 km city dense nearby without submitting
         // all four million building vertices every frame. Godot measures a
         // MultiMesh visibility range to its AABB, so each 384 m cell owns both
@@ -432,20 +492,24 @@ public partial class TrackBuilder : Node3D
                 VisibilityRangeEndMargin = 260f
             });
         }
+        }
 
         // Rooftop props are tiny (about 340 instances total), so keep them in
         // six full-map batches instead of adding another swarm of chunk nodes.
-        var propGroups = new List<Transform3D>[_decorationMeshes.Length];
-        for (int i = 0; i < propGroups.Length; i++) propGroups[i] = new();
-        foreach (VancouverMap.Prop prop in _vancouverMap.Props)
+        if (openCities == null)
         {
-            int model = Mathf.Clamp(prop.Model, 0, _decorationMeshes.Length - 1);
-            propGroups[model].Add(new Transform3D(new Basis(Vector3.Up, prop.Yaw), prop.Position));
-        }
-        for (int i = 0; i < propGroups.Length; i++)
-        {
-            if (propGroups[i].Count > 0)
-                AddInstancedBatch($"Roof{i:00}", propGroups[i], _facadeFinish, _decorationMeshes[i], false);
+            var propGroups = new List<Transform3D>[_decorationMeshes.Length];
+            for (int i = 0; i < propGroups.Length; i++) propGroups[i] = new();
+            foreach (VancouverMap.Prop prop in _vancouverMap.Props)
+            {
+                int model = Mathf.Clamp(prop.Model, 0, _decorationMeshes.Length - 1);
+                propGroups[model].Add(new Transform3D(new Basis(Vector3.Up, prop.Yaw), prop.Position));
+            }
+            for (int i = 0; i < propGroups.Length; i++)
+            {
+                if (propGroups[i].Count > 0)
+                    AddInstancedBatch($"Roof{i:00}", propGroups[i], _facadeFinish, _decorationMeshes[i], false);
+            }
         }
 
         if (_vancouverMap.Palms.Count > 0)
@@ -476,6 +540,9 @@ public partial class TrackBuilder : Node3D
                 }
             }
         }
+
+        if (openCities != null)
+            AddOpenCitiesTrees(openCities);
 
         if (_vancouverMap.Crowds.Count > 0)
         {
@@ -556,11 +623,16 @@ public partial class TrackBuilder : Node3D
 
         foreach (VancouverMap.Landmark landmark in _vancouverMap.Landmarks)
         {
+            // Canada Place, BC Place and Science World now come from the
+            // OpenCities landmark models. Keep their named position anchors
+            // for cameras/minimap lookup without drawing a duplicate mesh.
+            bool bakedByOpenCities = openCities != null &&
+                (landmark.Kind == "canada_place" || landmark.Kind == "bc_place" || landmark.Kind == "science_world");
             AddChild(new MeshInstance3D
             {
                 Name = $"Landmark_{landmark.Kind}",
-                Mesh = VancouverLandmarks.Build(landmark.Kind),
-                MaterialOverride = _landmarkMaterial,
+                Mesh = bakedByOpenCities ? null : VancouverLandmarks.Build(landmark.Kind),
+                MaterialOverride = bakedByOpenCities ? null : _landmarkMaterial,
                 Position = new Vector3(landmark.Position.X, 0f, landmark.Position.Y),
                 Rotation = Vector3.Up * landmark.Yaw,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
@@ -599,10 +671,118 @@ public partial class TrackBuilder : Node3D
 
         if (GetParent()?.GetNodeOrNull<Node3D>("Kart") is { } kart)
             kart.GlobalTransform = _vancouverMap.GetSpawnTransform();
-        GD.Print($"TrackBuilder: Downtown Vancouver loaded: {_vancouverMap.Roads.Count} roads, " +
-            $"{_vancouverMap.Buildings.Count} procedural buildings, {_vancouverMap.Props.Count} roof props, " +
-            $"{_vancouverMap.Palms.Count} palms, {_vancouverMap.Lights.Count} lamps, " +
+        string buildingSource = openCities != null
+            ? $"OpenCities visuals ({openCities.NearBatchCount} near + {openCities.FarBatchCount} far chunks, " +
+              $"{openCities.NearTriangleCount + openCities.FarTriangleCount} visual triangles, {openCities.TreeCount} street-tree records)"
+            : $"{_vancouverMap.Buildings.Count} procedural buildings, {_vancouverMap.Props.Count} roof props";
+        GD.Print($"TrackBuilder: Downtown Vancouver loaded: {_vancouverMap.Roads.Count} gameplay roads, " +
+            $"{buildingSource}, {_vancouverMap.Palms.Count} palms, {_vancouverMap.Lights.Count} lamps, " +
             $"{_intersectionPositions.Count} intersections, {collisionTriangles.Count / 3} collision triangles.");
+    }
+
+    private void AddOpenCitiesBuildings(OpenCitiesVancouver openCities)
+    {
+        foreach (OpenCitiesVancouver.BuildingBatch batch in openCities.BuildBuildingMeshes())
+        {
+            bool far = string.Equals(batch.Lod, "far", StringComparison.OrdinalIgnoreCase);
+            AddChild(new MeshInstance3D
+            {
+                Name = $"OpenCities{(far ? "Far" : "Near")}_{batch.Name}",
+                Mesh = batch.Mesh,
+                MaterialOverride = _openCitiesFacadeMaterial,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off
+            });
+        }
+    }
+
+    private ShaderMaterial OpenCitiesGroundMaterial(Color baseColor, Color accentColor, float variation, float wetness,
+        float paving, float inlay)
+    {
+        var material = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://assets/shader/opencities_ground.gdshader")
+        };
+        material.SetShaderParameter("base_color", baseColor);
+        material.SetShaderParameter("accent_color", accentColor);
+        material.SetShaderParameter("variation", variation);
+        material.SetShaderParameter("wetness", wetness);
+        material.SetShaderParameter("paving", paving);
+        material.SetShaderParameter("inlay", inlay);
+        _openCitiesGroundMaterials.Add(material);
+        return material;
+    }
+
+    private void AddOpenCitiesGroundLayer(OpenCitiesVancouver openCities, string layerKey, string nodeName,
+        Color baseColor, Color accentColor, float variation, float wetness, float paving, float inlay)
+    {
+        OpenCitiesVancouver.LayerInfo layer = openCities.GetLayer(layerKey);
+        if (layer == null || layer.VertexCount < 3)
+            return;
+        AddChild(new MeshInstance3D
+        {
+            Name = nodeName,
+            Mesh = openCities.BuildPositionMesh(layer, nodeName),
+            MaterialOverride = OpenCitiesGroundMaterial(baseColor, accentColor, variation, wetness, paving, inlay),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off
+        });
+    }
+
+    private void AddOpenCitiesTrees(OpenCitiesVancouver openCities)
+    {
+        OpenCitiesVancouver.TreeRecord[] records = openCities.BuildTreeRecords();
+        if (records.Length == 0)
+            return;
+        // Variant 0 is palm-like. The hand-placed Vancouver palm bands already
+        // own that silhouette, so the baked street-tree records contribute the
+        // broadleaf and conifer species that were previously missing.
+        var groups = new Dictionary<(int X, int Z, int Variant), List<Transform3D>>();
+        for (int i = 0; i < records.Length; i++)
+        {
+            OpenCitiesVancouver.TreeRecord tree = records[i];
+            int variant = tree.Variant;
+            if (variant != 1 && variant != 2)
+                continue;
+            if (Mathf.Abs(tree.X) > MaxHalfX + 320f || Mathf.Abs(tree.Z) > MaxHalfZ + 320f)
+                continue;
+            bool nearRepair = false;
+            foreach (VancouverMap.RepairBay bay in _vancouverMap.RepairBays)
+            {
+                float dx = tree.X - bay.Position.X, dz = tree.Z - bay.Position.Y;
+                if (dx * dx + dz * dz < 18f * 18f)
+                {
+                    nearRepair = true;
+                    break;
+                }
+            }
+            if (nearRepair)
+                continue;
+            int cx = Mathf.FloorToInt((tree.X + MaxHalfX) / VancouverMap.GridChunkMeters);
+            int cz = Mathf.FloorToInt((tree.Z + MaxHalfZ) / VancouverMap.GridChunkMeters);
+            var key = (cx, cz, variant);
+            if (!groups.TryGetValue(key, out List<Transform3D> group))
+                groups[key] = group = new List<Transform3D>();
+            uint hash = unchecked((uint)i * 747796405u + 2891336453u);
+            float yaw = (hash % 3600u) * Mathf.Tau / 3600f;
+            // OpenCities stores tree height in decimetres (roughly 3..30 m).
+            // Map the ten-metre midpoint to unit scale so tall crowns stay
+            // varied without swallowing the street.
+            float scale = Mathf.Clamp(0.55f + tree.Scale * 0.055f, 0.68f, 1.36f);
+            Basis basis = new Basis(Vector3.Up, yaw) * Basis.FromScale(Vector3.One * scale);
+            group.Add(new Transform3D(basis, new Vector3(tree.X, 0.066f, tree.Z)));
+        }
+        if (groups.Count == 0)
+            return;
+        ArrayMesh broadleaf = OpenCitiesVancouver.BuildBroadleafTreeMesh();
+        ArrayMesh conifer = OpenCitiesVancouver.BuildConiferTreeMesh();
+        foreach (var entry in groups)
+        {
+            var key = entry.Key;
+            ArrayMesh mesh = key.Variant == 2 ? conifer : broadleaf;
+            AddOpenWorldBatch($"OpenCitiesTrees_{key.Variant}_{key.X:00}_{key.Z:00}", entry.Value,
+                _openCitiesTreeMaterial, mesh, 420f);
+        }
     }
 
     /// <summary>
@@ -1940,6 +2120,10 @@ public partial class TrackBuilder : Node3D
     private ShaderMaterial _foreshore;
     private ShaderMaterial _gullMotion;
     private VancouverMap _vancouverMap;
+    private OpenCitiesVancouver _openCities;
+    private ShaderMaterial _openCitiesFacadeMaterial;
+    private ShaderMaterial _openCitiesTreeMaterial;
+    private readonly List<ShaderMaterial> _openCitiesGroundMaterials = new();
     private ShaderMaterial _vancouverRoadMaterial;
     private ShaderMaterial _vancouverWaterMaterial;
     private MeshInstance3D _vancouverWater;
@@ -1959,6 +2143,10 @@ public partial class TrackBuilder : Node3D
     internal void SetFacadeAtmosphere(int atmosphere)
     {
         _facadeFinish?.SetShaderParameter("atmosphere", atmosphere);
+        _openCitiesFacadeMaterial?.SetShaderParameter("atmosphere", atmosphere);
+        _openCitiesTreeMaterial?.SetShaderParameter("atmosphere", atmosphere);
+        foreach (ShaderMaterial groundMaterial in _openCitiesGroundMaterials)
+            groundMaterial.SetShaderParameter("atmosphere", atmosphere);
         float daylight = atmosphere == 0 ? 1f : atmosphere == 3 ? .26f : 0f;
         float rain = atmosphere == 2 ? 1f : 0f;
         _roadMaterial?.SetShaderParameter("daylight", daylight);

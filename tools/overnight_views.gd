@@ -13,6 +13,7 @@ const DEFAULT_SEED := 1337
 var _output := ""
 var _suite := ""
 var _seed := DEFAULT_SEED
+var _only := ""
 var _errors: Array[String] = []
 var _manifest_captures: Array[Dictionary] = []
 var _captured_count := 0
@@ -22,6 +23,7 @@ func _initialize() -> void:
 		if arg.begins_with("--output="): _output = arg.trim_prefix("--output=").strip_edges()
 		elif arg.begins_with("--suite="): _suite = arg.trim_prefix("--suite=").strip_edges().to_lower()
 		elif arg.begins_with("--seed="): _seed = int(arg.trim_prefix("--seed="))
+		elif arg.begins_with("--only="): _only = arg.trim_prefix("--only=").strip_edges()
 	call_deferred("_run")
 
 func _run() -> void:
@@ -63,6 +65,16 @@ func _run() -> void:
 		for item in locked: plan.append(item)
 	if _suite == "holdout" or _suite == "both":
 		for item in holdout: plan.append(item)
+	if _only != "":
+		var filtered: Array[Dictionary] = []
+		for item in plan:
+			if String(item["name"]) == _only: filtered.append(item)
+		plan = filtered
+		if plan.is_empty():
+			push_error("Unknown --only view: %s" % _only)
+			printerr("OVERNIGHT_VIEWS_ERROR: unknown --only view: %s" % _only)
+			quit(1)
+			return
 
 	for capture in plan:
 		var ok := await _capture_one(capture)

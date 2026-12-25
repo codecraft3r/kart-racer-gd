@@ -45,22 +45,37 @@ func _run() -> void:
 		for i in range(0, verts.size(), 13):
 			min_y = minf(min_y, verts[i].y)
 		_ok(min_y > 0.08, "road ribbon vertices sit above the land datum")
-	var kit_count := 0
-	var prop_count := 0
+	var oc_near := 0
+	var oc_far := 0
+	var oc_tree_batches := 0
+	var oc_meta_ok := 0
 	var crowd_count := 0
-	var batches := 0
 	for c in tb.get_children():
+		if c is MeshInstance3D and c.mesh != null:
+			if String(c.name).begins_with("OpenCitiesNear_"):
+				oc_near += 1
+			elif String(c.name).begins_with("OpenCitiesFar_"):
+				oc_far += 1
+			if String(c.name).begins_with("OpenCitiesNear_") or String(c.name).begins_with("OpenCitiesFar_"):
+				if c.mesh.get_surface_count() == 1 and c.material_override is ShaderMaterial:
+					var oc_arrays: Array = c.mesh.surface_get_arrays(0)
+					var oc_colors = oc_arrays[Mesh.ARRAY_COLOR]
+					var oc_uv2 = oc_arrays[Mesh.ARRAY_TEX_UV2]
+					if oc_colors != null and oc_colors.size() == c.mesh.surface_get_array_len(0) and oc_uv2 != null and oc_uv2.size() == oc_colors.size():
+						oc_meta_ok += 1
 		if c is MultiMeshInstance3D and c.multimesh != null:
-			if String(c.name).begins_with("CityBlock"):
-				kit_count += c.multimesh.instance_count
-				batches += 1
-			elif String(c.name).begins_with("Roof"):
-				prop_count += c.multimesh.instance_count
+			if String(c.name).begins_with("OpenCitiesTrees_"):
+				oc_tree_batches += 1
 			elif String(c.name).begins_with("VancouverCrowd"):
 				crowd_count += c.multimesh.instance_count
-	_ok(batches >= 12, "twelve native city-kit variants are spatially instanced in streamed chunks")
-	_ok(kit_count == (map_data["buildings"] as Array).size(), "procedural buildings populate Downtown at native scale")
-	_ok(prop_count == (map_data["props"] as Array).size(), "rooftop equipment and lanterns remain batched")
+	var oc_manifest_path := "res://assets/maps/opencities_vancouver/manifest.json"
+	_ok(FileAccess.file_exists(oc_manifest_path), "OpenCities Vancouver manifest is bundled")
+	var oc_manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(oc_manifest_path))
+	var oc_manifest_batches: Array = oc_manifest.get("batches", [])
+	_ok(oc_near >= 24 and oc_far >= 20 and oc_near + oc_far == oc_manifest_batches.size(), "OpenCities buildings load as real spatial near/far chunks")
+	_ok(oc_near + oc_far > 0 and oc_meta_ok == oc_near + oc_far, "OpenCities facades carry baked palette, facade and height metadata")
+	_ok(oc_tree_batches >= 8, "OpenCities street trees instantiate in bounded spatial batches")
+	_ok(FileAccess.file_exists("res://assets/maps/opencities_vancouver/ATTRIBUTION.md") and FileAccess.file_exists("res://assets/maps/opencities_vancouver/DATA-LICENSE.md") and FileAccess.file_exists("res://assets/maps/opencities_vancouver/LICENSE_OPENCITIES_MIT.txt"), "OpenCities attribution and ODbL/data license files ship with the map")
 	_ok(crowd_count == (map_data["crowds"] as Array).size(), "animated promenade crowds walk the real sidewalks")
 	var intersections: Array = tb.call("GetIntersectionPositionsArray")
 	_ok(intersections.size() == (map_data["intersections"] as Array).size(), "real road junctions drive pickups and navigation")
@@ -72,13 +87,20 @@ func _run() -> void:
 			_ok(false, "intersection outside Vancouver bounds")
 			break
 	var landmarks := 0
+	var procedural_landmarks := 0
+	var baked_landmarks := 0
 	var street_signs := 0
 	for c in tb.get_children():
 		if String(c.name).begins_with("Landmark_"):
 			landmarks += 1
+			if c is MeshInstance3D and c.mesh != null:
+				procedural_landmarks += 1
+			else:
+				baked_landmarks += 1
 		elif String(c.name).begins_with("VancouverStreetSign"):
 			street_signs += 1
-	_ok(landmarks == 9, "nine original landmarks sit at real Downtown locations")
+	_ok(landmarks == 9, "nine landmark anchors sit at real Downtown locations")
+	_ok(procedural_landmarks == 6 and baked_landmarks == 3, "six layered landmark meshes plus three OpenCities model anchors")
 	_ok(street_signs == 12, "twelve world-space street blades name real OSM roads")
 	var bays := 0
 	for i in 3:
