@@ -396,6 +396,13 @@ public partial class EndlessRoadChunk : Node3D
         // First chunk is always clean (safe start).
         if (ChunkIndex == 0) return;
 
+        if (ChunkIndex == 1 && _settings.LaneCount >= 5)
+        {
+            SpawnTraffic(1, 0.25f, EndlessRoadTraffic.TrafficKind.Civilian);
+            SpawnTraffic(3, 0.72f, EndlessRoadTraffic.TrafficKind.Civilian);
+            return;
+        }
+
         // Template-based placement: never block every lane, keep reaction distance.
         float chunkStartZ = ChunkIndex * _settings.ChunkLength;
         int laneCount = _settings.LaneCount;

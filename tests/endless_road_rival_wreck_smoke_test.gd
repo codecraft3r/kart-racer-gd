@@ -3,7 +3,7 @@ extends SceneTree
 # Endless Road is an ode to Burnout Paradise, where the pack tears itself apart as much as the
 # player tears it apart. A rival that commits to a ram runs far above the pack's shadowing speed,
 # so the fast one ploughs through the slow one. This test forces that speed gap and requires the
-# slower rival to be wrecked and the player to be paid.
+# slower rival to be wrecked without paying the uninvolved player.
 
 const MAIN_SCENE := "res://default_3d.tscn"
 const SLOW_BASE_SPEED := 4.0
@@ -83,8 +83,8 @@ func _run() -> void:
 		_fail("A much faster rival did not wreck its slower packmate: slow state=%s, score +%d" % [
 			str(int(slow.get("State"))), score_gain])
 		return
-	if score_gain < RIVAL_TAKEDOWN_SCORE:
-		_fail("Pack wreck paid too little: score +%d" % score_gain)
+	if score_gain != 0 or int(mode.get("PackTakedownCount")) != 0:
+		_fail("Unrelated pack wreck paid the player: score +%d" % score_gain)
 		return
 
 	print("OK EndlessRoad rival wreck passed (slow wrecked, score +%d)" % score_gain)

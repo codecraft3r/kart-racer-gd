@@ -69,6 +69,7 @@ public static class RunRecordManager
         public List<string> UnlockedAchievements { get; set; } = new();
         public int DailyContractSeed { get; set; } = 0;
         public int[] DailyContractProgress { get; set; } = new int[3];
+        public bool[] DailyContractClaimed { get; set; } = new bool[3];
         public bool DailyContractRewardClaimed { get; set; } = false;
         public List<string> UnlockedCosmetics { get; set; } = new(CosmeticCatalog.StarterIds);
         public int CosmeticPityCounter { get; set; } = 0;
@@ -77,6 +78,10 @@ public static class RunRecordManager
         public string EquippedBadgeId { get; set; } = "badge_rookie_meter";
         public int GoldenFaresDelivered { get; set; } = 0;
         public int AceRivalsWrecked { get; set; } = 0;
+
+        /// <summary>Optional per-road-seed high score, separate from distance records.</summary>
+        public int TrackedKit { get; set; } = -1;
+        public Dictionary<string, int> BestRoadScoreBySeed { get; set; } = new();
 
         // Stage 06 (SchemaVersion 7) Boss Shifts, Co-op Raids, Daily City & Endless Pace Splits
         public int BossShiftsCleared { get; set; } = 0;
@@ -95,6 +100,17 @@ public static class RunRecordManager
         for (int i = 0; i < count; i++)
             result[i] = Math.Max(0, raw[i]);
 
+        return result;
+    }
+
+    private static bool[] NormalizeBoolArray(bool[] raw, int length)
+    {
+        var result = new bool[length];
+        if (raw == null)
+            return result;
+        int count = Math.Min(raw.Length, result.Length);
+        for (int i = 0; i < count; i++)
+            result[i] = raw[i];
         return result;
     }
 
@@ -139,12 +155,27 @@ public static class RunRecordManager
     {
         // Records written before endless tracking existed have no map for it.
         data.BestEndlessDistanceBySeed ??= new Dictionary<string, int>();
+        data.BestRoadScoreBySeed ??= new Dictionary<string, int>();
         data.EndlessSplitsBySeed ??= new();
         data.DailyCityBestBySeed ??= new();
         data.EquippedCosmeticsByCab ??= new();
         data.UnlockedAchievements ??= new();
         data.UnlockedCosmetics ??= new(CosmeticCatalog.StarterIds);
         data.DailyContractProgress = NormalizeIntArray(data.DailyContractProgress, 3);
+        data.DailyContractClaimed = NormalizeBoolArray(data.DailyContractClaimed, 3);
+        // Migration: older saves only tracked "whole set paid". Mark visible/complete jobs as
+        // claimed so we don't double-pay individual rewards, while still allowing partial sets
+        // to claim newly completed jobs.
+        if (data.DailyContractRewardClaimed)
+        {
+            int[] claimedIndices = DailyContracts.Selection(data.DailyContractSeed);
+            for (int i = 0; i < claimedIndices.Length && i < data.DailyContractClaimed.Length; i++)
+            {
+                int target = AchievementCatalog.DailyTemplates[claimedIndices[i]].Target;
+                if (i < data.DailyContractProgress.Length && data.DailyContractProgress[i] >= target)
+                    data.DailyContractClaimed[i] = true;
+            }
+        }
         // A current-version save can still have missing or malformed values.
         // Retain the valid parts of the garage when an individual field is bad.
         data.SchemaVersion = Math.Max(data.SchemaVersion, ProgressionRules.CurrentSchemaVersion);
@@ -639,6 +670,25 @@ public static class RunRecordManager
         RunRecordData current = Load();
         string key = RoadKey(seed);
         return current.BestEndlessDistanceBySeed.TryGetValue(key, out int best) ? best : 0;
+    }
+
+    /// <summary>Per-road-seed high score (separate from distance). Optional for callers.</summary>
+    public static int GetRoadScore(int seed)
+    {
+        RunRecordData data = Load();
+        string key = RoadKey(seed);
+        return data.BestRoadScoreBySeed.TryGetValue(key, out int best) ? best : 0;
+    }
+
+    /// <summary>Records a road score if it beats the stored per-seed best. Caller owns save.</summary>
+    public static void ApplyRoadScore(RunRecordData data, int seed, int score)
+    {
+        if (data == null || score <= 0) return;
+        string key = RoadKey(seed);
+        data.BestRoadScoreBySeed ??= new Dictionary<string, int>();
+        data.BestRoadScoreBySeed.TryGetValue(key, out int best);
+        if (score > best)
+            data.BestRoadScoreBySeed[key] = score;
     }
 
     public static bool CheckAndRecordRun(int shiftNumber, int totalCash, int singleFare, int faresCount, int styleTips, out List<string> newRecords)

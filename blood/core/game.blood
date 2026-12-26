@@ -1,0 +1,252 @@
+namespace taxi
+
+// Simulation memory contract in PORT.md. No allocations or calls to a host in the tick.
+pub fn bound(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+pub fn approach(x: f64, target: f64, delta: f64) -> f64 {
+    x + bound(target - x, -delta, delta)
+}
+
+pub fn gap(x: f64, z: f64, x2: f64, z2: f64) -> f64 {
+    let dx = x - x2
+    let dz = z - z2
+    std.f64.sqrt(dx * dx + dz * dz)
+}
+
+pub fn random(mut s: [f64]) -> f64 {
+    let n = s[39] * 1664525.0 + 1013904223.0
+    s[39] = n - std.f64.floor(n / 4294967296.0) * 4294967296.0
+    s[39] / 4294967296.0
+}
+
+pub fn nearest(s: [f64], value: f64, start: u64, count: u64) -> f64 {
+    let best = s[start]
+    for i in start..(start + count) {
+        if std.f64.abs(s[i] - value) < std.f64.abs(best - value) { best = s[i] }
+    }
+    best
+}
+
+priv fn reset_car(mut s: [f64]) {
+    if s[29] == 1.0 {
+        s[0] = 0.0
+    } else {
+        s[0] = nearest(s, s[0], 100, 7)
+        s[1] = nearest(s, s[1], 110, 5)
+    }
+    s[2] = 0.0
+    s[3] = 0.0
+    s[4] = 0.0
+    s[5] = 0.0
+    s[8] = 0.0
+    s[9] = 0.0
+    s[10] = 0.0
+}
+
+// Static collision rectangles come from the selected course's scene description.
+priv fn impact(mut s: [f64]) {
+    let speed = std.f64.abs(s[3])
+    if s[22] > 0.0 || speed < 4.0 { return }
+    s[22] = 0.8
+    s[56] += speed * 1.5 * s[28]
+    let damage = speed * (if s[11] > 0.0 { 0.45 } else { 0.6 })
+    s[6] -= std.f64.round(damage)
+    s[40] = 3.0
+    if s[6] <= 0.0 {
+        s[6] = 100.0
+        s[35] = bound(s[35] - 50.0, 0.0, s[35])
+        s[37] = s[35]
+        s[48] = 0.0
+        s[47] = 0.0
+        s[46] = 0.0
+        s[40] = 4.0
+        s[0] = s[103]
+        s[1] = s[112]
+        reset_car(mut s)
+    }
+}
+
+priv fn collide(mut s: [f64], x: f64, z: f64) {
+    for i in 0..s[1341].to_u64() {
+        let b: u64 = 1350 + i * 4
+        let half_x = s[b + 2] * 0.5 + 0.78
+        let half_z = s[b + 3] * 0.5 + 0.78
+        if std.f64.abs(s[0] - s[b]) < half_x && std.f64.abs(s[1] - s[b + 1]) < half_z {
+            if std.f64.abs(x - s[b]) >= half_x { s[0] = x } else { s[1] = z }
+            impact(mut s)
+            s[3] *= -0.24
+            s[5] = 0.0
+            break
+        }
+    }
+    for i in 0..s[38].to_u64() {
+        let c: u64 = 160 + i * 20
+        if gap(s[0], s[1], s[c], s[c + 1]) < 1.49 && s[22] <= 0.0 {
+            if s[10] > 0.0 { s[c + 4] = 0.0 } else {
+                impact(mut s)
+                s[3] *= 0.6
+            }
+        }
+    }
+}
+
+priv fn items(mut s: [f64], dt: f64) {
+    for i in 0..32 {
+        let b: u64 = 280 + i * 4
+        let kind = s[b]
+        if kind <= 0.0 || gap(s[0], s[1], s[b + 1], s[b + 2]) > 2.0 { continue }
+        if kind == 1.0 && std.f64.abs(s[3]) < 8.0 && s[20] == 0.0 { continue }
+        s[b] = 0.0
+        if kind == 1.0 || kind == 5.0 {
+            let amount = if kind == 1.0 { 25.0 } else { 100.0 }
+            s[35] += amount
+            s[36] += amount
+            s[37] += amount
+        }
+        if kind == 2.0 { s[7] = bound(s[7] + 0.5, 0.0, 1.0) }
+        if kind == 3.0 { s[11] = 1.0 }
+        if kind == 4.0 { s[12] = 1.0 }
+        if kind == 6.0 { s[13] = 6.0
+            s[14] = 1.0 }
+        s[40] = 10.0 + kind
+    }
+    let best = 999.0
+    for i in 0..5 {
+        let b: u64 = 410 + i * 2
+        let d = gap(s[0], s[1], s[b], s[b + 1])
+        if d < best {
+            best = d
+            s[61] = s[b]
+            s[62] = s[b + 1]
+        }
+    }
+    s[63] = std.f64.round(bound(15.0 + (100.0 - s[6]) * 1.5, 0.0, 150.0))
+    if best > 5.0 || std.f64.abs(s[3]) > 1.5 || s[6] >= 100.0 || s[35] < s[63] {
+        s[64] = 0.0
+    } else if s[21] > 0.0 || s[64] > 0.0 {
+        if s[64] == 0.0 { s[40] = 9.0 }
+        s[64] += dt
+        if s[64] >= 1.5 {
+            s[35] -= s[63]
+            s[37] = s[35]
+            s[6] = 100.0
+            s[64] = 0.0
+            s[40] = 10.0
+        }
+    }
+}
+
+priv fn fire(mut s: [f64], dt: f64) {
+    s[15] -= dt
+    if s[20] == 0.0 || s[13] <= 0.0 || s[15] > 0.0 { return }
+    s[15] = 0.5
+    s[13] -= 1.0
+    s[40] = 17.0
+    let best = 42.0
+    let hit: u64 = 0
+    for i in 0..s[38].to_u64() {
+        let b: u64 = 160 + i * 20
+        let x = s[b] - s[0]
+        let z = s[b + 1] - s[1]
+        let d = std.f64.sqrt(x * x + z * z)
+        if d < best && x * std.f64.sin(s[2]) + z * std.f64.cos(s[2]) > d * 0.87 {
+            hit = b
+            best = d
+        }
+    }
+    if hit > 0 {
+        s[40] = 18.0
+        s[hit + 4] -= 45.0
+        s[hit + 3] = 0.0
+    }
+}
+
+priv fn begin_shift(mut s: [f64]) {
+    init_clock(mut s)
+    s[0] = s[103]
+    s[1] = s[111]
+    reset_car(mut s)
+    s[23] = s[24]
+    if s[29] == 1.0 {
+        init_road(mut s)
+        return
+    }
+    for i in 0..32 {
+        let b: u64 = 280 + i * 4
+        s[b] = if i < 12 { 1.0 } else { (i % 5).to_f64() + 2.0 }
+        let x: u64 = (i * 3 + 1) % 7
+        let z: u64 = (i * 7 + 3) % 5
+        s[b + 1] = s[100 + x]
+        s[b + 2] = s[110 + z] + (if z == 4 { -14.0 } else { 14.0 })
+    }
+    populate_fares(mut s)
+    init_rivals(mut s)
+}
+
+@export("taxi_init")
+pub fn initialize(mut s: [f64]) {
+    s[6] = 100.0
+    s[32] = 1.0
+    begin_shift(mut s)
+}
+
+@export("taxi_next")
+pub fn advance_shift(mut s: [f64]) {
+    if s[41] != 1.0 { return }
+    s[32] += 1.0
+    s[38] = bound(s[38] + 1.0, 0.0, 6.0)
+    s[35] = 0.0
+    s[37] = 0.0
+    for i in 40..70 { s[i] = 0.0 }
+    for i in 120..280 { s[i] = 0.0 }
+    begin_shift(mut s)
+}
+
+@export("taxi_reset")
+pub fn restore(mut s: [f64]) { reset_car(mut s) }
+
+@export("taxi_tick")
+pub fn frame(mut s: [f64], dt: f64) {
+    s[40] = 0.0
+    s[43] = 0.0
+    if s[41] != 0.0 || !tick_clock(mut s, dt) { return }
+    let x = s[0]
+    let z = s[1]
+    drive(mut s, dt)
+    if s[29] == 1.0 {
+        tick_road(mut s, dt)
+    } else {
+        s[22] -= dt
+        collide(mut s, x, z)
+        items(mut s, dt)
+        fire(mut s, dt)
+        tick_fare(mut s, dt)
+        tick_rivals(mut s, dt)
+    }
+}
+
+@export("taxi_buy")
+pub fn buy(mut s: [f64], item: u32) -> u32 {
+    if s[41] == 1.0 && purchase(mut s, item) { 1 } else { 0 }
+}
+
+@export("taxi_unlocked")
+pub fn unlocked(cash: f64, distance: f64, cash_goal: f64, distance_goal: f64) -> u32 {
+    if eligible(cash, distance, cash_goal, distance_goal) { 1 } else { 0 }
+}
+
+@export("taxi_fare")
+pub fn quote(d: f64, n: f64, tip: f64, panic: f64, vip: u32, thrill: u32) -> f64 {
+    payout(d, n, tip, panic, vip != 0, thrill != 0)
+}
+
+@export("taxi_claim")
+pub fn claim(mut s: [f64], id: f64) {
+    for i in 0..5 {
+        let b: u64 = 120 + i * 8
+        if id > 0.0 && s[b] == id { s[b] = 0.0 }
+    }
+    populate_fares(mut s)
+}

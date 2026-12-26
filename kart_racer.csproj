@@ -14,6 +14,8 @@
     <ProjectReference Include="tools/FareVoice/FareVoice.csproj" ReferenceOutputAssembly="false"
                       Condition="'$(OS)' == 'Windows_NT' and ('$(GodotTargetPlatform)' == '' or '$(GodotTargetPlatform)' == 'windows')" />
     <Compile Remove="work/**/*.cs" />
+    <Compile Remove="artifacts/harness/**/*.cs" />
+    <GodotSdkRootFiles Remove="artifacts/harness/**/*" />
     <GodotSdkRootFiles Remove="work/**/*" />
     <Compile Remove="experimental/**/*.cs" />
     <GodotSdkRootFiles Remove="experimental/**/*" />

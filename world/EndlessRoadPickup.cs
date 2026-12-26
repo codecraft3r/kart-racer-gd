@@ -79,18 +79,18 @@ internal sealed class EndlessRoadPickup
         switch (_kind)
         {
             case PickupKind.Boost:
-                mode.AddScore(75);
+                mode.AddBonusScore(75);
                 mode.AddBoost(0.45f);
                 AudioManager.Instance?.PlayLocal(AudioManager.Cue.WeaponPickup, -3.0f, 1.15f);
                 break;
             case PickupKind.Repair:
                 mode.Health = Mathf.Min(mode.Settings.VehicleHealth, mode.Health + 28.0f);
                 ((Kart)body).RestoreCab();
-                mode.AddScore(40);
+                mode.AddBonusScore(40);
                 AudioManager.Instance?.PlayLocal(AudioManager.Cue.WeaponPickup, -3.0f, 0.95f);
                 break;
             case PickupKind.Score:
-                mode.AddScore(300);
+                mode.AddBonusScore(300);
                 AudioManager.Instance?.PlayLocal(AudioManager.Cue.WeaponPickup, -3.0f, 1.25f);
                 break;
         }

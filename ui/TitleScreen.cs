@@ -103,6 +103,15 @@ void fragment(){
         _garageButton = RunButton("FleetButton", "CAB GARAGE", () => ShowScreen(ShellScreen.Fleet), true);
         garageActions.AddChild(_garageButton);
         actions.AddChild(garageActions);
+        var challenge = RunButton("PasteChallenge", "PASTE ROAD CHALLENGE", () =>
+        {
+            if (!DisplayServer.HasFeature(DisplayServer.Feature.Clipboard) || !TryStartSharedRoad(DisplayServer.ClipboardGet()))
+                _dailyRunButton.Text = "COPY A PTX CODE FIRST";
+        }, true);
+        actions.AddChild(challenge);
+        _lastPhoto = RunButton("LastCornerPhoto", "LAST CORNER PHOTO", () => OpenRidePhoto(_lastPhoto), true);
+        _lastPhoto.Visible = System.IO.File.Exists(RidePhotoPath);
+        actions.AddChild(_lastPhoto);
 
         var garage = new VBoxContainer { Name = "GarageColumn", Alignment = BoxContainer.AlignmentMode.Center,
             AnchorLeft = 0.69f, AnchorRight = 0.69f, AnchorTop = 0.896f, AnchorBottom = 0.896f,

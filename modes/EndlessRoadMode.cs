@@ -50,6 +50,17 @@ public partial class EndlessRoadMode : Node
     public int PackTakedownCount { get; private set; }
     public int CurrentSector { get; private set; }
     public ProgressionRules.RunProgressionSummary LastProgressionSummary { get; private set; }
+    public int RecoveryCount { get; private set; }
+    public float ChainRemaining01
+    {
+        get
+        {
+            if (Multiplier <= 1 || _chainTimer <= 0.0f)
+                return 0.0f;
+            float window = _chainInGrace ? ChainGraceSeconds : ChainDecayStepSeconds;
+            return Mathf.Clamp(_chainTimer / window, 0.0f, 1.0f);
+        }
+    }
 
     /// <summary>Pace checkpoint just crossed, in metres; 0 until the first split.</summary>
     public int SplitMeters => _pace.LastSplitMeters;
@@ -70,9 +81,25 @@ public partial class EndlessRoadMode : Node
     private int _sectorBonusXp;
     private int _impactsBeforePacifistCrossing;
 
+    private float _lastProgressZ;
+    private float _idleProgressSeconds;
+    private float _offDeckTimer;
+    private bool _chainInGrace;
+    private bool _playerDrivenThisRun;
+
     private const int PacifistDistanceMeters = 2500;
     private const int PackWreckerTakedowns = 2;
     private const int TenKExpressDistanceMeters = 10000;
+    private const float ChainGraceSeconds = 6.0f;
+    private const float ChainDecayStepSeconds = 2.0f;
+    private const float StallRecoverySeconds = 2.25f;
+    private const float StallMinForwardSpeed = 6.0f;
+    private const float OffDeckRecoverySeconds = 0.16f;
+    private const float RejoinBackDistance = 26.0f;
+    private const float RejoinHeight = 1.0f;
+    private const float DrivingProgressEpsilon = 0.15f;
+    private float _lastLaneX, _wrongWaySeconds, _intentTimer;
+    internal bool HasRecentInput => _intentTimer > 0;
 
     public override void _EnterTree()
     {
@@ -104,7 +131,9 @@ public partial class EndlessRoadMode : Node
             records.CabMasteryXp[Mathf.Clamp(kart.VehicleOption, 0, CabPerkRules.VehicleCount - 1)]);
         if (CabPerkRules.GrantsStartingNitrous(masteryLv))
             Boost = Mathf.Min(Settings.BoostMaxCharge, Boost + 0.35f);
-        kart.ResetForRun(new Transform3D(Basis.Identity, new Vector3(0, Settings.StartHeight, Settings.StartZ)));
+        Vector3 start = new Vector3(0, Settings.StartHeight, Settings.StartZ);
+        kart.ResetForRun(new Transform3D(Basis.Identity, start));
+        _lastProgressZ = start.Z;
         GameManager.Instance?.SetAllKartControlsEnabled(false);
         EndlessRoadChunk.ApplySectorPalette(0);
         SetState(RunState.Countdown);
@@ -121,6 +150,7 @@ public partial class EndlessRoadMode : Node
         TakedownCount = 0;
         NearMissCount = 0;
         PackTakedownCount = 0;
+        RecoveryCount = 0;
         _impactsBeforePacifistCrossing = 0;
         CurrentSector = 0;
         _sectorBonusScrap = 0.0f;
@@ -129,7 +159,10 @@ public partial class EndlessRoadMode : Node
         _pace.Reset();
         PreviousBestMeters = 0;
         DailySetPaid = false;
-        _chainTimer = _invulnerabilityTimer = 0;
+        _chainTimer = _invulnerabilityTimer = _idleProgressSeconds = _offDeckTimer = 0.0f;
+        _lastProgressZ = _lastLaneX = _wrongWaySeconds = _intentTimer = 0.0f;
+        _chainInGrace = false;
+        _playerDrivenThisRun = false;
         IsBoosting = false;
         SetState(RunState.Idle);
     }
@@ -148,6 +181,7 @@ public partial class EndlessRoadMode : Node
             bool dailySetPaid = false;
             bool saved = RunRecordManager.AwardProgression(xp, scrap, 0, TakedownCount, vehicleOpt, out var summary, records =>
             {
+                RunRecordManager.ApplyRoadScore(records, RunSeed, Score);
                 previousBest = RunRecordManager.ApplyRoadRecord(records, RunSeed, meters, _pace);
                 dailySetPaid = DailyContracts.Apply(records, DailyContracts.Today, roadMeters: (int)DistanceMeters,
                     nearMisses: NearMissCount, wrecks: TakedownCount);
@@ -162,6 +196,18 @@ public partial class EndlessRoadMode : Node
         }
         State = next;
         StateChanged?.Invoke(previous, next);
+    }
+
+    public void FinishDrive()
+    {
+        if (Health <= 0.0f || State is not (RunState.Running or RunState.ImpactRecovery))
+            return;
+
+        IsBoosting = false;
+        _chainTimer = 0.0f;
+        Multiplier = 1;
+        GameManager.Instance?.SetAllKartControlsEnabled(false);
+        SetState(RunState.GameOver);
     }
 
     /// <summary>
@@ -241,7 +287,7 @@ public partial class EndlessRoadMode : Node
             EndlessRoadChunk.ApplySectorPalette(sector);
             SectorChanged?.Invoke(sector);
         }
-        EndlessRoadStreamer.Instance?.UpdateStream(z);
+        EndlessRoadStreamer.Instance?.UpdateStream(Settings.StartZ + DistanceMeters);
 
         // Countdown and pause never reach here, so the clock runs only while driving.
         // Impact recovery still counts: the player is in the run, just not in control.
@@ -263,6 +309,8 @@ public partial class EndlessRoadMode : Node
 
     private void UpdateRunning(float dt)
     {
+        UpdateDriveState(dt);
+
         if (IsBoosting)
         {
             Boost = Mathf.Max(0, Boost - Settings.BoostConsumePerSecond * dt);
@@ -271,9 +319,193 @@ public partial class EndlessRoadMode : Node
         else
             AddBoost(Settings.BoostRechargePerSecond * dt);
 
-        _chainTimer = Mathf.Max(0.0f, _chainTimer - Settings.ChainDecayPerSecond * dt);
-        if (_chainTimer <= 0) Multiplier = 1;
+        UpdateChain(dt);
         _invulnerabilityTimer = Mathf.Max(0, _invulnerabilityTimer - dt);
+    }
+
+    private void UpdateChain(float dt)
+    {
+        if (Multiplier <= 1)
+        {
+            _chainTimer = 0.0f;
+            _chainInGrace = false;
+            return;
+        }
+
+        _chainTimer -= dt;
+        while (_chainTimer <= 0.0f && Multiplier > 1)
+        {
+            if (_chainInGrace)
+            {
+                _chainInGrace = false;
+                _chainTimer += ChainDecayStepSeconds;
+            }
+            else
+            {
+                Multiplier = Mathf.Max(1, Multiplier - 1);
+                if (Multiplier > 1)
+                    _chainTimer += ChainDecayStepSeconds;
+                else
+                {
+                    _chainTimer = 0.0f;
+                    _chainInGrace = false;
+                }
+            }
+        }
+    }
+
+    private void UpdateDriveState(float dt)
+    {
+        if (!IsInstanceValid(_kart))
+            return;
+
+        Vector3 pos = _kart.GlobalPosition;
+        bool controls = _kart.GetControlsEnabled();
+        _intentTimer = Mathf.Abs(_kart.VisualSteeringInput) > 0.1f || IsBoosting || _kart.BrakeInputActive
+            || _kart.CurrentDriftPhase != Kart.DriftPhase.None ? 1.5f : Mathf.Max(0, _intentTimer - dt);
+        bool madeProgress = pos.Z > _lastProgressZ + DrivingProgressEpsilon;
+        if (madeProgress)
+        {
+            _lastProgressZ = pos.Z;
+            _idleProgressSeconds = 0.0f;
+            if (controls)
+                _playerDrivenThisRun = true;
+        }
+        else if (controls && State == RunState.Running)
+        {
+            _idleProgressSeconds += dt;
+        }
+        else
+        {
+            _idleProgressSeconds = 0.0f;
+        }
+
+        if (pos.Y < -0.35f)
+            _offDeckTimer += dt;
+        else
+            _offDeckTimer = 0.0f;
+
+        if (pos.Y >= 0 && pos.Y <= 1.5f && _kart.LinearVelocity.Z > 8 && _kart.GlobalBasis.Z.Z > 0.7f)
+            _lastLaneX = pos.X;
+        _wrongWaySeconds = controls && (_kart.LinearVelocity.Z < -2f || _kart.GlobalBasis.Z.Z < -0.2f)
+            ? _wrongWaySeconds + dt : 0;
+        bool reversingOffCourse = _wrongWaySeconds >= 0.85f;
+        bool stalled = controls && _playerDrivenThisRun && _idleProgressSeconds >= StallRecoverySeconds
+            && _kart.LinearVelocity.Z < StallMinForwardSpeed && DistanceMeters > 4.0f;
+        bool fellOffDeck = _offDeckTimer >= OffDeckRecoverySeconds;
+
+        if (fellOffDeck || reversingOffCourse || stalled)
+            RejoinToSafeLane();
+    }
+
+    private void RejoinToSafeLane()
+    {
+        if (!IsInstanceValid(_kart))
+            return;
+
+        float rejoinZ = Mathf.Max(Settings.StartZ, Settings.StartZ + DistanceMeters - RejoinBackDistance);
+        float laneX = GetSafeLaneX(rejoinZ);
+        Vector3 pos = new Vector3(laneX, RejoinHeight, rejoinZ);
+        _kart.GlobalPosition = pos;
+        _kart.LinearVelocity = new Vector3(0.0f, 0.0f, Settings.OpeningSpeed * 0.65f);
+        _kart.AngularVelocity = Vector3.Zero;
+        _kart.Rotation = Vector3.Zero;
+        _kart.ResetPhysicsInterpolation();
+
+        _intentTimer = 0;
+        _lastProgressZ = rejoinZ;
+        _wrongWaySeconds = 0;
+        _idleProgressSeconds = 0.0f;
+        _offDeckTimer = 0.0f;
+        IsBoosting = false;
+        Multiplier = 1;
+        _chainTimer = 0.0f;
+        _chainInGrace = false;
+        _invulnerabilityTimer = Mathf.Max(_invulnerabilityTimer, 0.75f);
+        RecoveryCount++;
+        GD.Print($"Road rejoin {RecoveryCount} seed={RunSeed} time={ElapsedSeconds:F2} best={DistanceMeters:F1} pos={pos}");
+    }
+
+    private float GetSafeLaneX(float z)
+    {
+        int lanes = Mathf.Max(1, Settings.LaneCount);
+        float laneWidth = Settings.LaneWidth;
+        float centerOffset = (lanes - 1) * 0.5f;
+        int preferred = Mathf.Clamp(Mathf.RoundToInt(_lastLaneX / laneWidth + centerOffset), 0, lanes - 1);
+        bool[] blocked = new bool[lanes];
+
+        EndlessRoadStreamer streamer = EndlessRoadStreamer.Instance;
+        if (streamer != null)
+        foreach (EndlessRoadChunk chunk in streamer.ActiveChunks)
+        {
+            foreach (Node child in chunk.GetChildren())
+            {
+                if (child is EndlessRoadTraffic traffic)
+                {
+                    if (traffic.GlobalPosition.Z < z - 10f || traffic.GlobalPosition.Z > z + RejoinBackDistance + 12f)
+                        continue;
+                    int lane = Mathf.Clamp(Mathf.RoundToInt(traffic.GlobalPosition.X / laneWidth + centerOffset), 0, lanes - 1);
+                    blocked[lane] = true;
+                }
+                else if (child is EndlessRoadHazard hazard)
+                {
+                    if (hazard.GlobalPosition.Z < z - 8f || hazard.GlobalPosition.Z > z + RejoinBackDistance + 12f)
+                        continue;
+                    int lane = Mathf.Clamp(Mathf.RoundToInt(hazard.GlobalPosition.X / laneWidth + centerOffset), 0, lanes - 1);
+                    blocked[lane] = true;
+                }
+            }
+        }
+
+        if (EndlessRoadRivalDirector.Instance is { } director)
+            foreach (var rival in director.Rivals)
+                if (IsInstanceValid(rival) && Mathf.Abs(rival.GlobalPosition.Z - z) < 9)
+                    blocked[Mathf.Clamp(Mathf.RoundToInt(rival.GlobalPosition.X / laneWidth + centerOffset), 0, lanes - 1)] = true;
+        int bestLane = preferred;
+        int bestDist = int.MaxValue;
+        for (int lane = 0; lane < lanes; lane++)
+        {
+            if (blocked[lane])
+                continue;
+            int dist = Mathf.Abs(lane - preferred);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                bestLane = lane;
+            }
+        }
+
+        return (bestLane - centerOffset) * laneWidth;
+    }
+
+    internal bool CanAwardPlayerPackAction()
+    {
+        if (State != RunState.Running || Health <= 0.0f || !IsInstanceValid(_kart))
+            return false;
+        if (!_kart.GetControlsEnabled())
+            return false;
+
+        float forwardSpeed = _kart.LinearVelocity.Dot(_kart.GlobalTransform.Basis.Z);
+        bool moving = forwardSpeed >= 8.0f;
+        bool madeProgressRecently = _idleProgressSeconds <= 0.6f;
+        bool recentDodge = EndlessRoadScoreSystem.Instance?.HasRecentDodge ?? false;
+        bool recentAttack = EndlessRoadScoreSystem.Instance?.HasRecentAttack ?? false;
+        return HasRecentInput && madeProgressRecently && (recentAttack || (moving && recentDodge));
+    }
+
+    internal bool RegisterProgressScore(float minDistanceMeters = 0.0f)
+    {
+        if (State != RunState.Running || Health <= 0.0f || !IsInstanceValid(_kart))
+            return false;
+        if (!_kart.GetControlsEnabled())
+            return false;
+
+        float z = _kart.GlobalPosition.Z;
+        bool hasProgress = z >= Settings.StartZ + DistanceMeters - 0.75f && DistanceMeters >= minDistanceMeters;
+        if (!hasProgress)
+            return false;
+
+        return _kart.LinearVelocity.Z >= 3f && _idleProgressSeconds <= 0.6f;
     }
 
     public void ApplyImpact(Kart.ImpactSeverity severity)
@@ -309,18 +541,33 @@ public partial class EndlessRoadMode : Node
         IsBoosting = false;
         _stateTimer = Mathf.Max(0.45f, severity == Kart.ImpactSeverity.Crash ? 1.2f : 0.7f);
         Multiplier = Mathf.Max(1, Multiplier - 2);
-        _chainTimer = 0;
+        _chainTimer = Multiplier > 1 ? ChainDecayStepSeconds : 0;
+        _chainInGrace = false;
         SetState(RunState.ImpactRecovery);
     }
 
     public void AddScore(int basePoints)
     {
-        if (Health <= 0) return;
+        AddScoreInternal(basePoints, true);
+    }
+
+    public void AddBonusScore(int basePoints)
+    {
+        AddScoreInternal(basePoints, false);
+    }
+
+    private void AddScoreInternal(int basePoints, bool extendChain)
+    {
+        if (State != RunState.Running || Health <= 0 || basePoints <= 0) return;
         float multScale = DistrictRules.SectorScoreMultiplier(CurrentSector);
         int awarded = Mathf.RoundToInt(basePoints * Multiplier * multScale);
         Score += awarded;
+        if (!extendChain)
+            return;
+
         Multiplier = Mathf.Min(Settings.MaxMultiplier, Multiplier + 1);
-        _chainTimer = Settings.ChainWindowSeconds;
+        _chainTimer = ChainGraceSeconds;
+        _chainInGrace = true;
     }
 
     public void AddBoost(float amount)

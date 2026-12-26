@@ -87,18 +87,20 @@ public static class SkillCatalog
         int rank = Math.Max(1, playerRank);
         int shift = Math.Max(1, shiftNumber);
         int reroll = Math.Max(0, rerollCount);
+        bool atPassiveCap = ownedPassives >= MaxPassiveSkillsPerRun;
         bool pinArmorSlot0 = shift == 1
             && reroll == 0
             && !owned.Contains("armor_plating")
-            && ownedPassives < MaxPassiveSkillsPerRun;
+            && !atPassiveCap;
 
         var eligible = new List<SkillDef>(All.Length);
         for (int i = 0; i < All.Length; i++)
         {
             SkillDef skill = All[i];
-            if (skill.RequiredRank > rank)
+            if (skill.Consumable || skill.RequiredRank > rank)
                 continue;
-            if (!skill.Consumable && (owned.Contains(skill.Id) || ownedPassives >= MaxPassiveSkillsPerRun))
+            // At cap, still offer unowned passives so the player can choose a replacement.
+            if (!skill.Consumable && owned.Contains(skill.Id))
                 continue;
             if (pinArmorSlot0 && skill.Id == "armor_plating")
                 continue;
@@ -131,8 +133,6 @@ public static class SkillCatalog
         for (int i = 0; i < eligible.Count && result.Count < 3; i++)
             result.Add(eligible[i].Id);
 
-        if (result.Count < 3 && !result.Contains("nitrous_pack"))
-            result.Add("nitrous_pack");
 
         return result.ToArray();
     }

@@ -27,6 +27,7 @@ public partial class EndlessRoadScoreSystem : Node
 
     private const float DriftAwardIntervalSeconds = 1.0f;
     private const int DriftPointsPerAward = 18;
+    private const float RecentActionWindowSeconds = 1.5f;
 
     // Keep hit buffers native. These casts run manually, only while driving.
     private readonly ShapeCast3D _nearMiss = new()
@@ -36,6 +37,13 @@ public partial class EndlessRoadScoreSystem : Node
     };
     private readonly RayCast3D _draft = new() { Enabled = false, CollisionMask = uint.MaxValue };
     private float _driftAwardTimer;
+    private float _recentDodgeTimer;
+    private float _recentAttackTimer;
+
+    internal bool HasRecentDodge => _recentDodgeTimer > 0.0f;
+    internal bool HasRecentAttack => _recentAttackTimer > 0.0f;
+
+    internal void MarkRecentAttack() => _recentAttackTimer = RecentActionWindowSeconds;
 
     public override void _Ready()
     {
@@ -66,7 +74,7 @@ public partial class EndlessRoadScoreSystem : Node
 
     private void ResetDriving()
     {
-        _draftTimer = _driftAwardTimer = 0f;
+        _draftTimer = _driftAwardTimer = _recentDodgeTimer = _recentAttackTimer = 0f;
         Array.Clear(_passes);
     }
 
@@ -87,6 +95,8 @@ public partial class EndlessRoadScoreSystem : Node
         }
 
         float dt = (float)delta;
+        _recentDodgeTimer = Mathf.Max(0.0f, _recentDodgeTimer - dt);
+        _recentAttackTimer = Mathf.Max(0.0f, _recentAttackTimer - dt);
 
         // Drift tick: award on a fixed interval. The old per-frame tick was frame-rate
         // dependent and bumped the score multiplier once per frame while drifting.
@@ -96,8 +106,11 @@ public partial class EndlessRoadScoreSystem : Node
             if (_driftAwardTimer >= DriftAwardIntervalSeconds)
             {
                 _driftAwardTimer -= DriftAwardIntervalSeconds;
-                mode.AddScore(DriftPointsPerAward);
-                mode.AddBoost(mode.Settings.BoostAwardDrift);
+                if (mode.RegisterProgressScore())
+                {
+                    mode.AddScore(DriftPointsPerAward);
+                    mode.AddBoost(mode.Settings.BoostAwardDrift);
+                }
             }
         }
         else
@@ -134,8 +147,11 @@ public partial class EndlessRoadScoreSystem : Node
             _draftTimer += dt;
             if (_draftTimer >= 0.9f)
             {
-                mode.AddScore(18);
-                mode.AddBoost(mode.Settings.BoostAwardDraft);
+                if (mode.RegisterProgressScore())
+                {
+                    mode.AddScore(18);
+                    mode.AddBoost(mode.Settings.BoostAwardDraft);
+                }
                 _draftTimer -= 0.45f;
             }
         }
@@ -199,6 +215,9 @@ public partial class EndlessRoadScoreSystem : Node
 
     private void AwardNearMiss(EndlessRoadMode mode, bool right)
     {
+        if (!mode.RegisterProgressScore())
+            return;
+        if (Mathf.Abs(_kart.VisualSteeringInput) > 0.1f || mode.IsBoosting) _recentDodgeTimer = RecentActionWindowSeconds;
         int before = mode.Score;
         mode.AddScore(95);
         mode.AddBoost(mode.Settings.BoostAwardNearMiss);

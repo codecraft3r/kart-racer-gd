@@ -1,0 +1,129 @@
+namespace taxi
+
+priv const DRIVE_K_BRAKE_FORCE: f64 = 56.0
+priv const DRIVE_K_REVERSE_ACCEL: f64 = 14.08
+priv const DRIVE_K_MAX_REVERSE: f64 = 8.8
+priv const DRIVE_K_SPEED_LIMIT_APPROACH: f64 = 5.0
+priv const DRIVE_K_ROLLING_DRAG: f64 = 0.16
+priv const DRIVE_K_BOOST_CONSUME: f64 = 0.55
+priv const DRIVE_K_BOOST_SPEED_FACTOR: f64 = 1.35
+priv const DRIVE_K_BOOST_ACCEL_FACTOR: f64 = 1.6
+priv const DRIVE_K_DRIFT_STEER_THRESHOLD: f64 = 0.35
+priv const DRIVE_K_MIN_DRIFT_SPEED: f64 = 10.0
+priv const DRIVE_K_DRIFT_MAX_CHARGE_TIME: f64 = 1.8
+priv const DRIVE_K_DRIFT_EXIT_ACCEL: f64 = 5.5
+priv const DRIVE_K_STEER_RESPONSE: f64 = 11.0
+priv const DRIVE_K_STEER_RECENTER: f64 = 15.0
+priv const DRIVE_K_MIN_STEER_SPEED: f64 = 1.4
+priv const DRIVE_K_HIGH_SPEED_STEER_RETENTION: f64 = 0.72
+priv const DRIVE_K_DRIFT_STEER_BOOST: f64 = 1.32
+priv const DRIVE_K_SIDE_GRIP: f64 = 11.0
+priv const DRIVE_K_MAX_LATERAL_GRIP_ACCEL: f64 = 32.0
+priv const DRIVE_K_DRIFT_GRIP_MULT: f64 = 0.32
+priv const DRIVE_K_ROAD_OPENING_SPEED: f64 = 24.0
+priv const DRIVE_K_ROAD_MIN_SPEED: f64 = 7.0
+priv const DRIVE_K_ROAD_LATERAL_SCALE: f64 = 0.06
+priv const DRIVE_K_CITY_LATERAL_SCALE: f64 = 0.52
+priv const DRIVE_K_DRIFT_CANCEL_DECEL: f64 = 58.0
+priv const DRIVE_K_DRIFT_RELEASE_CHARGE_MIN: f64 = 0.14
+priv const DRIVE_K_DRIFT_RELEASE_BOOST_GAIN: f64 = 0.32
+priv const DRIVE_K_ROAD_YAW_CLAMP: f64 = 0.49
+priv const DRIVE_K_ROAD_YAW_APPROACH: f64 = 2.1
+priv const DRIVE_K_ROAD_YAW_TURN_SCALE: f64 = 0.16
+priv const DRIVE_K_SLIP_LIMIT: f64 = 7.0
+
+priv fn drive_sign(x: f64) -> f64 {
+    if x > 0.0 { 1.0 } else if x < 0.0 { 0.0 - 1.0 } else { 0.0 }
+}
+
+priv fn drive_max(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
+priv fn drive_min(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+priv fn drive_clamp(x: f64, lo: f64, hi: f64) -> f64 {
+    bound(x, lo, hi)
+}
+
+pub fn longitudinal(speed: f64, gas: f64, limit: f64, acceleration: f64, approach_range: f64, braking: bool) -> f64 {
+    let factor: f64 = if braking { 1.0 } else { drive_clamp((limit - speed * drive_sign(gas)) / drive_max(0.01, approach_range), 0.0, 1.0) }
+    gas * acceleration * factor
+}
+
+pub fn lateral(slip: f64, grip: f64, maximum: f64, scale: f64) -> f64 {
+    drive_clamp(0.0 - slip * grip * scale, 0.0 - maximum * scale, maximum * scale)
+}
+
+priv fn drive_yaw(input: f64, speed: f64, min_speed: f64, top_speed: f64, retention: f64, steering: f64, drift: f64, drift_boost: f64, reversing: bool) -> f64 {
+    let authority: f64 = drive_clamp(speed / min_speed, 0.0, 1.0)
+    let fade: f64 = 1.0 + (retention - 1.0) * drive_clamp(speed / top_speed, 0.0, 1.0)
+    let dir: f64 = if reversing { 0.0 - 1.0 } else { 1.0 }
+    0.0 - input * dir * steering * authority * fade * (1.0 + (drift_boost - 1.0) * drift)
+}
+
+pub fn drive(mut s: [f64], dt: f64) {
+    let road: bool = s[29] == 1.0
+    let gas_in: f64 = s[16]
+    let gas: f64 = if road && gas_in >= 0.0 { 1.0 } else { gas_in }
+    let speed: f64 = s[3]
+    let braking: bool = gas * speed < 0.0 && std.f64.abs(speed) > 1.0
+    let boost_active: bool = s[19] > 0.5 && s[7] > 0.0 && gas > 0.0
+    if boost_active && !(s[10] > 0.5) {
+        s[40] = 1.0
+    }
+    s[10] = if boost_active { 1.0 } else { 0.0 }
+    if boost_active {
+        s[7] = drive_max(0.0, s[7] - dt * DRIVE_K_BOOST_CONSUME)
+    }
+    let top: f64 = if road { if s[23] > 0.0 { s[23] } else { DRIVE_K_ROAD_OPENING_SPEED } } else { s[24] }
+    let accel: f64 = if braking { DRIVE_K_BRAKE_FORCE } else if gas > 0.0 { s[25] } else { DRIVE_K_REVERSE_ACCEL }
+    let limit: f64 = if gas < 0.0 { DRIVE_K_MAX_REVERSE } else { top * (if boost_active { DRIVE_K_BOOST_SPEED_FACTOR } else { 1.0 }) }
+    let accel_boost: f64 = if boost_active { DRIVE_K_BOOST_ACCEL_FACTOR } else { 1.0 }
+    let force: f64 = longitudinal(speed, gas, limit, accel * accel_boost, DRIVE_K_SPEED_LIMIT_APPROACH, braking)
+    s[3] = speed + dt * (force - speed * DRIVE_K_ROLLING_DRAG)
+    if road {
+        s[3] = drive_max(DRIVE_K_ROAD_MIN_SPEED, s[3])
+    }
+    let steer: f64 = s[17]
+    let drift: bool = s[18] > 0.5 && std.f64.abs(steer) > DRIVE_K_DRIFT_STEER_THRESHOLD && std.f64.abs(s[3]) > DRIVE_K_MIN_DRIFT_SPEED
+    let was_drifting: bool = s[8] > 0.5
+    let charge: f64 = s[9]
+    if !drift && was_drifting && charge > DRIVE_K_DRIFT_RELEASE_CHARGE_MIN {
+        s[3] = s[3] + charge * DRIVE_K_DRIFT_EXIT_ACCEL
+        s[7] = drive_min(1.0, s[7] + charge * DRIVE_K_DRIFT_RELEASE_BOOST_GAIN)
+        s[40] = 2.0
+    }
+    s[8] = if drift { 1.0 } else { 0.0 }
+    if drift {
+        s[9] = drive_min(1.0, charge + dt * s[27] / DRIVE_K_DRIFT_MAX_CHARGE_TIME)
+    } else {
+        s[9] = 0.0
+    }
+    if s[18] > 0.5 && !drift && !road {
+        s[3] = approach(s[3], 0.0, dt * DRIVE_K_DRIFT_CANCEL_DECEL)
+    }
+    let top_for_yaw: f64 = if road { if s[23] > 0.0 { s[23] } else { DRIVE_K_ROAD_OPENING_SPEED } } else { s[24] }
+    let drift_amount: f64 = if drift { 1.0 } else { 0.0 }
+    let reversing: bool = s[3] < 0.0 - 0.5
+    let yaw_target: f64 = drive_yaw(steer, std.f64.abs(s[3]), DRIVE_K_MIN_STEER_SPEED, top_for_yaw, DRIVE_K_HIGH_SPEED_STEER_RETENTION, s[26], drift_amount, DRIVE_K_DRIFT_STEER_BOOST, reversing)
+    let steer_rate: f64 = if std.f64.abs(steer) > 0.0 { DRIVE_K_STEER_RESPONSE } else { DRIVE_K_STEER_RECENTER }
+    s[4] = approach(s[4], yaw_target, steer_rate * dt)
+    if road {
+        s[2] = drive_clamp(approach(s[2], s[4] * DRIVE_K_ROAD_YAW_TURN_SCALE, dt * DRIVE_K_ROAD_YAW_APPROACH), 0.0 - DRIVE_K_ROAD_YAW_CLAMP, DRIVE_K_ROAD_YAW_CLAMP)
+    } else {
+        s[2] = s[2] + s[4] * dt
+    }
+    let lateral_scale: f64 = if road { DRIVE_K_ROAD_LATERAL_SCALE } else { DRIVE_K_CITY_LATERAL_SCALE }
+    let grip_mult: f64 = if drift { DRIVE_K_DRIFT_GRIP_MULT } else { 1.0 }
+    let lateral_force: f64 = lateral(s[5], DRIVE_K_SIDE_GRIP, DRIVE_K_MAX_LATERAL_GRIP_ACCEL, grip_mult)
+    let slip_next: f64 = s[5] + dt * (lateral_force - s[4] * s[3] * lateral_scale)
+    s[5] = drive_clamp(slip_next, 0.0 - DRIVE_K_SLIP_LIMIT, DRIVE_K_SLIP_LIMIT)
+    let yaw: f64 = s[2]
+    let sn: f64 = std.f64.sin(yaw)
+    let cs: f64 = std.f64.cos(yaw)
+    s[0] = s[0] + dt * (sn * s[3] + cs * s[5])
+    s[1] = s[1] + dt * (cs * s[3] - sn * s[5])
+}

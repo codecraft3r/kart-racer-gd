@@ -161,7 +161,14 @@ public partial class AudioManager : Node
     {
         if (_gameplayMix == gameplay) return;
         _gameplayMix = gameplay;
-        if (!gameplay) GameplayEnded?.Invoke();
+        if (!gameplay)
+        {
+            _meterTickCooldown = 0f;
+            _curbLatchAt = 0f;
+            _hailAt = 0f;
+            _accentAt = 0f;
+            GameplayEnded?.Invoke();
+        }
     }
 
     public void SetMusicContext(MusicContext context)
@@ -234,6 +241,9 @@ public partial class AudioManager : Node
     }
 
     public void PlayWorld(Cue cue, Vector3 position, float volumeDb = 0.0f, float pitchScale = 1.0f, float maxDistance = 80.0f)
+        => PlaySpatial(cue, position, volumeDb, pitchScale, maxDistance, 7.0f);
+
+    private void PlaySpatial(Cue cue, Vector3 position, float volumeDb, float pitchScale, float maxDistance, float unitSize)
     {
         using var perf = PerfProbe.Measure(PerfHotspot.AudioWorldOneShot);
         if (!_cues.TryGetValue(cue, out CueDefinition definition))
@@ -250,7 +260,7 @@ public partial class AudioManager : Node
         player.VolumeDb = volumeDb;
         player.PitchScale = pitchScale;
         player.MaxDistance = maxDistance;
-        player.UnitSize = 7.0f;
+        player.UnitSize = unitSize;
         player.GlobalPosition = position;
         player.Play();
     }

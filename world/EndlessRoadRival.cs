@@ -123,6 +123,9 @@ public partial class EndlessRoadRival : RigidBody3D
         float laneWidth = mode.Settings.LaneWidth;
         float roadHalf = mode.Settings.LaneCount * laneWidth * 0.5f;
 
+        if (State == RivalState.Ram && dist < 9 && Mathf.Abs(_target.VisualSteeringInput) > 0.25f)
+            EndlessRoadScoreSystem.Instance?.MarkRecentAttack();
+
         switch (State)
         {
             case RivalState.Approach:
@@ -225,27 +228,29 @@ public partial class EndlessRoadRival : RigidBody3D
             float playerSpeed = kart.LinearVelocity.Length();
             float rivalSpeed = LinearVelocity.Length();
             if (_takedownCooldown <= 0.0f &&
-                playerSpeed >= PlayerTakedownSpeed && playerSpeed > rivalSpeed + PlayerTakedownSpeedMargin)
+                EndlessRoadMode.Instance?.HasRecentInput == true && playerSpeed >= PlayerTakedownSpeed && playerSpeed > rivalSpeed + PlayerTakedownSpeedMargin)
             {
                 AwardTakedown();
                 return;
             }
 
-            // Failed ram — player gets a takedown window if rival hits barrier next.
-            EndlessRoadMode.Instance?.AddScore(120);
+            // A deliberate block can set up a pack hit. Contact alone pays nothing.
+            if (kart.LinearVelocity.Z > 5 && (Mathf.Abs(kart.VisualSteeringInput) > 0.12f ||
+                EndlessRoadMode.Instance?.IsBoosting == true))
+                EndlessRoadScoreSystem.Instance?.MarkRecentAttack();
             _ramCooldown = 3.0f;
             Transition(RivalState.Recover, 1.4f);
             AudioManager.Instance?.PlayLocal(AudioManager.Cue.CollisionMedium, -2.0f, 1.0f);
         }
         else if (body is StaticBody3D && State == RivalState.Ram && IsObstacle(body))
         {
-            // Rival ate a wall on its own ram — the player gets the takedown.
-            AwardTakedown();
+            if (EndlessRoadMode.Instance?.CanAwardPlayerPackAction() == true)
+                AwardTakedown();
+            else Transition(RivalState.Disabled, 3f);
         }
         else if (body is EndlessRoadRival other)
         {
-            // Pack-on-pack carnage. The player still gets paid, because herding the pack into
-            // itself is the point, but less than a takedown they landed themselves.
+            // An unrelated pileup still disables a rival.
             if (other.State != RivalState.Disabled &&
                 _takedownCooldown <= 0.0f &&
                 LinearVelocity.Length() + RivalTakedownSpeedMargin < other.LinearVelocity.Length())
@@ -258,14 +263,16 @@ public partial class EndlessRoadRival : RigidBody3D
     private void AwardRivalTakedown()
     {
         var mode = EndlessRoadMode.Instance;
-        if (mode != null)
+        bool credit = mode != null && mode.CanAwardPlayerPackAction() && GlobalPosition.DistanceSquaredTo(_target.GlobalPosition) < 24f * 24f;
+        if (credit)
         {
             mode.AddScore(RivalTakedownScore);
             mode.AddBoost(mode.Settings.BoostAwardTakedown * RivalTakedownBoostShare);
             mode.RecordPackTakedown();
         }
         AudioManager.Instance?.PlayLocal(AudioManager.Cue.CollisionHeavy, -4.0f, 1.05f);
-        RetroNeonCabShell.Instance?.TriggerFloatingCash("RIVAL WRECKED!", new Color(1.0f, 0.62f, 0.12f));
+        if (credit)
+            RetroNeonCabShell.Instance?.TriggerFloatingCash("RIVAL WRECKED!", new Color(1.0f, 0.62f, 0.12f));
 
         _takedownCooldown = 3.0f;
         Transition(RivalState.Disabled, 3.0f);
@@ -281,6 +288,7 @@ public partial class EndlessRoadRival : RigidBody3D
         var mode = EndlessRoadMode.Instance;
         if (mode != null)
         {
+            EndlessRoadScoreSystem.Instance?.MarkRecentAttack();
             mode.AddScore(450);
             mode.AddBoost(mode.Settings.BoostAwardTakedown);
             mode.RecordTakedown();

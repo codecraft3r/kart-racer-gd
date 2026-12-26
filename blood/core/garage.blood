@@ -1,0 +1,117 @@
+namespace taxi
+
+priv fn garage_cost(item: u32) -> f64 {
+    if item == 0 {
+        100.0
+    } else if item == 1 {
+        200.0
+    } else if item == 2 {
+        150.0
+    } else if item == 3 {
+        150.0
+    } else {
+        0.0 - 1.0
+    }
+}
+
+priv fn garage_has_item(s: [f64], item: u32) -> bool {
+    if item == 0 {
+        s[6] >= 100.0
+    } else if item == 1 {
+        s[11] >= 1.0
+    } else if item == 2 {
+        s[7] >= 1.0
+    } else if item == 3 {
+        s[12] >= 1.0
+    } else {
+        true
+    }
+}
+
+priv fn garage_apply(mut s: [f64], item: u32) {
+    if item == 0 {
+        s[6] = 100.0
+    } else if item == 1 {
+        s[11] = 1.0
+    } else if item == 2 {
+        s[7] = 1.0
+    } else if item == 3 {
+        s[12] = 1.0
+    }
+}
+
+priv fn garage_award_pit_once(mut s: [f64]) {
+    if s[65] < 1.0 {
+        s[1340] = s[1340] + s[35]
+        s[65] = 1.0
+    }
+}
+
+priv fn garage_finish_shift(mut s: [f64]) {
+    let mode = s[29]
+    if mode == 2.0 {
+        s[41] = 2.0
+    } else {
+        if s[35] >= s[34] {
+            garage_award_pit_once(mut s)
+            s[41] = 1.0
+        } else {
+            s[41] = 2.0
+        }
+    }
+}
+
+pub fn eligible(cash: f64, distance: f64, required_cash: f64, required_distance: f64) -> bool {
+    cash >= required_cash && distance >= required_distance
+}
+
+pub fn purchase(mut s: [f64], item: u32) -> bool {
+    let cost = garage_cost(item)
+    if cost < 0.0 {
+        return false
+    }
+    if garage_has_item(s, item) {
+        return false
+    }
+    if s[1340] < cost {
+        return false
+    }
+    s[1340] = s[1340] - cost
+    garage_apply(mut s, item)
+    true
+}
+
+pub fn init_clock(mut s: [f64]) {
+    s[30] = 0.0
+    s[31] = 3.0
+    s[33] = 180.0
+    let shift = s[32]
+    s[34] = 750.0 + (shift - 1.0) * 250.0
+    s[41] = 0.0
+    s[65] = 0.0
+}
+
+pub fn tick_clock(mut s: [f64], dt: f64) -> bool {
+    if s[41] != 0.0 {
+        return false
+    }
+    let mode = s[29]
+    if s[31] > 0.0 {
+        s[31] = s[31] - dt
+        if s[31] < 0.0 {
+            s[31] = 0.0
+        }
+        return false
+    }
+    s[30] = s[30] + dt
+    if mode == 1.0 {
+        return true
+    }
+    s[33] = s[33] - dt
+    if s[33] <= 0.0 {
+        s[33] = 0.0
+        garage_finish_shift(mut s)
+        return false
+    }
+    true
+}

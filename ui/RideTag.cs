@@ -134,6 +134,22 @@ internal partial class RideTag : Control
         CustomMinimumSize = new Vector2(DesignW, DesignH);
     }
 
+    internal void WarmOpening(FontFile title, FontFile body)
+    {
+        if (DisplayServer.GetName() == "headless" || title == null || body == null) return;
+        // The first passenger uses four sizes that the main menu never draws.
+        static void Warm(FontFile font, int size, string text)
+        {
+            foreach (char ch in text)
+                font.RenderGlyph(0, new Vector2I(size, 0), font.GetGlyphIndex(size, ch, 0));
+        }
+        Warm(title, TitleSize, "Harbour Centre");
+        Warm(title, TypeSize, "MINA");
+        Warm(body, FareSize, "$0123456789");
+        Warm(body, BaseSize, "BASE");
+        SetRide("Harbour Centre", "MINA", 220, title, body);
+    }
+
     internal void SetRide(string district, string kind, int baseFare, Font title, Font body)
     {
         string nextDistrict = district ?? string.Empty;

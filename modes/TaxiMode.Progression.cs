@@ -86,6 +86,7 @@ public partial class TaxiMode
         if (!Multiplayer.IsServer() || peerId != 1)
             return;
 
+        PrintDispatchReceipt(passenger.Offer, breakdown, panic);
         switch (passenger.Distance)
         {
             case GameManager.CustomerDistance.Far: _farFaresRun++; break;
@@ -97,7 +98,7 @@ public partial class TaxiMode
         if (_endlessRunActive && passenger.Archetype == GameManager.CustomerArchetype.VIP && panic < 10.0f)
             _whiteGloveVipRun++;
         if (_endlessRunActive && passenger.Distance == GameManager.CustomerDistance.Far
-            && _fareSeconds is >= 0.0 and < 22.0)
+            && _fareSeconds >= 0 && _fareSeconds < (passenger.Offer?.Seconds ?? 22))
             _speedDemonEarnedRun = true;
 
         int dIdx = Math.Clamp(passenger.DistrictIndex, 0, DistrictRules.DistrictCount - 1);
@@ -247,6 +248,17 @@ public partial class TaxiMode
             DistrictIndex = stolen.DistrictIndex,
             Position = bestPos + Vector3.Up * 0.1f
         };
+        if (DispatchEnabled && stolen.Offer is { } old)
+        {
+            var to = old.Destination;
+            if (to.DistanceTo(bestPos) < 55 || IsStopOccupied(to))
+                to = PickRandomDestination(1, old.Band);
+            rescuedZone.Offer = RouteOffer(rescuedZone.Position, to, old.Price, "RESCUE", "GEAR", "Safe stop", "rescue")
+                with { Fixed = false };
+            rescuedZone.Distance = rescuedZone.Offer.Band;
+            rescuedZone.MaxAcceptableDamage = 100;
+            AlertBannerRequested?.Invoke("RIDER SAFE  •  1.25x RESCUE AT THE CURB");
+        }
         AddChild(rescuedZone);
         _activeZones.Add(rescuedZone);
     }

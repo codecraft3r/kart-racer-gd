@@ -1,0 +1,600 @@
+namespace taxi
+
+priv fn fare_round(v: f64) -> f64 {
+    return std.f64.floor(v + 0.5)
+}
+
+priv fn fare_clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo { return lo }
+    if v > hi { return hi }
+    return v
+}
+
+priv fn fare_min(a: f64, b: f64) -> f64 {
+    if a < b { return a }
+    return b
+}
+
+priv fn fare_max(a: f64, b: f64) -> f64 {
+    if a > b { return a }
+    return b
+}
+
+
+
+
+priv fn fare_pickup_base(slot: u64) -> u64 {
+    return 120 + slot * 8
+}
+
+priv fn fare_road_x(s: [f64], col: u64) -> f64 {
+    return s[100 + col]
+}
+
+priv fn fare_road_z(s: [f64], row: u64) -> f64 {
+    return s[110 + row]
+}
+
+priv fn fare_intersection_x(s: [f64], idx: u64) -> f64 {
+    let col: u64 = idx % 7
+    return fare_road_x(s, col)
+}
+
+priv fn fare_intersection_z(s: [f64], idx: u64) -> f64 {
+    let row: u64 = idx / 7
+    return fare_road_z(s, row)
+}
+
+priv fn fare_load_time(archetype: f64, group: f64) -> f64 {
+    if archetype == 1.0 { return 2.0 }
+    if archetype == 2.0 { return 1.0 }
+    if archetype == 3.0 { return 2.5 }
+    return 1.0 + group * 0.5
+}
+
+priv fn fare_max_damage(distance: f64, archetype: f64) -> f64 {
+    if archetype == 1.0 { return 25.0 }
+    if archetype == 2.0 { return 70.0 }
+    if distance >= 2.0 { return 30.0 }
+    if distance >= 1.0 { return 50.0 }
+    return 80.0
+}
+
+priv fn fare_distance_from_origin(x: f64, z: f64) -> f64 {
+    let d: f64 = gap(x, z, 0.0, 0.0)
+    if d >= 125.0 { return 2.0 }
+    if d >= 90.0 { return 1.0 }
+    return 0.0
+}
+
+priv fn fare_rand_int(mut s: [f64], min: f64, max: f64) -> f64 {
+    let span: f64 = max - min + 1.0
+    let r: f64 = random(mut s)
+    let pick: f64 = std.f64.floor(r * span)
+    if pick >= span { return max }
+    return min + pick
+}
+
+priv fn fare_is_duplicate_pickup(s: [f64], x: f64, z: f64, skip_slot: u64) -> bool {
+    for i in 0..5 {
+        if i != skip_slot {
+            let base: u64 = fare_pickup_base(i)
+            if s[base] > 0.0 {
+                if std.f64.abs(s[base + 1] - x) < 0.5 {
+                    if std.f64.abs(s[base + 2] - z) < 0.5 {
+                        return true
+                    }
+                }
+            }
+        }
+    }
+    return false
+}
+
+priv fn fare_is_active_dropoff(s: [f64], x: f64, z: f64) -> bool {
+    if s[48] > 0.0 {
+        if std.f64.abs(s[49] - x) < 0.5 {
+            if std.f64.abs(s[50] - z) < 0.5 {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+priv fn fare_is_boarding_pickup(s: [f64], x: f64, z: f64) -> bool {
+    if s[47] > 0.0 {
+        let bid: f64 = s[47]
+        for i in 0..5 {
+            let base: u64 = fare_pickup_base(i)
+            if s[base] == bid {
+                if std.f64.abs(s[base + 1] - x) < 0.5 {
+                    if std.f64.abs(s[base + 2] - z) < 0.5 {
+                        return true
+                    }
+                }
+            }
+        }
+    }
+    return false
+}
+
+priv fn fare_pick_spawn_index(mut s: [f64], skip_slot: u64) -> u64 {
+    let tries: u64 = 24
+    for t in 0..tries {
+        let idx: u64 = fare_rand_int(mut s, 0.0, 34.0).to_u64()
+        let x: f64 = fare_intersection_x(s, idx)
+        let z: f64 = fare_intersection_z(s, idx)
+        let origin: f64 = gap(x, z, 0.0, 0.0)
+        if origin >= 35.0 {
+            if fare_is_duplicate_pickup(s, x, z, skip_slot) == false {
+                if fare_is_active_dropoff(s, x, z) == false {
+                    return idx
+                }
+            }
+        }
+    }
+    for idx in 0..35 {
+        let x: f64 = fare_intersection_x(s, idx)
+        let z: f64 = fare_intersection_z(s, idx)
+        if fare_is_duplicate_pickup(s, x, z, skip_slot) == false {
+            if fare_is_active_dropoff(s, x, z) == false {
+                return idx
+            }
+        }
+    }
+    return fare_rand_int(mut s, 0.0, 34.0).to_u64()
+}
+
+priv fn fare_distance_range_min(distance_class: f64) -> f64 {
+    if distance_class >= 2.0 { return 175.0 }
+    if distance_class >= 1.0 { return 85.0 }
+    return 35.0
+}
+
+priv fn fare_distance_range_max(distance_class: f64) -> f64 {
+    if distance_class >= 2.0 { return 500.0 }
+    if distance_class >= 1.0 { return 175.0 }
+    return 85.0
+}
+
+priv fn fare_pick_dropoff_index(mut s: [f64], from_x: f64, from_z: f64, distance_class: f64) -> u64 {
+    let min_r: f64 = fare_distance_range_min(distance_class)
+    let max_r: f64 = fare_distance_range_max(distance_class)
+    let count: u64 = 0
+    for idx in 0..35 {
+        let x: f64 = fare_intersection_x(s, idx)
+        let z: f64 = fare_intersection_z(s, idx)
+        let d: f64 = gap(x, z, from_x, from_z)
+        if d >= min_r {
+            if d <= max_r {
+                if fare_is_duplicate_pickup(s, x, z, 99) == false {
+                    count = count + 1
+                }
+            }
+        }
+    }
+    if count > 0 {
+        let pick_n: u64 = fare_rand_int(mut s, 0.0, (count - 1).to_f64()).to_u64()
+        let seen: u64 = 0
+        for idx in 0..35 {
+            let x: f64 = fare_intersection_x(s, idx)
+            let z: f64 = fare_intersection_z(s, idx)
+            let d: f64 = gap(x, z, from_x, from_z)
+            if d >= min_r {
+                if d <= max_r {
+                    if fare_is_duplicate_pickup(s, x, z, 99) == false {
+                        if seen == pick_n { return idx }
+                        seen = seen + 1
+                    }
+                }
+            }
+        }
+    }
+    let count2: u64 = 0
+    for idx in 0..35 {
+        let x: f64 = fare_intersection_x(s, idx)
+        let z: f64 = fare_intersection_z(s, idx)
+        if fare_is_duplicate_pickup(s, x, z, 99) == false {
+            let d: f64 = gap(x, z, from_x, from_z)
+            if d >= 20.0 { count2 = count2 + 1 }
+        }
+    }
+    if count2 > 0 {
+        let pick_n2: u64 = fare_rand_int(mut s, 0.0, (count2 - 1).to_f64()).to_u64()
+        let seen2: u64 = 0
+        for idx in 0..35 {
+            let x: f64 = fare_intersection_x(s, idx)
+            let z: f64 = fare_intersection_z(s, idx)
+            if fare_is_duplicate_pickup(s, x, z, 99) == false {
+                let d: f64 = gap(x, z, from_x, from_z)
+                if d >= 20.0 {
+                    if seen2 == pick_n2 { return idx }
+                    seen2 = seen2 + 1
+                }
+            }
+        }
+    }
+    return fare_rand_int(mut s, 0.0, 34.0).to_u64()
+}
+
+priv fn fare_make_pickup(mut s: [f64], slot: u64) {
+    let idx: u64 = fare_pick_spawn_index(mut s, slot)
+    let x: f64 = fare_intersection_x(s, idx)
+    let z: f64 = fare_intersection_z(s, idx)
+    let dclass: f64 = fare_distance_from_origin(x, z)
+    let group: f64 = fare_rand_int(mut s, 1.0, 3.0)
+    let archetype: f64 = 0.0
+    let roll: f64 = random(mut s)
+    if dclass >= 2.0 { archetype = 1.0 }
+    if archetype == 0.0 {
+        if roll < 0.25 { archetype = 1.0 }
+        if roll >= 0.25 {
+            if roll < 0.55 { archetype = 2.0 }
+            if roll >= 0.55 {
+                if group >= 2.0 { archetype = 3.0 }
+                if group < 2.0 {
+                    if roll < 0.80 { archetype = 3.0 }
+                }
+            }
+        }
+    }
+    let group2: f64 = group
+    if archetype == 3.0 {
+        if group2 < 2.0 { group2 = 2.0 }
+    }
+    let base: u64 = fare_pickup_base(slot)
+    s[55] = s[55] + 1.0
+    s[base] = s[55]
+    s[base + 1] = x
+    s[base + 2] = z
+    s[base + 3] = dclass
+    s[base + 4] = group2
+    s[base + 5] = archetype
+    s[base + 6] = fare_load_time(archetype, group2)
+    s[base + 7] = 0.0
+}
+
+pub fn payout(distance: f64, passengers: f64, tip: f64, panic: f64, vip: bool, thrill: bool) -> f64 {
+    let base_fare: f64 = 50.0
+    if distance == 1.0 { base_fare = 150.0 }
+    if distance == 2.0 { base_fare = 300.0 }
+    let gross: f64 = fare_round(base_fare * passengers)
+    let clean: f64 = 0.0
+    if panic < 25.0 {
+        clean = fare_round(gross * 0.1)
+    }
+    let deduction: f64 = fare_round(gross * 0.4 * (panic / 100.0))
+    let gross2: f64 = gross
+    if vip { gross2 = fare_round(gross * 1.5) }
+    let total_tip: f64 = std.f64.floor(tip)
+    if thrill {
+        total_tip = total_tip * 2.0
+    }
+    let total: f64 = gross2 + clean + total_tip - deduction
+    if total < 10.0 { return 10.0 }
+    return total
+}
+
+pub fn populate_fares(mut s: [f64]) {
+    for i in 0..5 {
+        let base: u64 = fare_pickup_base(i)
+        if s[base] <= 0.0 {
+            fare_make_pickup(mut s, i)
+        }
+    }
+}
+
+priv fn fare_clear_active(mut s: [f64]) {
+    s[44] = 0.0
+    s[45] = 0.0
+    s[46] = 0.0
+    s[47] = 0.0
+    s[48] = 0.0
+    s[49] = 0.0
+    s[50] = 0.0
+    s[51] = 0.0
+    s[52] = 0.0
+    s[53] = 0.0
+    s[54] = 0.0
+    s[60] = 0.0
+    s[57] = 0.0
+    s[58] = 0.0
+    s[59] = 0.0
+}
+
+priv fn fare_clear_boarding(mut s: [f64]) {
+    s[46] = 0.0
+    s[47] = 0.0
+    s[60] = 0.0
+}
+
+priv fn fare_find_pickup_slot_by_id(s: [f64], id: f64) -> u64 {
+    if id <= 0.0 { return 99 }
+    for i in 0..5 {
+        let base: u64 = fare_pickup_base(i)
+        if s[base] == id { return i }
+    }
+    return 99
+}
+
+priv fn fare_nearest_pickup_slot(s: [f64]) -> u64 {
+    let best: u64 = 99
+    let best_d: f64 = 999999.0
+    let px: f64 = s[0]
+    let pz: f64 = s[1]
+    for i in 0..5 {
+        let base: u64 = fare_pickup_base(i)
+        if s[base] > 0.0 {
+            let d: f64 = gap(px, pz, s[base + 1], s[base + 2])
+            if d < best_d {
+                best_d = d
+                best = i
+            }
+        }
+    }
+    return best
+}
+
+priv fn fare_apply_panic_tick(mut s: [f64], dt: f64) {
+    let panic: f64 = s[44]
+    let panic2: f64 = fare_max(0.0, panic - 4.0 * dt)
+    let damp: f64 = s[28]
+    let spike: f64 = s[56]
+    let panic3: f64 = panic2
+    if spike > 0.0 {
+        panic3 = fare_min(100.0, panic3 + spike)
+        s[56] = 0.0
+    }
+    let panic4: f64 = panic3
+    if s[48] > 0.0 {
+        if s[8] > 0.5 {
+            panic4 = fare_min(100.0, panic4 + 12.0 * dt * damp)
+            s[45] = s[45] + dt * 8.0
+        }
+    }
+    let panic5: f64 = panic4
+    if s[48] <= 0.0 {
+        panic5 = fare_max(0.0, panic5 - 4.0 * dt * 0.5)
+    }
+    s[44] = fare_clamp(panic5, 0.0, 100.0)
+}
+
+priv fn fare_bailout(mut s: [f64]) {
+    s[40] = 8.0
+    let keep_panic: f64 = 35.0
+    s[44] = keep_panic
+    s[45] = 0.0
+    s[46] = 0.0
+    s[47] = 0.0
+    s[48] = 0.0
+    s[49] = 0.0
+    s[50] = 0.0
+    s[51] = 0.0
+    s[52] = 0.0
+    s[53] = 0.0
+    s[54] = 0.0
+    s[60] = 0.0
+    s[57] = 0.0
+    s[58] = 0.0
+    s[59] = 0.0
+}
+
+priv fn fare_award(mut s: [f64]) {
+    let distance: f64 = s[51]
+    let passengers: f64 = s[52]
+    let tip: f64 = s[45]
+    let panic: f64 = s[44]
+    let vip: bool = s[53] == 1.0
+    let thrill: bool = s[53] == 2.0
+    let amount: f64 = payout(distance, passengers, tip, panic, vip, thrill)
+    s[42] = amount
+    s[35] = s[35] + amount
+    s[36] = s[36] + amount
+    s[37] = s[37] + amount
+    s[40] = 7.0
+    fare_clear_active(mut s)
+}
+
+priv fn fare_update_preview(mut s: [f64]) {
+    if s[48] > 0.0 {
+        let distance: f64 = s[51]
+        let passengers: f64 = s[52]
+        let tip: f64 = s[45]
+        let panic: f64 = s[44]
+        let vip: bool = s[53] == 1.0
+        let thrill: bool = s[53] == 2.0
+        s[54] = payout(distance, passengers, tip, panic, vip, thrill)
+        return
+    }
+    if s[47] > 0.0 {
+        let slot: u64 = fare_find_pickup_slot_by_id(s, s[47])
+        if slot != 99 {
+            let base: u64 = fare_pickup_base(slot)
+            let distance2: f64 = s[base + 3]
+            let passengers2: f64 = s[base + 4]
+            let tip2: f64 = s[45]
+            let panic2: f64 = s[44]
+            let vip2: bool = s[base + 5] == 1.0
+            let thrill2: bool = s[base + 5] == 2.0
+            s[54] = payout(distance2, passengers2, tip2, panic2, vip2, thrill2)
+            return
+        }
+    }
+    s[54] = 0.0
+}
+
+priv fn fare_begin_boarding(mut s: [f64], pickup_id: f64) {
+    s[47] = pickup_id
+    s[46] = 0.0
+    s[60] = 0.0
+    s[40] = 5.0
+}
+
+priv fn fare_complete_boarding(mut s: [f64], slot: u64) {
+    let base: u64 = fare_pickup_base(slot)
+    let pickup_id: f64 = s[base]
+    let px: f64 = s[base + 1]
+    let pz: f64 = s[base + 2]
+    let dclass: f64 = s[base + 3]
+    let group: f64 = s[base + 4]
+    let archetype: f64 = s[base + 5]
+    let drop_idx: u64 = fare_pick_dropoff_index(mut s, px, pz, dclass)
+    let dx: f64 = fare_intersection_x(s, drop_idx)
+    let dz: f64 = fare_intersection_z(s, drop_idx)
+    s[48] = pickup_id
+    s[49] = dx
+    s[50] = dz
+    s[51] = dclass
+    s[52] = group
+    s[53] = archetype
+    s[45] = 0.0
+    s[44] = fare_clamp(s[44], 0.0, 100.0)
+    s[46] = 0.0
+    s[47] = 0.0
+    s[60] = 0.0
+    s[57] = dx
+    s[58] = dz
+    s[59] = 2.0
+    s[40] = 6.0
+    s[base] = 0.0
+    s[base + 1] = 0.0
+    s[base + 2] = 0.0
+    s[base + 3] = 0.0
+    s[base + 4] = 0.0
+    s[base + 5] = 0.0
+    s[base + 6] = 0.0
+    s[base + 7] = 0.0
+    populate_fares(mut s)
+}
+
+pub fn tick_fare(mut s: [f64], dt: f64) {
+    if dt <= 0.0 { return }
+    populate_fares(mut s)
+
+    let speed: f64 = std.f64.abs(s[3])
+    let px: f64 = s[0]
+    let pz: f64 = s[1]
+
+    if s[48] > 0.0 {
+        fare_apply_panic_tick(mut s, dt)
+        if s[44] >= 100.0 {
+            fare_bailout(mut s)
+            populate_fares(mut s)
+            s[59] = 0.0
+            return
+        }
+        let dx: f64 = s[49]
+        let dz: f64 = s[50]
+        let d: f64 = gap(px, pz, dx, dz)
+        s[57] = dx
+        s[58] = dz
+        s[59] = 2.0
+        if d <= 6.0 {
+            if speed <= 2.2 {
+                s[46] = s[46] + dt
+                if s[46] >= 0.5 {
+                    fare_award(mut s)
+                    populate_fares(mut s)
+                }
+            }
+            if speed > 2.2 {
+                s[46] = 0.0
+            }
+        }
+        if d > 6.0 {
+            s[46] = 0.0
+        }
+        fare_update_preview(mut s)
+        if s[48] <= 0.0 {
+            let nearest_after: u64 = fare_nearest_pickup_slot(s)
+            if nearest_after != 99 {
+                let b2: u64 = fare_pickup_base(nearest_after)
+                s[57] = s[b2 + 1]
+                s[58] = s[b2 + 2]
+                s[59] = 1.0
+            }
+            if nearest_after == 99 {
+                s[57] = 0.0
+                s[58] = 0.0
+                s[59] = 0.0
+            }
+        }
+        return
+    }
+
+    if s[56] > 0.0 {
+        s[56] = 0.0
+    }
+
+    let boarding_id: f64 = s[47]
+    if boarding_id > 0.0 {
+        let slot: u64 = fare_find_pickup_slot_by_id(s, boarding_id)
+        if slot == 99 {
+            fare_clear_boarding(mut s)
+        }
+        if slot != 99 {
+            let base: u64 = fare_pickup_base(slot)
+            let bx: f64 = s[base + 1]
+            let bz: f64 = s[base + 2]
+            let d: f64 = gap(px, pz, bx, bz)
+            let load_time: f64 = fare_load_time(s[base + 5], s[base + 4])
+            s[57] = bx
+            s[58] = bz
+            s[59] = 1.0
+            if d <= 5.0 {
+                if speed < 0.8 {
+                    s[46] = s[46] + dt
+                    if s[46] > load_time { s[46] = load_time }
+                    s[60] = fare_clamp(s[46] / fare_max(0.01, load_time), 0.0, 1.0)
+                    if s[46] >= load_time {
+                        fare_complete_boarding(mut s, slot)
+                        fare_update_preview(mut s)
+                        return
+                    }
+                }
+                if speed >= 0.8 {
+                    s[46] = fare_max(0.0, s[46] - dt * 2.0)
+                    s[60] = fare_clamp(s[46] / fare_max(0.01, load_time), 0.0, 1.0)
+                    if s[46] <= 0.0 { fare_clear_boarding(mut s) }
+                }
+            }
+            if d > 5.0 {
+                s[46] = fare_max(0.0, s[46] - dt * 2.0)
+                s[60] = fare_clamp(s[46] / fare_max(0.01, load_time), 0.0, 1.0)
+                if s[46] <= 0.0 { fare_clear_boarding(mut s) }
+            }
+            fare_update_preview(mut s)
+            return
+        }
+    }
+
+    let nearest: u64 = fare_nearest_pickup_slot(s)
+    if nearest == 99 {
+        s[54] = 0.0
+        s[57] = 0.0
+        s[58] = 0.0
+        s[59] = 0.0
+        return
+    }
+    let base: u64 = fare_pickup_base(nearest)
+    let tx: f64 = s[base + 1]
+    let tz: f64 = s[base + 2]
+    let td: f64 = gap(px, pz, tx, tz)
+    s[57] = tx
+    s[58] = tz
+    s[59] = 1.0
+    s[54] = 0.0
+    if td <= 5.0 {
+        if speed < 0.8 {
+            fare_begin_boarding(mut s, s[base])
+            s[46] = fare_min(dt, fare_load_time(s[base + 5], s[base + 4]))
+            let load_time2: f64 = fare_load_time(s[base + 5], s[base + 4])
+            s[60] = fare_clamp(s[46] / fare_max(0.01, load_time2), 0.0, 1.0)
+            if s[46] >= load_time2 {
+                fare_complete_boarding(mut s, nearest)
+            }
+            fare_update_preview(mut s)
+        }
+    }
+}

@@ -1,0 +1,101 @@
+namespace taxi
+
+// Slots 6..13 hold target id, target x/z, dwell, quoted fare, preferred axis,
+// respawn timer and arrival state. Negative id means a passenger is on board.
+priv fn spawn_rival(mut s: [f64], i: u64) {
+    let b: u64 = 160 + i * 20
+    s[b] = s[100 + (i * 5 + 2) % 7]
+    s[b + 1] = s[110 + (i * 3 + 3) % 5]
+    s[b + 2] = 0.0
+    s[b + 3] = 0.0
+    s[b + 4] = 100.0
+    for j in 6..20 { s[b + j] = 0.0 }
+    s[b + 11] = (i % 2).to_f64()
+}
+
+pub fn init_rivals(mut s: [f64]) {
+    for i in 0..s[38].to_u64() { spawn_rival(mut s, i) }
+}
+
+priv fn seek_fare(mut s: [f64], b: u64) {
+    let best = 9999.0
+    for i in 0..5 {
+        let p: u64 = 120 + i * 8
+        if s[p] == 0.0 || s[p] == s[47] { continue }
+        let d = std.f64.abs(s[p + 1] - s[b]) + std.f64.abs(s[p + 2] - s[b + 1])
+        for j in 0..s[38].to_u64() {
+            if s[166 + j * 20] == s[p] { d += 120.0 }
+        }
+        if d < best {
+            s[b + 6] = s[p]
+            s[b + 7] = s[p + 1]
+            s[b + 8] = s[p + 2]
+            s[b + 9] = s[p + 6]
+            best = d
+        }
+    }
+}
+
+priv fn arrival(mut s: [f64], b: u64) {
+    if s[b + 6] < 0.0 {
+        s[b + 5] += s[b + 10]
+        s[b + 6] = 0.0
+        return
+    }
+    for i in 0..5 {
+        let p: u64 = 120 + i * 8
+        if s[p] != s[b + 6] || s[p] == s[47] { continue }
+        s[b + 10] = payout(s[p + 3], s[p + 4], 0.0, 15.0, s[p + 5] == 1.0, false)
+        s[p] = 0.0
+        populate_fares(mut s)
+        s[b + 6] = -1.0
+        s[b + 9] = 0.5
+        let best = 0.0
+        for j in 0..3 {
+            let x = s[100 + (random(mut s) * 7.0).to_u64()]
+            let z = s[110 + (random(mut s) * 5.0).to_u64()]
+            let d = gap(s[b], s[b + 1], x, z)
+            if d > best {
+                best = d
+                s[b + 7] = x
+                s[b + 8] = z
+            }
+        }
+        s[b + 11] = 1.0 - s[b + 11]
+        return
+    }
+    s[b + 6] = 0.0
+}
+
+pub fn tick_rivals(mut s: [f64], dt: f64) {
+    for i in 0..s[38].to_u64() {
+        let b: u64 = 160 + i * 20
+        if s[b + 4] <= 0.0 {
+            s[b + 3] = 0.0
+            s[b + 12] += dt
+            if s[b + 12] >= 3.0 { spawn_rival(mut s, i) }
+            continue
+        }
+        if s[b + 6] == 0.0 { seek_fare(mut s, b) }
+        if s[b + 6] == 0.0 { continue }
+        let dx = s[b + 7] - s[b]
+        let dz = s[b + 8] - s[b + 1]
+        if std.f64.abs(dx) + std.f64.abs(dz) < 0.001 {
+            s[b + 3] = 0.0
+            s[b + 9] -= dt
+            if s[b + 9] <= 0.0 { arrival(mut s, b) }
+            continue
+        }
+        let lateral = dx != 0.0 && (dz == 0.0 || s[b + 11] > 0.0)
+        let a = if lateral { std.f64.atan2(dx, 0.0) } else { std.f64.atan2(0.0, dz) }
+        let heading = a - s[b + 2]
+        let turn = std.f64.atan2(std.f64.sin(heading), std.f64.cos(heading))
+        s[b + 2] += bound(turn, -4.2 * dt, 4.2 * dt)
+        let left = if lateral { std.f64.abs(dx) } else { std.f64.abs(dz) }
+        let pace = 14.5 + i.to_f64() * 0.7 + bound((s[35] - s[b + 5]) * 0.003, -2.5, 3.0)
+        let target = if std.f64.abs(turn) > 0.65 { 0.0 } else { bound(left * 2.2, 3.0, pace) }
+        s[b + 3] = approach(s[b + 3], target, 20.0 * dt)
+        let k: u64 = if lateral { 0 } else { 1 }
+        s[b + k] = approach(s[b + k], s[b + k + 7], s[b + 3] * dt)
+    }
+}

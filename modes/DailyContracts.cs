@@ -3,6 +3,9 @@ using System;
 /// <summary>Three UTC-day contracts shared by city shifts and highway runs.</summary>
 public static class DailyContracts
 {
+    // Small clearly labeled set bonus: paid once when the full daily set is completed.
+    public const int SetBonusScrap = 25;
+
     public static int Today
     {
         get
@@ -16,6 +19,7 @@ public static class DailyContracts
 
     // Deltas come from the same banking points as Dispatch XP. A cleared shift is
     // a milestone, not a delta. Replaying shift one cannot clear the shift-two task.
+    // Returns true only when the full set just became paid (set bonus moment).
     public static bool Apply(RunRecordManager.RunRecordData data, int seed,
         int fares = 0, int outerFares = 0, int wrecks = 0, int roadMeters = 0,
         int nearMisses = 0, int clearedShift = 0)
@@ -26,6 +30,7 @@ public static class DailyContracts
         {
             data.DailyContractSeed = seed;
             data.DailyContractProgress = new int[indices.Length];
+            data.DailyContractClaimed = new bool[indices.Length];
             data.DailyContractRewardClaimed = false;
         }
 
@@ -35,7 +40,26 @@ public static class DailyContracts
             Array.Resize(ref progress, indices.Length);
             data.DailyContractProgress = progress;
         }
+        bool[] claimed = data.DailyContractClaimed;
+        if (claimed?.Length != indices.Length)
+        {
+            Array.Resize(ref claimed, indices.Length);
+            data.DailyContractClaimed = claimed;
+        }
 
+        // Migration safety: older records used only the whole-set flag. Mark completed jobs as
+        // claimed so they are never paid twice; leave incomplete jobs claimable.
+        if (data.DailyContractRewardClaimed)
+        {
+            for (int i = 0; i < indices.Length; i++)
+            {
+                int target = AchievementCatalog.DailyTemplates[indices[i]].Target;
+                if (progress[i] >= target)
+                    claimed[i] = true;
+            }
+        }
+
+        bool paidAny = false;
         bool complete = true;
         for (int i = 0; i < indices.Length; i++)
         {
@@ -52,22 +76,42 @@ public static class DailyContracts
             };
             int prior = Math.Clamp(progress[i], 0, job.Target);
             progress[i] = prior + Math.Clamp(delta, 0, job.Target - prior);
-            complete &= progress[i] >= job.Target;
+
+            if (progress[i] >= job.Target && !claimed[i])
+            {
+                PayJob(data, seed, job);
+                claimed[i] = true;
+                paidAny = true;
+            }
+            complete &= claimed[i] && progress[i] >= job.Target;
         }
 
-        if (!complete || data.DailyContractRewardClaimed) return false;
-        data.DailyContractRewardClaimed = true;
-        foreach (int index in indices)
+        bool setJustPaid = false;
+        if (complete && !data.DailyContractRewardClaimed)
         {
-            var job = AchievementCatalog.DailyTemplates[index];
-            data.DispatchXp += job.XpReward;
-            data.Scrap += job.ScrapReward;
-            data.NeonCells += job.NeonReward;
-            data.ContrabandTech += job.TechReward;
-            if (job.GrantsDropRoll)
-                RunRecordManager.ApplyCosmeticDrop(data, seed);
+            data.DailyContractRewardClaimed = true;
+            data.Scrap += SetBonusScrap;
+            paidAny = true;
+            setJustPaid = true;
         }
-        data.DispatchRank = ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp);
-        return true;
+        else if (complete)
+        {
+            data.DailyContractRewardClaimed = true;
+        }
+
+        if (paidAny)
+            data.DispatchRank = ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp);
+
+        return setJustPaid;
+    }
+
+    private static void PayJob(RunRecordManager.RunRecordData data, int seed, AchievementCatalog.DailyTemplate job)
+    {
+        data.DispatchXp += job.XpReward;
+        data.Scrap += job.ScrapReward;
+        data.NeonCells += job.NeonReward;
+        data.ContrabandTech += job.TechReward;
+        if (job.GrantsDropRoll)
+            RunRecordManager.ApplyCosmeticDrop(data, seed);
     }
 }

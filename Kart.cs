@@ -238,6 +238,14 @@ public partial class Kart : RigidBody3D
         }
 
         AlignVisualsWithGround((float)delta);
+        if (IsLocalPlayer && !IsAI)
+        {
+            var dispatch = TaxiMode.Instance;
+            bool story = dispatch?.DispatchEnabled == true;
+            ShowArenaPass(story && dispatch.BackstagePass);
+            if (story && dispatch.ActiveRequest == "COFFEE" && _passengerCabinVisual is PassengerActor passenger)
+                passenger.Brace(dispatch.RequestState == "OFFERED" ? -AngularVelocity.Y * .08f : 0);
+        }
 
         if (IsLocalPlayer && ActivePassenger.HasValue && PanicMeter >= 75.0f)
         {
@@ -1228,7 +1236,7 @@ public partial class Kart : RigidBody3D
         HasMeterHustleActive = GameManager.Instance?.ConsumeMeterHustleBonus(OwnerPeerId) ?? false;
         CancelDriftReward();
         CreateCabinPassenger(data);
-        if (HasMeterHustleActive)
+        if (HasMeterHustleActive && TaxiMode.Instance?.DispatchEnabled != true)
             TriggerSpeechBubble("METER HUSTLE +15%!");
         if (Multiplayer.IsServer())
         {
@@ -1496,6 +1504,7 @@ public partial class Kart : RigidBody3D
             return;
 
         _lastShotMs = now;
+        if (OwnerPeerId == 1) TaxiMode.Instance?.FiredInCab();
 
         if (weapon.Class == GameManager.WeaponClass.Rocket)
         {

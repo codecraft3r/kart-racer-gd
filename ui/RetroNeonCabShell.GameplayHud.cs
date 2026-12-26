@@ -311,6 +311,8 @@ public partial class RetroNeonCabShell
         _rideTag = new RideTag { Name = "RideTag", Visible = false };
         AnchorTopRight(_rideTag, 24, 105, 408, 90);
         screen.AddChild(_rideTag);
+        _rideTag.WarmOpening(_arcade, _condensed);
+        BuildDispatchHud(screen);
 
         return screen;
     }
@@ -319,6 +321,11 @@ public partial class RetroNeonCabShell
     {
         _displayedSplit = 0;
         _paceLabel.Visible = false;
+        _service.Visible = _dispatchLine.Visible = _chainArc.Visible = _panicLimit.Visible = false;
+        _focusedRide = null;
+        _shownRejoins = 0;
+        _rejoinUntil = 0;
+        _retiring = false;
         _cachedScore = _cachedMult = _cachedHealth = _cachedBoostPct = _cachedDist = int.MinValue;
         _cachedCountdownSec = _cachedTimerSec = _cachedRank = _cachedRankTotal = int.MinValue;
         _cachedObjectiveDistance = int.MinValue;
@@ -336,6 +343,8 @@ public partial class RetroNeonCabShell
         _panicBar.Visible = OnHighway;
         if (OnHighway)
         {
+            _dispatchLine.Text = RoadTargetText(EndlessRoadMode.Instance);
+            _dispatchLine.Visible = true;
             _panicBar.Value = 100;
             _panicFill.BgColor = Hex("79f5fa");
         }
@@ -392,6 +401,8 @@ public partial class RetroNeonCabShell
         {
             var erMode = EndlessRoadMode.Instance;
             _slipstream.SetActive(erMode.IsBoosting && !_reducedMotion);
+            string targetText = RoadTargetText(erMode);
+            if (_dispatchLine.Text != targetText) _dispatchLine.Text = targetText;
             int scoreER = erMode.Score;
             int multER = erMode.Multiplier;
             int healthER = Mathf.RoundToInt(erMode.Health);
@@ -399,6 +410,13 @@ public partial class RetroNeonCabShell
             _digitalSpeed.SetBoost(boostPctER * .01f);
             int distER = Mathf.RoundToInt(erMode.DistanceMeters);
             var erState = erMode.State;
+            _chainArc.Visible = multER > 1;
+            _chainArc.Value = erMode.ChainRemaining01;
+            if (erMode.RecoveryCount != _shownRejoins)
+            {
+                _shownRejoins = erMode.RecoveryCount;
+                _rejoinUntil = erMode.ElapsedSeconds + 2;
+            }
             if (erMode.SplitMeters > _displayedSplit)
             {
                 _displayedSplit = erMode.SplitMeters;
@@ -476,10 +494,12 @@ public partial class RetroNeonCabShell
                 EndlessRoadMode.RunState.Countdown => "HOLD YOUR LANE",
                 EndlessRoadMode.RunState.GameOver => "WRECKED",
                 EndlessRoadMode.RunState.ImpactRecovery => "IMPACT",
+                _ when erMode.ElapsedSeconds < _rejoinUntil => "REJOINED  /  CHAIN RESET",
                 _ when healthER <= 30 => "HP CRITICAL",
                 _ when erMode.IsBoosting => "BOOSTING",
                 _ when EndlessRoadScoreSystem.Instance?.IsDrafting == true => "DRAFTING",
                 _ when _kart?.CurrentDriftPhase == Kart.DriftPhase.Holding => "DRIFTING",
+                _ when distER < 240 => "PASS CLOSE  /  BOOST OUT",
                 _ when boostPctER >= 100 => "BOOST READY",
                 _ => "DRAFT FOR BOOST"
             };
@@ -648,6 +668,7 @@ public partial class RetroNeonCabShell
                     ShowReward($"+${payout.FinalPayout} FARE PAID!", Hex("00ff88"), pulseFare: true);
                 string receipt = $"BASE ${payout.BaseFare}";
                 if (payout.CleanDrivingBonus > 0) receipt += $"   CLEAN +${payout.CleanDrivingBonus}";
+                if (payout.ServiceTip > 0) receipt += $"   REQUEST +${payout.ServiceTip}";
                 if (payout.StyleTip > 0) receipt += $"   STYLE +${payout.StyleTip}";
                 if (payout.PanicDeduction > 0) receipt += $"   PANIC -${payout.PanicDeduction}";
                 ShowSpeech(receipt, Hex("f5c451"), true);
@@ -664,6 +685,7 @@ public partial class RetroNeonCabShell
         if (!mode.TryGetObjectiveForKart(_kart, out TaxiMode.ObjectiveTarget target))
         {
             _rideTag.Visible = false;
+            _service.Visible = _dispatchLine.Visible = false;
             _radar.SetDrive(_kart, TrackBuilder.Instance, null);
             if (_cachedObjectiveSearching == false)
             {
@@ -677,6 +699,7 @@ public partial class RetroNeonCabShell
 
         var track = TrackBuilder.Instance;
         _radar.SetDrive(_kart, track, target.WorldPosition);
+        UpdateDispatchHud(mode, target);
         if (target.Kind == TaxiMode.ObjectiveKind.Dropoff && track != null && _kart.ActivePassenger is { } rider)
         {
             // The customer's district controls pricing. The marker can be in another district.
@@ -690,7 +713,9 @@ public partial class RetroNeonCabShell
             };
             // Only local shifts have the full fare modifiers. Network payouts are host-authoritative.
             int quote = IsNetworked() ? 0 : GameManager.Instance?.QuoteActiveBase(_kart, rider) ?? 0;
-            _rideTag.SetRide(DistrictRules.GetDistrictName((int)district), kind, quote, _arcade, _condensed);
+            var offer = rider.Offer;
+            string stop = offer?.Stop.Length > 0 ? offer.Stop : DistrictRules.GetDistrictName((int)district);
+            _rideTag.SetRide(stop, offer?.Rider.Length > 0 ? offer.Rider : kind, quote, _arcade, _condensed);
             _rideTag.Visible = true;
         }
         else
@@ -723,12 +748,18 @@ public partial class RetroNeonCabShell
             }
         }
         float speedSq = _kart.LinearVelocity.LengthSquared();
-        bool brakeForPickup = target.Kind == TaxiMode.ObjectiveKind.Pickup && target.Distance <= 5f
+        float closing = Mathf.Max(0, _kart.LinearVelocity.Dot((target.WorldPosition - _kart.GlobalPosition).Normalized()));
+        float approach = mode.DispatchEnabled ? Mathf.Min(32, closing * (0.4f + closing / 112f)) : 0f;
+        float brake = mode.DispatchEnabled ? Mathf.Min(approach, closing * (0.19f + closing / 112f)) : 0;
+        bool brakeForPickup = target.Kind == TaxiMode.ObjectiveKind.Pickup && target.Distance <= Mathf.Max(5, brake)
             && _kart.BoardingProgress <= 0 && speedSq >= 0.8f * 0.8f;
-        bool brakeForDropoff = target.Kind == TaxiMode.ObjectiveKind.Dropoff && target.Distance <= 6f
+        bool brakeForDropoff = target.Kind == TaxiMode.ObjectiveKind.Dropoff && target.Distance <= Mathf.Max(6, brake)
             && speedSq > TaxiMode.DropoffSettleSpeed * TaxiMode.DropoffSettleSpeed;
         if (brakeForPickup || brakeForDropoff)
-            RequestKartPrompt(KartPrompt.Stop, Hex("ff4567"), ">> STOP <<");
+            RequestKartPrompt(KartPrompt.Stop, target.Distance > 6 ? FareYellow : Hex("ff4567"),
+                target.Distance > 6 ? "> BRAKE <" : ">> STOP <<");
+        else if (target.Distance <= approach && target.Kind != TaxiMode.ObjectiveKind.Repair)
+            RequestKartPrompt(KartPrompt.Stop, FareYellow, ">         <");
 
         Color targetColor = target.Color;
         if (target.Distance <= 45.0f && target.Distance > 0.0f)
@@ -841,6 +872,7 @@ public partial class RetroNeonCabShell
                     ? FareHudState.Hired
                     : FareHudState.Vacant;
 
+        _panicLimit.Visible = state == FareHudState.Hired && mode?.DispatchEnabled == true;
         if (state == FareHudState.Boarding) PrepareStory();
         else if (state is FareHudState.Vacant or FareHudState.Settling) EndStory();
         switch (state)
@@ -849,7 +881,7 @@ public partial class RetroNeonCabShell
             {
                 int boardPct = Mathf.RoundToInt(_kart.BoardingProgress * 100.0f);
                 SetHudStatus("PASSENGER BOARDING", FareYellow);
-                RequestKartPrompt(KartPrompt.Wait, FareYellow, "WAIT");
+                if (mode?.DispatchEnabled != true) RequestKartPrompt(KartPrompt.Wait, FareYellow, "WAIT");
                 _cachedObjectiveDistance = int.MinValue;
                 _objectiveDirectionLabel.Visible = false;
                 _checkpointLabel.Text = "BOARDING";
@@ -865,7 +897,7 @@ public partial class RetroNeonCabShell
             {
                 int settlePct = Mathf.RoundToInt(settle * 100.0f);
                 SetHudStatus("SETTLING FARE", FareTeal);
-                RequestKartPrompt(KartPrompt.Wait, FareTeal, "WAIT");
+                if (mode?.DispatchEnabled != true) RequestKartPrompt(KartPrompt.Wait, FareTeal, "WAIT");
                 _cachedObjectiveDistance = int.MinValue;
                 _objectiveDirectionLabel.Visible = false;
                 _checkpointLabel.Text = "DROPOFF";
@@ -881,7 +913,7 @@ public partial class RetroNeonCabShell
             {
                 int panic = Mathf.RoundToInt(_kart.PanicMeter);
                 SetHudStatus(panic >= 75 ? "PANIC: CRITICAL" : panic >= 50 ? "PANIC: HIGH"
-                    : _kart.ActivePassenger.Value.Archetype switch
+                    : mode?.Ride?.Fixed == true ? $"PANIC  {panic}  /  100" : _kart.ActivePassenger.Value.Archetype switch
                     {
                         GameManager.CustomerArchetype.VIP => "VIP  //  KEEP IT SMOOTH",
                         GameManager.CustomerArchetype.ThrillSeeker => _kart.VehicleOption == 2 ? "THRILL  //  2.5X TIPS" : "THRILL  //  2X TIPS",

@@ -15,11 +15,21 @@ public partial class PickupZone : Area3D
     [Export] public int DistrictIndex = 0;
     [Export] public bool RequiresPermitBadge = false;
 
+    internal FareOffer Offer { get; set; }
+    public int OfferCash => Offer?.Price ?? 0;
+    public string OfferBeat => Offer?.Beat ?? "";
+    public string RequestKind => Offer?.Request ?? "";
+    public float RouteMetres => Offer?.Metres ?? 0;
+    public Vector3 PlannedDestination => Offer?.Destination ?? Vector3.Zero;
+    internal bool BeingClaimed => AnyBoardingInProgress();
+
     private readonly List<Kart> _overlappingKarts = new();
     private readonly Dictionary<int, float> _boardingTimers = new();
     private CollisionShape3D _collisionShape;
     private Node3D _visual;
     private int _appearance;
+    internal static int RiderLook(Vector3 at, float load)
+        => (Mathf.RoundToInt(at.X * 193 + at.Z * 317 + load * 1000) & 0x7fffff) + 1;
     private readonly List<PassengerActor> _passengers = new();
     private readonly List<StandardMaterial3D> _markerMaterials = new();
     private OmniLight3D _markerLight;
@@ -113,7 +123,7 @@ public partial class PickupZone : Area3D
         _fareLabel = new Label3D
         {
             Name = "FareHologramLabel",
-            Text = $"{archetypeBadge}\n{subBadge}",
+            Text = Offer?.Priority == true ? $"{(IsGolden ? "GOLD  " : "")}{Offer.Rider}  /  {Offer.Request}\n{Offer.Stop}  •  {Offer.Seconds}s" : $"{archetypeBadge}\n{subBadge}",
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             NoDepthTest = true,
             FontSize = 34,
@@ -126,7 +136,7 @@ public partial class PickupZone : Area3D
         _visual.AddChild(_fareLabel);
 
         // Visible customers turn the abstract pickup ring into a readable curbside scene.
-        _appearance = (Mathf.RoundToInt(Position.X * 193 + Position.Z * 317 + LoadTime * 1000) & 0x7fffff) + 1;
+        _appearance = RiderLook(Position, LoadTime);
         for (int index = 0; index < GroupSize; index++)
         {
             float angle = Mathf.Pi * 0.25f + index * 0.72f;
@@ -183,6 +193,8 @@ public partial class PickupZone : Area3D
             if (!IsInstanceValid(kart) || kart.LinearVelocity.Length() >= 0.8f || kart.StunTimer > 0.0f)
                 continue;
 
+            if (kart.OwnerPeerId == 1 && TaxiMode.Instance?.RushPending == true && Offer?.Beat != "rush") continue;
+            if (Offer?.Priority == true && (kart.OwnerPeerId != 1 || kart.ActivePassenger.HasValue)) continue;
             bool canQueueSecond = kart.ActivePassenger.HasValue && (GameManager.Instance?.CanQueueTrunkFare(kart.OwnerPeerId) ?? false);
             if (kart.ActivePassenger.HasValue && !canQueueSecond)
                 continue;
@@ -305,6 +317,7 @@ public partial class PickupZone : Area3D
         QueueFree();
         var data = new GameManager.CustomerData
         {
+            Offer = Offer,
             Appearance = _appearance,
             Distance = Distance,
             Wealth = Wealth,
@@ -319,6 +332,7 @@ public partial class PickupZone : Area3D
 
         if (kart.ActivePassenger.HasValue && (GameManager.Instance?.TryQueueTrunkFare(kart.OwnerPeerId, data) ?? false))
         {
+            TaxiMode.Instance.QueueStop(Offer);
             kart.PlayPickupEnterAudio();
             kart.TriggerSpeechBubble("TRUNK FARE QUEUED!");
             TaxiMode.Instance?.RefillPickupZones();
