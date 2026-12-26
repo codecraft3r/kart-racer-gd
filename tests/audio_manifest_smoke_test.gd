@@ -24,6 +24,7 @@ const EXPECTED_COLUMNS := [
 # license value -> license text file that must exist under licenses/
 const LICENSE_FILES := {
 	"CC0": "CC0-1.0.txt",
+	"Public Domain": "Crescendo.md",
 	"CC BY 3.0": "CC-BY-3.0.txt",
 	"Suno Paid-Plan Commercial": "Suno_Commercial_Terms.md",
 }

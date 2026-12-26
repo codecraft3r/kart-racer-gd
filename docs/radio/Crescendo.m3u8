@@ -1,0 +1,21 @@
+#EXTM3U
+#EXTINF:77,Grieg - Mountain King
+../../assets/audio/radio/crescendo/mountain.ogg
+#EXTINF:88,Dvorak - New World IV
+../../assets/audio/radio/crescendo/new_world.ogg
+#EXTINF:79,Tchaikovsky - 1812 Finale
+../../assets/audio/radio/crescendo/overture.ogg
+#EXTINF:79,Rossini - William Tell
+../../assets/audio/radio/crescendo/tell.ogg
+#EXTINF:71,Dvorak - New World III
+../../assets/audio/radio/crescendo/scherzo.ogg
+#EXTINF:89,Vivaldi - Winter I
+../../assets/audio/radio/crescendo/winter.ogg
+#EXTINF:125,Bizet - Carmen Prelude
+../../assets/audio/radio/crescendo/carmen.ogg
+#EXTINF:78,Mozart - Figaro Overture
+../../assets/audio/radio/crescendo/figaro.ogg
+#EXTINF:92,Beethoven - Egmont Overture
+../../assets/audio/radio/crescendo/egmont.ogg
+#EXTINF:85,Beethoven - Eroica III
+../../assets/audio/radio/crescendo/eroica.ogg

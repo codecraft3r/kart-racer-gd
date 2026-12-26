@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://assets/shader/radio.gdshaderinc"
 render_mode unshaded, world_vertex_coords;
 varying vec3 p;
 
@@ -13,7 +14,13 @@ void fragment() {
 	float visible = 1. - smoothstep(.12, .85, fwidth(p.z));
 	float stud = step(.92, fract(p.z * .25)) * step(abs(p.y - .49), .125);
 	float joint = smoothstep(.96, .99, fract(p.z * .25));
+	float sweep = radio_sweep(p.z);
+	float swell = radio_scurve(sweep);
+	float drive = radio_scurve(clamp(ptx_wave.w * .7 + ptx_wave.y * .5, 0., 1.));
+	float pulse = ptx_music.x * .22 + ptx_music.y * .18;
+	hue += ptx_tint.rgb * (pulse * (.35 + .25 * drive) + swell * (.30 + .55 * drive));
 	vec3 panel = vec3(.055, .068, .155) + .13 * hue * p.y;
-	ALBEDO = panel * (1. - .6 * joint * visible) + hue * stripe * .84
-		+ vec3(.98, .68, .14) * stud * visible;
+	float rail_swell = 1.0 + swell * (.10 + .22 * drive);
+	ALBEDO = panel * (1. - .6 * joint * visible) * rail_swell + hue * stripe * (.84 + .20 * swell * drive)
+		+ vec3(.98, .68, .14) * stud * visible * (1.0 + swell * .12 * drive);
 }

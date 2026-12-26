@@ -33,6 +33,9 @@ func _run() -> void:
 		_expect(load(asset_path) != null, "audio asset imports: %s" % asset_path.get_file())
 
 	var packed_scene: PackedScene = load(MAIN_SCENE)
+	var radio := preload("res://tests/harness/RadioProbe.cs").new()
+	root.add_child(radio)
+	radio.call("Isolate")
 	_scene_root = packed_scene.instantiate()
 	get_root().add_child(_scene_root)
 	await process_frame
@@ -58,7 +61,11 @@ func _run() -> void:
 		shell.call("StartRun")
 		await process_frame
 		await process_frame
-		_expect(_has_music(audio_manager, "PTX_03_FlagfallFever_B.ogg"), "gameplay starts with Flagfall Fever B")
+		_expect(str(radio.call("Song")).ends_with("marina.wav"), "default station plays Marina with an empty cab")
+		radio.call("Tune", 5)
+		await process_frame
+		_expect(_has_music(audio_manager, "PTX_03_FlagfallFever_B.ogg"), "soundtrack station plays Flagfall Fever B")
+		radio.queue_free()
 		var motor := kart.get_node_or_null("VehicleAudio/MeterMotor") as AudioStreamPlayer
 		_expect(motor != null and motor.playing and motor.bus == &"Vehicles" and motor.stream is AudioStreamGenerator, "local motor streams on Vehicles")
 		_expect(_scene_root.find_children("MeterMotor", "AudioStreamPlayer", true, false).size() == 1, "rivals don't duplicate the instrument")

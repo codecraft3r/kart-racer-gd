@@ -37,3 +37,4 @@ out/
 /timelapse/**/*.png
 /timelapse/**/*.mp4
 /timelapse/**/*.import
+audio_masters/radio/recorded/

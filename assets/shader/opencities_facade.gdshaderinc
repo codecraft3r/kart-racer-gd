@@ -4,6 +4,7 @@
 #ifdef SERVICE_LANES
 uniform vec4 service_lanes[3];
 #endif
+#include "res://assets/shader/radio.gdshaderinc"
 uniform int atmosphere = 0;
 uniform vec3 sun_direction = vec3(0.28, 0.78, 0.56);
 
@@ -26,6 +27,19 @@ float upTo(float x, float a, float b) {
 float band(float x, float a, float b, float w) {
 	w = max(w, 0.001);
 	return (upTo(x + w * 0.5, a, b) - upTo(x - w * 0.5, a, b)) / w;
+}
+
+// Keep the warm window light behind the shelf edges and door frames.
+// Reuse the bay coordinates so detail stays fixed as the camera passes.
+float shop_light(vec2 uv, float variation, float shelves, float frame, float close) {
+    float column = floor(uv.x * 12.0);
+    float stock_h = .04 + .15 * fract((column + variation) * 3.819);
+    float stock = step(.15, fract(uv.x * 12.0)) * step(.25, uv.y)
+        * step(uv.y, .25 + stock_h) * step(.11, uv.x) * step(uv.x, .89);
+    float door = 1.0 - smoothstep(.008, .019, abs(uv.x - .5));
+    float transom = 1.0 - smoothstep(.012, .026, abs(uv.y - .73));
+    float shade = max(max(door, transom), max(frame, max(stock * .75, shelves)));
+    return mix(.84, (.44 + .55 * uv.y) * (1.0 - .84 * shade), close);
 }
 
 void vertex() {
@@ -60,6 +74,7 @@ void fragment() {
 	float tall = max(build_height, 1.0);
 	vec3 n = normalize(world_normal);
 	vec3 eye = normalize(CAMERA_POSITION_WORLD - world_pos);
+	float cam_dist = length(CAMERA_POSITION_WORLD - world_pos);
 	bool roof = wall_uv.y < -0.5;
 	bool inner = !roof && dot(n, eye) < 0.0;
 	if (inner) n = -n;
@@ -87,6 +102,7 @@ void fragment() {
 	vec3 lamp_colour = vec3(0.0);
 	float pane = 0.0;
 	float lamp = 0.0;
+	float storefront = 0.0;
 
 	if (roof) {
 		float close = 1.0 - smoothstep(160.0, 620.0, length(CAMERA_POSITION_WORLD - world_pos));
@@ -99,33 +115,56 @@ void fragment() {
 		float w = fwidth(wall_uv.y / 0.62);
 		paint *= 1.0 - 0.22 * band(wall_uv.y / 0.62, 0.0, 0.43, w);
 		paint *= mix(0.62, 1.0, smoothstep(0.0, 11.0, wall_uv.y));
-		float shop_close = 1.0 - smoothstep(70.0, 260.0, length(CAMERA_POSITION_WORLD - world_pos));
+		float shop_close = 1.0 - smoothstep(70.0, 260.0, cam_dist);
+		float bay = floor(wall_uv.x * 0.22 + seed * 0.17);
+		float bay_f = fract(wall_uv.x * 0.22 + seed * 0.17);
+		float wall_var = 0.93 + 0.10 * hash13(vec3(bay, seed, 11.0));
+		wall_var *= 1.0 - 0.06 * step(0.84, bay_f) * shop_close;
+		paint *= wall_var;
 		float shop_band = smoothstep(0.55, 0.95, wall_uv.y) * (1.0 - smoothstep(3.35, 3.85, wall_uv.y));
 		vec2 su = vec2(wall_uv.x * 0.5, (wall_uv.y - 0.8) / 2.7);
 		vec2 sid = floor(su);
 		vec2 sf = fract(su);
 		float shop_bays = band(su.x, 0.08, 0.92, max(fwidth(su.x), 0.001));
 		pane = shop_band * shop_bays;
+		float kind = hash13(vec3(sid.x, seed, 6.2));
 		float shop_tint = hash13(vec3(sid.x, seed, 1.4));
-		float lit_shop = step(0.38, hash13(vec3(sid.x, seed, 4.7)));
+		float is_case = step(0.62, kind);
+		float is_cafe = step(kind, 0.34);
+		float lit_shop = step(mix(0.30, 0.46, is_case), hash13(vec3(sid.x, seed, 4.7)));
 		float frame = max(step(sf.x, 0.04), step(0.96, sf.x));
 		frame = max(frame, max(step(sf.y, 0.05), step(0.95, sf.y)));
-		frame = max(frame, step(abs(sf.x - 0.5), 0.018) * step(0.45, sf.y));
+		frame = max(frame, step(abs(sf.x - 0.5), 0.018) * step(0.42, sf.y) * (1.0 - is_case));
+		float awning = is_cafe * step(0.78, sf.y) * step(sf.y, 0.96) * step(0.06, sf.x) * step(sf.x, 0.94);
+		float stripe = step(0.5, fract(sf.x * 5.0 + sid.x * 0.3));
+		vec3 awning_col = mix(vec3(0.62, 0.18, 0.16), vec3(0.86, 0.78, 0.62), stripe);
 		float shelves = step(0.22, sf.y) * step(sf.y, 0.26) * step(0.12, sf.x) * step(sf.x, 0.88);
 		shelves += step(0.48, sf.y) * step(sf.y, 0.51) * step(0.58, sf.x) * step(sf.x, 0.90);
-		shelves += step(0.10, sf.y) * step(sf.y, 0.18) * step(0.14, sf.x) * step(sf.x, 0.42) * step(0.55, hash13(vec3(sid.x, 2.0, seed)));
-		vec3 shop_interior = mix(vec3(0.05, 0.07, 0.10), vec3(0.28, 0.20, 0.14), lit_shop);
-		shop_interior += vec3(0.92, 0.62, 0.34) * lit_shop * (0.35 + 0.25 * (1.0 - sf.y));
+		shelves += step(0.10, sf.y) * step(sf.y, 0.18) * step(0.14, sf.x) * step(sf.x, 0.42) * step(0.45, hash13(vec3(sid.x, 2.0, seed)));
+		shelves = max(shelves, is_case * step(0.34, sf.y) * step(sf.y, 0.38) * step(0.10, sf.x) * step(sf.x, 0.90));
+		shelves = max(shelves, is_case * step(0.62, sf.y) * step(sf.y, 0.66) * step(0.10, sf.x) * step(sf.x, 0.52));
+		float recess = smoothstep(0.0, 0.10, sf.x) * smoothstep(0.0, 0.10, 1.0 - sf.x) * smoothstep(0.0, 0.10, sf.y);
+		vec3 shop_interior = mix(vec3(0.05, 0.07, 0.10), vec3(0.30, 0.21, 0.14), lit_shop);
+		shop_interior = mix(shop_interior, vec3(0.10, 0.12, 0.14) + vec3(0.22, 0.20, 0.18) * lit_shop, is_case);
+		shop_interior += vec3(0.96, 0.64, 0.34) * lit_shop * (0.32 + 0.28 * (1.0 - sf.y)) * mix(1.0, 0.72, is_case);
 		shop_interior *= 1.0 - 0.55 * shelves * shop_close;
-		glow_glass = mix(shop_interior, mix(vec3(0.10, 0.15, 0.20), vec3(0.86, 0.64, 0.38), 0.30 + 0.45 * shop_tint), 0.18);
-		glow_glass = mix(glow_glass, glow_glass * vec3(0.72, 0.78, 0.84) + vec3(0.03, 0.04, 0.06), (1.0 - lit_shop) * 0.35);
-		paint = mix(paint, paint * 0.45, frame * pane * shop_close);
-		pane *= mix(0.92, 0.78, frame * shop_close);
-		lamp = mix(0.06, 0.34 + 0.56 * shop_tint, lit_shop);
+		shop_interior *= mix(0.72, 1.0, recess);
+		glow_glass = mix(shop_interior, mix(vec3(0.10, 0.15, 0.20), vec3(0.88, 0.66, 0.38), 0.28 + 0.48 * shop_tint), 0.16);
+		glow_glass = mix(glow_glass, glow_glass * vec3(0.74, 0.80, 0.86) + vec3(0.03, 0.04, 0.06), (1.0 - lit_shop) * 0.35);
+		paint = mix(paint, paint * 0.42, frame * pane * shop_close);
+		paint = mix(paint, awning_col * (0.55 + 0.25 * lit_shop), awning * pane * shop_close * 0.85);
+		pane *= mix(0.92, 0.76, frame * shop_close);
+		pane *= 1.0 - awning * 0.92;
+		lamp = mix(0.05, 0.30 + 0.50 * shop_tint + 0.10 * is_cafe, lit_shop);
+		lamp *= shop_light(sf, shop_tint, shelves, frame, shop_close);
+		storefront = max(storefront, pane);
 	} else if (facade > 3.5 && facade < 4.5) {
 		float w = fwidth(wall_uv.y / 0.9);
 		paint *= 1.0 - 0.13 * band(wall_uv.y / 0.9, 0.0, 0.16, w);
 		paint *= mix(0.72, 1.0, smoothstep(0.0, 14.0, wall_uv.y));
+		float bay4 = floor(wall_uv.x * 0.18 + seed * 0.13);
+		paint *= 0.95 + 0.08 * hash13(vec3(bay4, seed, 12.3));
+		paint *= 1.0 - 0.04 * step(0.86, fract(wall_uv.x * 0.18 + seed * 0.13)) * (1.0 - smoothstep(120.0, 320.0, cam_dist));
 	} else if (facade > 5.5) {
 		paint = mix(paint, vec3(1.0, 0.76, 0.46), 0.42);
 		glow_glass = paint * (0.64 + 0.22 * abs(n.x * 0.8 + n.z * 0.6));
@@ -163,7 +202,8 @@ void fragment() {
 			smoothstep(0.5, 1.1, rise));
 		vec2 cell = floor(at);
 		float odd = hash13(vec3(cell, seed));
-		glass = mix(glass, mirrored, (facade > 0.5 && facade < 1.5 ? 0.34 : 0.20) + 0.44 * graze + (odd - 0.5) * 0.22 * near);
+		float mirror_mix = (facade > 0.5 && facade < 1.5 ? 0.30 : 0.18) + 0.36 * graze + (odd - 0.5) * 0.10 * near;
+		glass = mix(glass, mirrored, clamp(mirror_mix, 0.05, 0.72));
 		if (facade > 0.5 && facade < 1.5)
 			glass *= 1.0 - 0.27 * band(at.y, 0.0, 0.24, px.y);
 		if (facade > 2.5)
@@ -194,27 +234,41 @@ void fragment() {
 		// Shopfronts and lobbies along the street.
 		if (base > 0.0 && wall_uv.y < base) {
 			float w = fwidth(wall_uv.y);
-			float shop_close = 1.0 - smoothstep(60.0, 220.0, length(CAMERA_POSITION_WORLD - world_pos));
+			float shop_close = 1.0 - smoothstep(60.0, 220.0, cam_dist);
 			vec2 su = vec2(wall_uv.x * 0.5, (wall_uv.y - 0.5) / 3.1);
 			vec2 sid = floor(su);
 			vec2 sf = fract(su);
 			float shop = band(su.x, 0.06, 0.94, px.x * 0.5) * smoothstep(0.5 - w, 0.5 + w, wall_uv.y) * (1.0 - smoothstep(3.6 - w, 3.6 + w, wall_uv.y));
 			pane = shop;
-			float lit_shop = step(0.42, hash13(vec3(sid.x, seed, 2.0)));
+			float kind = hash13(vec3(sid.x, seed, 13.2));
+			float is_case = step(0.64, kind);
+			float is_cafe = step(kind, 0.32);
+			float lit_shop = step(mix(0.34, 0.48, is_case), hash13(vec3(sid.x, seed, 2.0)));
 			float frame = max(step(sf.x, 0.05), step(0.95, sf.x));
 			frame = max(frame, max(step(sf.y, 0.06), step(0.94, sf.y)));
-			frame = max(frame, step(abs(sf.x - 0.5), 0.02) * step(0.40, sf.y));
+			frame = max(frame, step(abs(sf.x - 0.5), 0.02) * step(0.40, sf.y) * (1.0 - is_case));
+			float awning = is_cafe * step(0.80, sf.y) * step(sf.y, 0.96) * step(0.08, sf.x) * step(sf.x, 0.92);
+			float stripe = step(0.5, fract(sf.x * 4.5 + sid.x * 0.4));
+			vec3 awning_col = mix(vec3(0.58, 0.16, 0.14), vec3(0.84, 0.76, 0.60), stripe);
 			float shelves = step(0.24, sf.y) * step(sf.y, 0.28) * step(0.12, sf.x) * step(sf.x, 0.86);
 			shelves += step(0.52, sf.y) * step(sf.y, 0.55) * step(0.58, sf.x) * step(sf.x, 0.90);
 			shelves += step(0.12, sf.y) * step(sf.y, 0.20) * step(0.16, sf.x) * step(sf.x, 0.44) * step(0.5, hash13(vec3(sid.x, 7.0, seed)));
-			vec3 interior = mix(vec3(0.06, 0.08, 0.11), vec3(0.30, 0.21, 0.14), lit_shop);
-			interior += vec3(0.95, 0.64, 0.36) * lit_shop * (0.32 + 0.28 * (1.0 - sf.y));
+			shelves = max(shelves, is_case * step(0.36, sf.y) * step(sf.y, 0.40) * step(0.10, sf.x) * step(sf.x, 0.90));
+			float recess = smoothstep(0.0, 0.10, sf.x) * smoothstep(0.0, 0.10, 1.0 - sf.x) * smoothstep(0.0, 0.10, sf.y);
+			vec3 interior = mix(vec3(0.06, 0.08, 0.11), vec3(0.31, 0.22, 0.14), lit_shop);
+			interior = mix(interior, vec3(0.10, 0.12, 0.14) + vec3(0.20, 0.19, 0.17) * lit_shop, is_case);
+			interior += vec3(0.95, 0.64, 0.36) * lit_shop * (0.32 + 0.28 * (1.0 - sf.y)) * mix(1.0, 0.74, is_case);
 			interior *= 1.0 - 0.60 * shelves * shop_close;
+			interior *= mix(0.74, 1.0, recess);
 			glass = mix(interior, vec3(0.14, 0.19, 0.24), 0.16);
 			glass = mix(glass, glass * vec3(0.72, 0.78, 0.84) + vec3(0.03, 0.04, 0.06), (1.0 - lit_shop) * 0.35);
 			paint = mix(paint, paint * 0.42, frame * pane * shop_close);
+			paint = mix(paint, awning_col * (0.56 + 0.24 * lit_shop), awning * pane * shop_close * 0.82);
 			pane *= mix(0.94, 0.76, frame * shop_close);
-			lamp = mix(0.05, 0.30 + 0.60 * hash13(vec3(sid.x, seed, 2.0)), lit_shop);
+			pane *= 1.0 - awning * 0.92;
+			lamp = mix(0.05, 0.28 + 0.52 * hash13(vec3(sid.x, seed, 2.0)) + 0.10 * is_cafe, lit_shop);
+			lamp *= shop_light(sf, kind, shelves, frame, shop_close);
+			storefront = max(storefront, pane);
 		}
 
 		// Sails, geodesic panels and steep model roofs carry the ribbon code in
@@ -252,7 +306,16 @@ void fragment() {
 	}
 	lamp_colour = mix(vec3(1.0, 0.72, 0.40), vec3(0.86, 0.90, 0.92), hash13(vec3(seed, 2.9, 5.1)));
 	lamp_colour = mix(lamp_colour, vec3(0.20, 0.91, 1.0), harbour);
-	lit += lamp_colour * pane * lamp * (night + 0.24 * max(old_town, harbour));
+	float lift = radio_sweep(world_pos.z + world_pos.x * .5 + wall_uv.y * .7);
+	float music_gate = 0.35 + 0.65 * night;
+	float pulse = 0.65 + 0.65 * lift;
+	float shop_mask = clamp(storefront * 2.0, 0.0, 1.0);
+	float window_mask = pane * (1.0 - shop_mask);
+	lit += lamp_colour * pane * lamp * (night * 0.72 + 0.16 * max(old_town, harbour));
+	lit += ptx_tint.rgb * music_gate * pane * lamp * (
+		shop_mask * pulse * (0.09 + 0.60 * ptx_music.y + 0.24 * lift) +
+		window_mask * pulse * (0.03 + 0.34 * ptx_music.z) * (0.55 + 0.45 * smoothstep(0.18, 0.75, lamp)));
+	lit += ptx_tint.rgb * music_gate * street_bounce * (0.04 * ptx_music.y + 0.05 * ptx_wave.w) * (0.6 + 0.4 * lift);
 	if (facade > 5.5) lit = mix(lit, glow_glass * (0.50 + 0.35 * night), 0.75);
 	ALBEDO = clamp(lit, vec3(0.0), vec3(1.45));
 }

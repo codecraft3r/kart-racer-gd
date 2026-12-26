@@ -1,2 +1,5 @@
+radio/
 suno_batch_*/originals/
 suno_batch_*/normalized_wav/
+radio/recording-profile/
+radio/recorded/

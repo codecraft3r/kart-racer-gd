@@ -92,6 +92,30 @@ move_backward={
 ]
 }
 
+radio_prev={
+"deadzone": 0.2,
+"events": [Object(InputEventJoypadButton,"device":-1,"button_index":13)]
+}
+radio_next={
+"deadzone": 0.2,
+"events": [Object(InputEventJoypadButton,"device":-1,"button_index":14)]
+}
+
+[shader_globals]
+
+ptx_music={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+ptx_tint={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+ptx_wave={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
 [physics]
 
 3d/physics_engine="Jolt Physics"
