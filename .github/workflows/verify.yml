@@ -6,6 +6,11 @@ on:
   push:
     branches: [master]
 
+# Keep every master push independent. Only replace stale checks on the same PR.
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
