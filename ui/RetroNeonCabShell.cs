@@ -2297,7 +2297,7 @@ public partial class RetroNeonCabShell : CanvasLayer
             _resultRecordLabel.Text = $"PERSONAL BESTS: SHIFT {records.BestShiftNumber}  •  CASH ${records.HighestTotalCash:N0}  •  FARE ${records.HighestSingleFare:N0}{progressionText}";
         }
 
-        _receiptHeading.Text = "- - - - -   SHIFT RECEIPT   - - - - -";
+        _receiptHeading.Text = CourtesyReceipt(mode, shiftCleared);
         ShowDispatchResults(mode, shiftCleared);
         RefreshPitStoreButtons();
 
