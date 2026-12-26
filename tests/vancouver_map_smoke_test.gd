@@ -105,6 +105,12 @@ func _run() -> void:
 	_ok(landmarks == 9, "nine landmark anchors sit at real Downtown locations")
 	_ok(procedural_landmarks == 6 and baked_landmarks == 3, "six layered landmark meshes plus three OpenCities model anchors")
 	_ok(street_signs == 12, "twelve world-space street blades name real OSM roads")
+	var crossing: PackedVector2Array = probe.call("RadarSegment", Vector2(-81, 0), Vector2(81, 0), 68.0)
+	_ok(crossing.size() == 2 and crossing[0].is_equal_approx(Vector2(-68, 0)) and crossing[1].is_equal_approx(Vector2(68, 0)), "radar clips long blocks crossing both edges")
+	_ok(probe.call("RadarSegment", Vector2(-81, 69), Vector2(81, 69), 68.0).is_empty(), "radar rejects a near miss")
+	var inside: PackedVector2Array = probe.call("RadarSegment", Vector2.ZERO, Vector2(12, 5), 68.0)
+	_ok(inside == PackedVector2Array([Vector2.ZERO, Vector2(12, 5)]), "radar preserves short internal streets")
+	_ok(tb.has_node("NightOwl") and tb.has_node("Aurora") and tb.has_node("Shutter"), "Burrard frontage is present")
 	var bays := 0
 	for i in 3:
 		var shop := tb.get_node_or_null("RepairShop_Vancouver_%02d" % i)
@@ -113,8 +119,17 @@ func _run() -> void:
 	_ok(bays == 3, "three drive-through pit bays reserve clean openings in real districts")
 	var collision := tb.get_node_or_null("VancouverCollision/IslandGeometry") as CollisionShape3D
 	var shape := collision.shape as ConcavePolygonShape3D if collision != null else null
-	_ok(shape != null and shape.backface_collision and shape.get_faces().size() / 3 > 8000, "building boxes and shoreline merge into one collision shape")
-	_ok(shape != null and shape.get_faces().size() / 3 == 8502, "shoreline collision loop is closed with every island wall present")
+	_ok(shape != null and shape.backface_collision and shape.get_faces().size() / 3 > 8000, "cab-height walls and shoreline merge into one collision shape")
+	var walls := FileAccess.get_file_as_bytes("res://assets/maps/opencities_vancouver/cab_walls.bin").to_float32_array()
+	var faces := shape.get_faces() if shape != null else PackedVector3Array()
+	_ok(walls.size() > 0 and faces.size() == (walls.size() / 4 + map_data.boundary.size()) * 6, "all facade and shoreline segments have two collision triangles")
+	var aligned := true
+	for i in range(0, walls.size(), 4):
+		var offset := int(i / 4) * 6
+		if offset + 1 >= faces.size() or faces[offset] != Vector3(walls[i], 0, walls[i+1]) or faces[offset+1] != Vector3(walls[i+2], 0, walls[i+3]):
+			aligned = false
+			break
+	_ok(aligned, "wall endpoints follow the cab-height visual mesh slice")
 	var beach_bounds: Rect2 = tb.call("GetBeachMapBounds")
 	_ok(beach_bounds.size.x > 2600.0 and beach_bounds.size.y > 2600.0, "open-world minimap bounds resolve without legacy grid arrays")
 	var start: Transform3D = tb.call("GetCoastalStart")

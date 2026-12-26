@@ -67,8 +67,8 @@ public partial class VehicleAudioController : Node3D
         float skidIntensity = speed > 4.0f ? Mathf.Clamp((lateralSlip - 1.8f) / 6.0f, 0.0f, 1.0f) : 0.0f;
         if (_kart.DriftAmount > 0.15f && speed > 4.0f)
             skidIntensity = Mathf.Max(skidIntensity, _kart.DriftAmount * 0.9f);
-        if (speed > 5.0f && _kart.BrakeInputActive)
-            skidIntensity = Mathf.Max(skidIntensity, 0.7f);
+        if (_kart.BrakeInputActive)
+            skidIntensity = Mathf.Max(skidIntensity, Mathf.Clamp((speed - 5.0f) / 10.0f, 0.0f, 0.7f));
         float skidTarget = Mathf.Lerp(-60.0f, -6.0f, skidIntensity);
 
         // Direct highway starts use the scene cab before IsLocalPlayer is assigned.
@@ -98,13 +98,21 @@ public partial class VehicleAudioController : Node3D
         _drivePlayer.VolumeDb = Mathf.Lerp(_drivePlayer.VolumeDb, driveTarget, blend);
         _skidPlayer.VolumeDb = Mathf.Lerp(_skidPlayer.VolumeDb, skidTarget, blend);
 
-        _idlePlayer.PitchScale = idlePitch;
-        _drivePlayer.PitchScale = drivePitch;
-        _skidPlayer.PitchScale = Mathf.Lerp(0.88f, 1.18f, skidIntensity);
+        _idlePlayer.PitchScale = Mathf.Lerp(_idlePlayer.PitchScale, idlePitch, blend);
+        _drivePlayer.PitchScale = Mathf.Lerp(_drivePlayer.PitchScale, drivePitch, blend);
+        _skidPlayer.PitchScale = Mathf.Lerp(_skidPlayer.PitchScale, Mathf.Lerp(0.88f, 1.18f, skidIntensity), blend);
     }
 
-    private void OnDriftReleased() => _motor?.ReleaseDrift();
-    private void OnNitrousFired() => _motor?.FireNitrous();
+    internal void PassBy(bool right) => _motor?.PassBy(right);
+
+    private void OnDriftReleased()
+    {
+        _motor?.ReleaseDrift();
+    }
+    private void OnNitrousFired()
+    {
+        _motor?.FireNitrous();
+    }
 
     private void UpdateMotor(float speedRatio, AudioManager audio)
     {
@@ -137,7 +145,7 @@ public partial class VehicleAudioController : Node3D
             _kart.ControlsEnabled ? Mathf.Min(1f, speedRatio) : 0f,
             _kart.Throttle, _kart.DriftAmount,
             Mathf.Clamp(_kart.DriftCharge / Mathf.Max(0.01f, _kart.DriftMaxChargeTime), 0f, 1f),
-            float.IsFinite(steer) ? steer : 0f, boosting, audio.PlayingRushHour);
+            float.IsFinite(steer) ? steer : 0f, boosting, 43.65353f, 150);
         // A large mixer callback can consume over 90 ms at once. Prime the ring, then
         // keep one observed pull plus 30 ms in reserve, with a 50 ms floor for frame jitter.
         // Decay slowly because the game can sample the queue partway through a callback.

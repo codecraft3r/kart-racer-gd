@@ -27,6 +27,9 @@ func _run() -> void:
 	probe.call("ConfigureScene", boot, 1337, OUTPUT + "profile-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	root.add_child(boot)
 	current_scene = boot
+	for layer_name in ["SignHalo", "LogoHalo", "BarEdgeFlare"]:
+		var halo := boot.find_child(layer_name, true, false) as ColorRect
+		_check(halo != null and halo.material is ShaderMaterial, layer_name + " retains its radial fade")
 	var artwork := {}
 	for layer in boot.find_children("*", "TextureRect", true, false):
 		if layer.texture and layer.texture.get_width() > 0:

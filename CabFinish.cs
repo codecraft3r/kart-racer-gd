@@ -196,6 +196,8 @@ public partial class Kart
         if (_finish == null || !(impactSpeed >= 2.5f) || !float.IsFinite(impactSpeed) ||
             !worldPoint.IsFinite() || (!IsOffline() && !Multiplayer.IsServer())) return;
         Vector3 contact = ToLocal(worldPoint);
+        // Use actual panel strikes, never velocity spikes from a boost or teleport.
+        _visualImpactJolt = Mathf.Max(_visualImpactJolt, Mathf.Clamp((impactSpeed - 4f) * .05f, 0f, 1f));
         int lost = _panels.Hit(contact, impactSpeed * DamageScale, ShowTaxiSign || _roof != null);
         RefreshPanels();
         ThrowPanels(lost, contact, impactSpeed);
@@ -237,6 +239,7 @@ public partial class Kart
 
     public void RestoreCab()
     {
+        _visualImpactJolt = 0;
         if (_finish == null) return;
         _panels.Reset();
         _debris.Clear();

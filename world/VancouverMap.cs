@@ -435,7 +435,7 @@ internal sealed class VancouverMap
         return Nodes[best];
     }
 
-    internal void AppendCollisionTriangles(List<Vector3> triangles)
+    internal void AppendCollisionTriangles(List<Vector3> triangles, OpenCitiesVancouver visuals = null)
     {
         static void Tri(List<Vector3> list, Vector3 a, Vector3 b, Vector3 c) { list.Add(a); list.Add(b); list.Add(c); }
         static void Wall(List<Vector3> list, Vector3 a, Vector3 b, float height)
@@ -444,19 +444,31 @@ internal sealed class VancouverMap
             Tri(list, a, b, b + up);
             Tri(list, a, b + up, a + up);
         }
-        // Building boxes, using the native kit footprint and height ceilings.
-        float[] heights = { 8.2f, 11.2f, 8.4f, 11.3f, 16.9f, 16.8f, 19.8f, 22.6f, 23.4f, 23.3f, 20.2f, 26.2f };
-        const float hx = 4.95f, hz = 4.75f;
-        foreach (Building b in Buildings)
+        // Use the same near geometry as the renderer. The offline slice keeps
+        // the road ribbons, spawn and repair approaches clear for vehicles.
+        if (visuals != null)
         {
-            float c = Mathf.Cos(b.Yaw), s = Mathf.Sin(b.Yaw);
-            Vector3 P(float x, float z) => new(b.Position.X + c * x + s * z, 0f, b.Position.Y - s * x + c * z);
-            Vector3 a = P(-hx, -hz), bb = P(hx, -hz), cc = P(hx, hz), d = P(-hx, hz);
-            float height = heights[Mathf.Clamp(b.Model, 0, heights.Length - 1)];
-            Wall(triangles, a, bb, height);
-            Wall(triangles, bb, cc, height);
-            Wall(triangles, cc, d, height);
-            Wall(triangles, d, a, height);
+            float[] walls = visuals.CabWalls;
+            for (int i = 0; i < walls.Length; i += 4)
+                Wall(triangles, new Vector3(walls[i], 0, walls[i+1]),
+                    new Vector3(walls[i+2], 0, walls[i+3]), 8.2f);
+        }
+        else
+        {
+            // Building boxes, using the native kit footprint and height ceilings.
+            float[] heights = { 8.2f, 11.2f, 8.4f, 11.3f, 16.9f, 16.8f, 19.8f, 22.6f, 23.4f, 23.3f, 20.2f, 26.2f };
+            const float hx = 4.95f, hz = 4.75f;
+            foreach (Building b in Buildings)
+            {
+                float c = Mathf.Cos(b.Yaw), s = Mathf.Sin(b.Yaw);
+                Vector3 P(float x, float z) => new(b.Position.X + c * x + s * z, 0f, b.Position.Y - s * x + c * z);
+                Vector3 a = P(-hx, -hz), bb = P(hx, -hz), cc = P(hx, hz), d = P(-hx, hz);
+                float height = heights[Mathf.Clamp(b.Model, 0, heights.Length - 1)];
+                Wall(triangles, a, bb, height);
+                Wall(triangles, bb, cc, height);
+                Wall(triangles, cc, d, height);
+                Wall(triangles, d, a, height);
+            }
         }
         // Low invisible shoreline barrier so the island proper is playable and
         // cabs cannot leave the map over the bay or False Creek.

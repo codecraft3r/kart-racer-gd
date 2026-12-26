@@ -1018,6 +1018,7 @@ public partial class GameManager : Node
 
     public struct CustomerData
     {
+        public int Appearance; // cosmetic continuity from curb to seat
         public CustomerDistance Distance;
         public CustomerWealth Wealth;
         public CustomerArchetype Archetype;

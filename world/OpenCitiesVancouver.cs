@@ -174,6 +174,7 @@ internal sealed class OpenCitiesVancouver
             map.TreeCount = map._trees.Count > 0 ? map._trees.Count
                 : (map._trees.RecordCount > 0 ? map._trees.RecordCount : map._trees.VertexCount);
         }
+        map.CabWalls = ReadCabWalls();
         return map;
     }
 
@@ -208,6 +209,17 @@ internal sealed class OpenCitiesVancouver
             throw new InvalidDataException($"OpenCities data is not float32 aligned: {path}");
         // The span keeps the managed buffer alive while synchronous mesh builders read it.
         return MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
+    }
+
+    internal float[] CabWalls { get; private set; }
+
+    private static float[] ReadCabWalls()
+    {
+        // Collision data outlives mesh construction, so keep one owned array.
+        var walls = ReadFloatSpan("cab_walls.bin").ToArray();
+        if (walls.Length == 0 || walls.Length % 4 != 0 || Array.Exists(walls, x => !float.IsFinite(x)))
+            throw new InvalidDataException("Invalid OpenCities cab wall segments.");
+        return walls;
     }
 
     internal List<BuildingBatch> BuildBuildingMeshes()

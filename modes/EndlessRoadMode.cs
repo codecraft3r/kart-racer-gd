@@ -144,14 +144,21 @@ public partial class EndlessRoadMode : Node
             int xp = ProgressionRules.ComputeEndlessRunXp(meters, TakedownCount, NearMissCount) + _sectorBonusXp;
             int scrap = ProgressionRules.ComputeEndlessRunScrap(meters, TakedownCount) + Mathf.RoundToInt(_sectorBonusScrap);
             int vehicleOpt = IsInstanceValid(_kart) ? _kart.VehicleOption : -1;
-            RunRecordManager.AwardProgression(xp, scrap, 0, TakedownCount, vehicleOpt, out var summary, records =>
+            int previousBest = 0;
+            bool dailySetPaid = false;
+            bool saved = RunRecordManager.AwardProgression(xp, scrap, 0, TakedownCount, vehicleOpt, out var summary, records =>
             {
-                PreviousBestMeters = RunRecordManager.ApplyRoadRecord(records, RunSeed, meters, _pace);
-                DailySetPaid = DailyContracts.Apply(records, DailyContracts.Today, roadMeters: (int)DistanceMeters,
+                previousBest = RunRecordManager.ApplyRoadRecord(records, RunSeed, meters, _pace);
+                dailySetPaid = DailyContracts.Apply(records, DailyContracts.Today, roadMeters: (int)DistanceMeters,
                     nearMisses: NearMissCount, wrecks: TakedownCount);
                 AwardHighwayAchievements(records);
             });
-            LastProgressionSummary = summary;
+            if (saved)
+            {
+                PreviousBestMeters = previousBest;
+                DailySetPaid = dailySetPaid;
+                LastProgressionSummary = summary;
+            }
         }
         State = next;
         StateChanged?.Invoke(previous, next);

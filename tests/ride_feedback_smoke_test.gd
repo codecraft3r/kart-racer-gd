@@ -91,7 +91,7 @@ func _run() -> void:
 	probe.call("ArrangeRepair", scene)
 	await _wait(0.5)
 	var status := shell.find_child("StatusPill", true, false).get_child(0) as Label
-	_check(status.text.contains("REPAIRING") and prompt.visible and not kart.get_node("CompassArrow").visible, "repair status replaces fare instructions")
+	_check(status.text.contains("REPAIRING") and status.text.contains("$") and prompt.visible and not kart.get_node("CompassArrow").visible, "repair status replaces fare instructions")
 	await _wait(2.9)
 	_check(int(scene.get_node("GameManager").call("GetPlayerHealth", 1)) == 100 and prompt.text.contains("GO") and prompt.visible, "completed repair releases the cab")
 	shell.call("ExitToMainMenu")

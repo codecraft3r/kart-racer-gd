@@ -65,6 +65,7 @@ public partial class DrivingVfx : Node3D
     private bool _sparksVisible;
     private int _lastSparkTier = -1;
     private float _lastExhaustLength = -1.0f;
+    private float _boostFxSmoothed;
     private Vector4 _lastTrailShape = new(float.NaN, float.NaN, float.NaN, float.NaN);
     private Color _lastUnderglowColor = Colors.White;
     private float _lastUnderglowEnergy = -1.0f;
@@ -381,9 +382,12 @@ public partial class DrivingVfx : Node3D
 
         _nitrousSeconds = Mathf.Max(0f, _nitrousSeconds - dt);
         bool boosting = EndlessRoadMode.Instance?.IsBoostingFor(_kart) == true;
-        bool showFlame = boosting || _nitrousSeconds > 0f;
-        float boostFx = boosting ? 1f : Mathf.Clamp(_nitrousSeconds / .40f, 0f, 1f);
-        if (AccessibilitySettings.ReducedMotion) boostFx *= .50f;
+        float targetBoostFx = boosting ? 1f : Mathf.Clamp(_nitrousSeconds / .40f, 0f, 1f);
+        if (AccessibilitySettings.ReducedMotion) targetBoostFx *= .50f;
+        float boostRate = targetBoostFx > _boostFxSmoothed ? 12.0f : 3.5f;
+        _boostFxSmoothed = AccessibilitySettings.ReducedMotion ? targetBoostFx : Mathf.MoveToward(_boostFxSmoothed, targetBoostFx, boostRate * dt);
+        float boostFx = _boostFxSmoothed;
+        bool showFlame = boosting || _nitrousSeconds > 0f || _boostFxSmoothed > 0.02f;
 
         // Ribbon: drift/skid contrast is visible at speed, but cruise stays restrained.
         bool brakingSkid = braking && grounded && speed > 6.0f && drift < 0.22f;

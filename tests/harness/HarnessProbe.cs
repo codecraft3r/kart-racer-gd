@@ -11,6 +11,10 @@ public partial class HarnessProbe : Node
 {
     public const string DefaultSetupMode = "fixture";
 
+    public Vector2[] RadarSegment(Vector2 a, Vector2 b, float radius)
+        => StreetRadar.TryClipSegment(a, b, radius, out var start, out var end)
+            ? new[] { start, end } : Array.Empty<Vector2>();
+
     public Vector3[] BuildRoute(TrackBuilder track, Vector3 from, Vector3 to)
         => track.BuildStreetRoute(from, to).ToArray();
 
@@ -335,7 +339,9 @@ public partial class HarnessProbe : Node
         RepairShop shop = track.GetNearestRepairShop(kart.GlobalPosition);
         if (shop == null)
             return false;
-        kart.GlobalPosition = shop.GlobalPosition + Vector3.Up * 0.5f;
+        // The service lane runs along shop-local Z. Face down the lane.
+        kart.GlobalTransform = new Transform3D(shop.GlobalBasis, shop.GlobalPosition + Vector3.Up * 0.5f);
+        kart.AngularVelocity = Vector3.Zero;
         kart.LinearVelocity = Vector3.Zero;
         return true;
     }

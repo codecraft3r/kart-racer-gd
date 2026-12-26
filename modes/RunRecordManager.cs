@@ -205,6 +205,9 @@ public static class RunRecordManager
     public static RunRecordData Load()
     {
         string path = ResolvedRecordsFilePath;
+        // Never mutate the pending snapshot through a failed shop transaction.
+        if (_pendingReward != null && path == _pendingPath)
+            return JsonSerializer.Deserialize<RunRecordData>(_pendingReward);
         if (TryLoadRecord(path, out RunRecordData data))
             return data;
 
@@ -219,6 +222,25 @@ public static class RunRecordManager
         if (FileAccess.FileExists(path) || FileAccess.FileExists(path + BackupFileSuffix))
             GD.PushWarning("RunRecordManager: run records are unreadable and no usable backup exists.");
         return new RunRecordData();
+    }
+
+    private static byte[] _pendingReward;
+    private static string _pendingPath;
+    public static bool HasPendingReward => _pendingReward != null && ResolvedRecordsFilePath == _pendingPath;
+
+    // Gameplay rewards survive a temporary write failure in memory. Purchases
+    // use TrySave directly so a rejected spend can never be replayed later.
+    internal static bool SaveReward(RunRecordData data)
+    {
+        if (TrySave(data)) return true;
+        _pendingPath = ResolvedRecordsFilePath;
+        _pendingReward = JsonSerializer.SerializeToUtf8Bytes(data);
+        return false;
+    }
+
+    public static void RetryPendingReward()
+    {
+        if (HasPendingReward) TrySave(Load());
     }
 
     public static void Save(RunRecordData data) => TrySave(data);
@@ -245,6 +267,11 @@ public static class RunRecordManager
                 File.Replace(tempPath, systemPath, systemPath + BackupFileSuffix);
             else
                 File.Move(tempPath, systemPath, overwrite: true);
+            if (_pendingPath == path)
+            {
+                _pendingReward = null;
+                _pendingPath = null;
+            }
             return true;
         }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException
@@ -258,15 +285,15 @@ public static class RunRecordManager
         }
     }
 
-    public static void AwardResources(int scrapDelta, int neonDelta, int techDelta)
+    public static bool AwardResources(int scrapDelta, int neonDelta, int techDelta)
     {
         if (scrapDelta <= 0 && neonDelta <= 0 && techDelta <= 0)
-            return;
+            return true;
         RunRecordData current = Load();
         current.Scrap += Math.Max(0, scrapDelta);
         current.NeonCells += Math.Max(0, neonDelta);
         current.ContrabandTech += Math.Max(0, techDelta);
-        Save(current);
+        return SaveReward(current);
     }
 
     public static int GetWeaponTier(RunRecordData data, string weaponId)
@@ -301,8 +328,7 @@ public static class RunRecordManager
             current.CraftedWeapons[found.Value.Id] = 2;
         }
         EvaluateCareerAchievements(current);
-        Save(current);
-        return true;
+        return TrySave(current);
     }
 
     public static bool TryEquipStartingWeapon(string weaponId)
@@ -311,14 +337,12 @@ public static class RunRecordManager
         if (string.IsNullOrWhiteSpace(weaponId))
         {
             current.EquippedStartingWeaponId = string.Empty;
-            Save(current);
-            return true;
+            return TrySave(current);
         }
         if (GetWeaponTier(current, weaponId) < 1)
             return false;
         current.EquippedStartingWeaponId = weaponId.Trim();
-        Save(current);
-        return true;
+        return TrySave(current);
     }
 
     public static bool HasCosmetic(RunRecordData data, string cosmeticId)
@@ -425,15 +449,32 @@ public static class RunRecordManager
         return outcome;
     }
 
-    public static LootRollRules.DropOutcome RecordGoldenDelivery(int seed)
+    internal static LootRollRules.DropOutcome ApplyGoldenDelivery(RunRecordData data, int seed)
     {
-        var data = Load();
         data.GoldenFaresDelivered++;
         var drop = ApplyCosmeticDrop(data, seed);
         EvaluateCareerAchievements(data);
         data.DispatchRank = ProgressionRules.ComputeRankFromTotalXp(data.DispatchXp);
+        return drop;
+    }
+
+    public static LootRollRules.DropOutcome RecordGoldenDelivery(int seed)
+    {
+        var data = Load();
+        var drop = ApplyGoldenDelivery(data, seed);
         Save(data);
         return drop;
+    }
+
+    public static bool TryRecordGoldenDelivery(int seed, out LootRollRules.DropOutcome outcome)
+    {
+        var data = Load();
+        outcome = ApplyGoldenDelivery(data, seed);
+        if (TrySave(data))
+            return true;
+
+        outcome = default;
+        return false;
     }
 
     internal static LootRollRules.DropOutcome ApplyCosmeticDrop(RunRecordData current, int seed, bool guaranteeCosmetic = false)
@@ -484,15 +525,14 @@ public static class RunRecordManager
         current.Scrap = Math.Max(0, current.Scrap - def.ScrapCost);
         current.UnlockedPermits.Add(def.Id);
         EvaluateCareerAchievements(current);
-        Save(current);
-        return true;
+        return TrySave(current);
     }
 
-    public static void RecordDistrictProgress(int[] districtFaresDelta, int interceptorsWreckedDelta)
+    public static bool RecordDistrictProgress(int[] districtFaresDelta, int interceptorsWreckedDelta)
     {
         RunRecordData current = Load();
         ApplyDistrictProgress(current, districtFaresDelta, interceptorsWreckedDelta);
-        Save(current);
+        return TrySave(current);
     }
 
     internal static void ApplyDistrictProgress(RunRecordData current, int[] districtFaresDelta, int interceptorsWreckedDelta)
@@ -506,13 +546,14 @@ public static class RunRecordManager
         current.LifetimeInterceptorsWrecked += Math.Max(0, interceptorsWreckedDelta);
     }
 
-    public static void AwardProgression(int earnedXp, int earnedScrap, int rivalsWrecked, int endlessTakedowns, out ProgressionRules.RunProgressionSummary summary)
+    public static bool AwardProgression(int earnedXp, int earnedScrap, int rivalsWrecked, int endlessTakedowns, out ProgressionRules.RunProgressionSummary summary)
         => AwardProgression(earnedXp, earnedScrap, rivalsWrecked, endlessTakedowns, -1, out summary);
 
     /// <summary>
     /// Awards Dispatch XP, Scrap, Cab Mastery XP (when a valid vehicleOption is supplied), and takedown tallies atomically.
+    /// Returns true only when the updated record was saved.
     /// </summary>
-    public static void AwardProgression(int earnedXp, int earnedScrap, int rivalsWrecked, int endlessTakedowns, int vehicleOption,
+    public static bool AwardProgression(int earnedXp, int earnedScrap, int rivalsWrecked, int endlessTakedowns, int vehicleOption,
         out ProgressionRules.RunProgressionSummary summary, Action<RunRecordData> updateRun = null)
     {
         RunRecordData current = Load();
@@ -534,19 +575,25 @@ public static class RunRecordManager
         EvaluateCareerAchievements(current);
         int newRank = ProgressionRules.ComputeRankFromTotalXp(current.DispatchXp);
         current.DispatchRank = newRank;
-        Save(current);
+
+        if (!SaveReward(current))
+        {
+            summary = default;
+            return false;
+        }
 
         summary = new ProgressionRules.RunProgressionSummary(current.DispatchXp - oldXp, current.Scrap - oldScrap, current.DispatchXp, oldRank, newRank);
+        return true;
     }
 
-    public static void RecordSkillDraftPurchased(int count = 1)
+    public static bool RecordSkillDraftPurchased(int count = 1)
     {
         if (count <= 0)
-            return;
+            return true;
 
         RunRecordData current = Load();
         current.TotalSkillDraftsBought = Math.Max(0, current.TotalSkillDraftsBought) + count;
-        Save(current);
+        return TrySave(current);
     }
 
     /// <summary>
@@ -555,11 +602,16 @@ public static class RunRecordManager
     /// </summary>
     public static int RecordEndlessRun(int seed, int distanceMeters)
     {
-        RunRecordData current = Load();
-        int previous = ApplyRoadRecord(current, seed, distanceMeters, null);
-        EvaluateCareerAchievements(current);
-        Save(current);
+        TryRecordEndlessRun(seed, distanceMeters, out int previous);
         return previous;
+    }
+
+    public static bool TryRecordEndlessRun(int seed, int distanceMeters, out int previousBest)
+    {
+        RunRecordData current = Load();
+        previousBest = ApplyRoadRecord(current, seed, distanceMeters, null);
+        EvaluateCareerAchievements(current);
+        return TrySave(current);
     }
 
     internal static int ApplyRoadRecord(RunRecordData current, int seed, int distanceMeters, RoadPace pace)
@@ -590,10 +642,13 @@ public static class RunRecordManager
     }
 
     public static bool CheckAndRecordRun(int shiftNumber, int totalCash, int singleFare, int faresCount, int styleTips, out List<string> newRecords)
+        => TryCheckAndRecordRun(shiftNumber, totalCash, singleFare, faresCount, styleTips, out newRecords, out bool isNew) && isNew;
+
+    public static bool TryCheckAndRecordRun(int shiftNumber, int totalCash, int singleFare, int faresCount, int styleTips, out List<string> newRecords, out bool isNewRecord)
     {
         newRecords = new List<string>();
         RunRecordData current = Load();
-        bool isNewRecord = false;
+        isNewRecord = false;
 
         if (shiftNumber > current.BestShiftNumber)
         {
@@ -620,7 +675,6 @@ public static class RunRecordManager
         current.TotalStyleTipsEarned += Math.Max(0, styleTips);
 
         EvaluateCareerAchievements(current);
-        Save(current);
-        return isNewRecord;
+        return SaveReward(current);
     }
 }

@@ -256,7 +256,9 @@ internal partial class RideTag : Control
 
         // Nose and mouth hints.
         DrawLine(new Vector2(36f, 33f), new Vector2(35f, 36f), NoseShadow, 1.0f, true);
-        DrawLine(new Vector2(33f, 39f), new Vector2(39f, 39f), Mouth, 1.2f, true);
+        float smile = _trimColor == Gold ? 2.0f : 1.2f;
+        DrawLine(new Vector2(33f, 38.5f), new Vector2(36f, 38.5f + smile), Mouth, 1.2f, true);
+        DrawLine(new Vector2(36f, 38.5f + smile), new Vector2(39f, 38.5f), Mouth, 1.2f, true);
 
         // Fare-type lapel pin.
         DrawRect(new Rect2(36f, 49f, 3f, 3f), _trimColor);

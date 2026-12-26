@@ -247,7 +247,6 @@ internal partial class StreetRadar : Control
 					{
 						Vector2 a = new((pts[i].X - carX) * scale, (pts[i].Y - carZ) * scale);
 						Vector2 b = new((pts[i + 1].X - carX) * scale, (pts[i + 1].Y - carZ) * scale);
-						if (a.LengthSquared() > (r + 8f) * (r + 8f) && b.LengthSquared() > (r + 8f) * (r + 8f)) continue;
 						DrawClippedSegment(a, b, r - 4.0f, w, tint);
 					}
 				}
@@ -321,23 +320,36 @@ internal partial class StreetRadar : Control
 
 	private void DrawClippedSegment(Vector2 a, Vector2 b, float radius, float width, Color color)
 	{
+		if (TryClipSegment(a, b, radius, out var from, out var to))
+			DrawLine(from, to, color, width, true);
+	}
+
+	internal static bool TryClipSegment(Vector2 a, Vector2 b, float r, out Vector2 from, out Vector2 to)
+	{
+		from = to = default;
+		// Long blocks can cross the entire dial with neither end visible.
+		// Reject only disjoint bounds, then clip against the actual circle.
+		if ((a.X < -r && b.X < -r) || (a.X > r && b.X > r) ||
+		    (a.Y < -r && b.Y < -r) || (a.Y > r && b.Y > r)) return false;
 		Vector2 d = b - a;
 		float lenSq = d.LengthSquared();
-		if (lenSq <= 0.0001f) return;
+		if (lenSq <= 0.0001f) return false;
 		// Clip segment to circle |p| <= radius. Solve |a + t*d|^2 <= r^2.
 		float dd = lenSq;
 		float da = a.Dot(d);
-		float aa = a.LengthSquared() - radius * radius;
+		float aa = a.LengthSquared() - r * r;
 		float disc = da * da - dd * aa;
-		if (disc < 0f) return;
+		if (disc < 0f) return false;
 		float sqrtDisc = Mathf.Sqrt(disc);
 		float t0 = (-da - sqrtDisc) / dd;
 		float t1 = (-da + sqrtDisc) / dd;
-		if (t1 < 0f || t0 > 1f) return;
+		if (t1 < 0f || t0 > 1f) return false;
 		if (t0 < 0f) t0 = 0f;
 		if (t1 > 1f) t1 = 1f;
-		if (t1 - t0 <= 0.0001f) return;
-		DrawLine(a + d * t0, a + d * t1, color, width, true);
+		if (t1 - t0 <= 0.0001f) return false;
+		from = a + d * t0;
+		to = a + d * t1;
+		return true;
 	}
 
 	private void DrawRepairShops(float r)

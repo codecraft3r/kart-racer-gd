@@ -70,5 +70,12 @@ void fragment() {
 	col *= daylight;
 	if (atmosphere == 3)
 		col *= vec3(1.04, 0.80, 0.86);
+	// Two short, painted pools of doorway light on the opening block.
+	vec2 delta = p - vec2(-40.38, -342.51);
+	vec2 block = vec2(delta.x - delta.y, delta.x + delta.y) * 0.707107;
+	vec2 cafe = (block - vec2(21.0, 14.7)) * vec2(0.17, 0.26);
+	vec2 hotel = (block - vec2(46.0, -17.0)) * vec2(0.16, 0.20);
+	float spill = 1.0 - smoothstep(0.0, 1.0, min(dot(cafe, cafe), dot(hotel, hotel)));
+	col += vec3(0.43, 0.21, 0.067) * spill * paving * (0.72 + wet * broad);
 	ALBEDO = col;
 }

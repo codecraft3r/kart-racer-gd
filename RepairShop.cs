@@ -204,6 +204,8 @@ public partial class RepairShop : Area3D
         _statusLabel = new Label3D
         {
             Name = "StatusLabel",
+            // Cull at render time even if the camera jumped since the last physics step.
+            VisibilityRangeBegin = 14f,
             Text = string.Empty,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             NoDepthTest = true,
@@ -404,7 +406,8 @@ public partial class RepairShop : Area3D
             inProgress = true;
             progress = Mathf.Clamp(_currentRepair.Value.Elapsed / duration, 0.0f, 1.0f);
             string job = _currentRepair.Value.RepairCost > 0 ? "REPAIRING" : "RELOADING";
-            text = $"{job}... {Mathf.Max(0.0f, duration - _currentRepair.Value.Elapsed):0.0}s";
+            int charge = _currentRepair.Value.RepairCost + _currentRepair.Value.AmmoCost;
+            text = $"{job}  ${charge}  /  {Mathf.Max(0.0f, duration - _currentRepair.Value.Elapsed):0.0}s";
             return true;
         }
 
@@ -473,7 +476,10 @@ public partial class RepairShop : Area3D
             // Start the repair.
             kart.SetControlsEnabled(false);
             kart.ClearInput();
-            kart.TriggerSpeechBubble($"HOLD STILL — ${cost}");
+            // Solo already shows the cost and timer in the HUD. Retain the
+            // world-space cue for other drivers and network play.
+            if (peerId != 1 || (Multiplayer.HasMultiplayerPeer() && Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer))
+                kart.TriggerSpeechBubble($"HOLD STILL — ${cost}");
             _currentRepair = new ActiveRepair
             {
                 PeerId = peerId,
