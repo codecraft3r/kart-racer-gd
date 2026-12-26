@@ -420,15 +420,15 @@ public partial class EndlessRoadHazard : Area3D
             case HazardKind.OilSlick:
                 // Oversteer nudge + tiny score for holding drift through it.
                 kart.ApplyCentralImpulse(new Vector3((float)GD.RandRange(-1.0, 1.0), 0, 0) * 140.0f);
-                mode.AddScore(20);
+                mode.AddBonusScore(20);
                 break;
             case HazardKind.FireStrip:
                 mode.ApplyImpact(Kart.ImpactSeverity.Bump);
-                mode.AddScore(10);
+                mode.AddBonusScore(10);
                 break;
             case HazardKind.Ramp:
                 kart.ApplyCentralImpulse(Vector3.Up * 420.0f + kart.GlobalTransform.Basis.Z * 90.0f);
-                mode.AddScore(85);
+                mode.AddBonusScore(85);
                 AudioManager.Instance?.PlayLocal(AudioManager.Cue.CollisionLight, -4.0f, 1.15f);
                 break;
         }

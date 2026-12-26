@@ -20,6 +20,7 @@ public partial class RetroNeonCabShell
     private ulong _nextBeat, _voiceDeadline;
     private FareSpeech _speech;
     private AudioStreamPlayer _reader;
+    internal bool PassengerSpeaking => IsInstanceValid(_reader) && _reader.Playing;
     private Task<byte[]> _line;
     private CancellationTokenSource _ride;
     private static readonly string[] PanicLines = { "That's a big, big mistake!", "We just ate!", "Watch the curb!", "My suit!" };
@@ -78,22 +79,38 @@ public partial class RetroNeonCabShell
     private void PrepareStory()
     {
         if (_beats != null) return;
-        _storyDeck ??= Godot.FileAccess.GetFileAsString("res://assets/people/stories.bin")
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        if (_remaining == 0) _remaining = _storyDeck.Length;
-        if (_remaining == 0) return;
-        if (--_faresUntilContest == 0)
+        var ride = TaxiMode.Instance?.Ride ?? _focusedRide;
+        _beats = ride?.Beat switch
+        {
+            "coffee" => new[] { "Mina, sound crew. Harbour Centre.", "Easy on the coffee.", "See you at the arena!" },
+            "photo" => new[] { "Jo here. Slide for the camera.", "Hold the drift, then let go.", "Got the shot!" },
+            "drums" => new[] { "Kit. I've got the drums.", "Pull up to the mark.", "Easy on the brakes!" },
+            "regular" => new[] { "Mina again. Last train's due.", "Thanks for coming back.", "There's my stop." },
+            "rush" => new[] { "Nico. Thirty-five seconds to Harbour.", "Easy now. Keep it under 25 panic.", "Right by the tower!" },
+            "relief" => new[] { "Workshop's just up the road.", "This should cover your repairs.", "Drop me on the mark." },
+            "gold" when TaxiMode.Instance.RainShift => new[] { "Roadworks ahead.", "Through the lamps for extra cash.", "Or play it safe and mind the gear." },
+            "case" => new[] { "That case is half the show.", "Take the quiet street if you need it.", "Mina’s waiting by the doors." },
+            "press" => new[] { "Jo says you can drive.", "Put me dead centre at the arena.", "Mina saved you a spot." },
+            "booked" => new[] { "You’re my reservation!", "That cake took six hours.", "I’m holding my breath." },
+            "gold" => new[] { "Gold ticket to the arena.", "Watch the crossing.", "Almost there." },
+            _ => null
+        };
+        if (_beats == null && --_faresUntilContest == 0)
         {
             _faresUntilContest = Random.Shared.Next(10, 18);
             _beats = CityContest.Next();
         }
-        else
+        else if (_beats == null)
         {
+            _storyDeck ??= Godot.FileAccess.GetFileAsString("res://assets/people/stories.bin")
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            if (_remaining == 0) _remaining = _storyDeck.Length;
+            if (_remaining == 0) return;
             int index = Random.Shared.Next(_remaining--);
             _beats = _storyDeck[index].Split('|');
             (_storyDeck[index], _storyDeck[_remaining]) = (_storyDeck[_remaining], _storyDeck[index]);
         }
-        _speaker = _fixedSpeaker >= 0 ? _fixedSpeaker : Random.Shared.Next(109);
+        _speaker = _fixedSpeaker >= 0 ? _fixedSpeaker : ride?.Rider switch { "MINA" => 11, "KIT" => 18, "JO" => 34, "RO" => 42, "LEE" => 56, "IVY" => 68, _ => Random.Shared.Next(109) };
         float mood = _voiceMode == VoiceMode.Lively ? 1 : _voiceMode == VoiceMode.Mellow ? -1 : Random.Shared.NextSingle()*2-1;
         _pitch = Mathf.Clamp(_voicePitch * (1f + mood*.055f + Random.Shared.NextSingle()*.06f - .03f), .84f, 1.18f);
         _pace = Mathf.Clamp(_voicePace * (1f + mood*.10f), .85f, 1.32f);

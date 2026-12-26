@@ -1,0 +1,417 @@
+namespace taxi
+
+priv fn road_min(a: f64, b: f64) -> f64 {
+  if a < b {
+    return a
+  }
+  b
+}
+
+priv fn road_max(a: f64, b: f64) -> f64 {
+  if a > b {
+    return a
+  }
+  b
+}
+
+priv fn road_clamp(x: f64, lo: f64, hi: f64) -> f64 {
+  bound(x, lo, hi)
+}
+
+
+priv fn road_lane_n(mut s: [f64], lane_count: f64, lane_width: f64) -> f64 {
+  let r: f64 = random(mut s)
+  let lane: f64 = std.f64.floor(r * lane_count)
+  (lane - (lane_count - 1.0) * 0.5) * lane_width
+}
+
+priv fn road_slot_base(slot: u64) -> u64 {
+  500 + slot * 12
+}
+
+priv fn road_item_base(slot: u64) -> u64 {
+  1270 + slot * 4
+}
+
+priv fn road_clear_slots(mut s: [f64]) {
+  for i in 0..64 {
+    let b: u64 = road_slot_base(i)
+    s[b] = 0.0
+    s[b + 1] = 0.0
+    s[b + 2] = 0.0
+    s[b + 3] = 0.0
+    s[b + 4] = 0.0
+    s[b + 5] = 0.0
+    s[b + 6] = 0.0
+    s[b + 7] = 0.0
+    s[b + 8] = 0.0
+    s[b + 9] = 0.0
+  }
+  for i in 0..16 {
+    let b: u64 = road_item_base(i)
+    s[b] = 0.0
+    s[b + 1] = 0.0
+    s[b + 2] = 0.0
+    s[b + 3] = 0.0
+  }
+}
+
+priv fn road_count_rivals(s: [f64]) -> f64 {
+  let n: f64 = 0.0
+  for i in 0..64 {
+    let b: u64 = road_slot_base(i)
+    if s[b] == 2.0 {
+      n = n + 1.0
+    }
+  }
+  n
+}
+
+priv fn road_find_free_slot(s: [f64]) -> u64 {
+  for i in 0..64 {
+    let b: u64 = road_slot_base(i)
+    if s[b] == 0.0 {
+      return i
+    }
+  }
+  64
+}
+
+priv fn road_find_free_item(s: [f64]) -> u64 {
+  for i in 0..16 {
+    let b: u64 = road_item_base(i)
+    if s[b] == 0.0 {
+      return i
+    }
+  }
+  16
+}
+
+priv fn road_award(mut s: [f64], event: f64, value: f64, boost: f64) {
+  s[7] = road_min(1.0, s[7] + boost)
+  s[37] = s[37] + value * s[71]
+  let next_mul: f64 = std.f64.floor(s[71]) + 1.0
+  s[71] = road_min(8.0, next_mul)
+  s[74] = 3.5
+  s[40] = event
+}
+
+priv fn road_populate(mut s: [f64]) {
+  let lane_count: f64 = 5.0
+  let lane_width: f64 = 3.2
+  let chunk_length: f64 = 80.0
+  let active_ahead: f64 = 5.0
+  let start_z: f64 = 8.0
+  let escalation: f64 = 40.0
+  let start_traffic: f64 = 3.0
+  let max_traffic: f64 = 5.0
+
+  let limit: f64 = std.f64.floor(s[1] / chunk_length) + active_ahead
+  loop {
+    if s[72] >= limit {
+      break
+    }
+    let index: f64 = s[72]
+    let base_z: f64 = index * chunk_length
+    let difficulty: f64 = road_min(1.0, index / escalation)
+    let count_f: f64 = std.f64.floor(start_traffic + difficulty * (max_traffic - start_traffic) + 0.5)
+    let i: f64 = 0.0
+    loop {
+      if i >= count_f {
+        break
+      }
+      let z: f64 = base_z + (i + 0.5) * chunk_length / count_f
+      let obstacle_roll: f64 = random(mut s)
+      let obstacle: bool = index > 2.0 && obstacle_roll < 0.17
+      let model_roll: f64 = random(mut s)
+      let model_pick: f64 = std.f64.floor(model_roll * 3.0)
+      let lane_x: f64 = road_lane_n(mut s, lane_count, lane_width)
+      if z >= start_z + 22.0 {
+        let slot: u64 = road_find_free_slot(s)
+        if slot < 64 {
+          let b: u64 = road_slot_base(slot)
+          s[b] = 1.0
+          s[b + 1] = lane_x
+          s[b + 2] = z
+          s[b + 3] = 0.0
+          if obstacle {
+            s[b + 4] = 0.0
+            s[b + 5] = 35.0
+            s[b + 6] = 3.0 + model_pick
+          } else {
+            let speed_roll: f64 = random(mut s)
+            s[b + 4] = 7.0 + speed_roll * 10.0
+            s[b + 5] = 35.0
+            s[b + 6] = model_pick
+          }
+          let color_roll: f64 = random(mut s)
+          s[b + 7] = std.f64.floor(color_roll * 6.0)
+          s[b + 8] = 0.0
+          s[b + 9] = 0.0
+        }
+      }
+      i = i + 1.0
+    }
+
+    let item_slot: u64 = road_find_free_item(s)
+    if item_slot < 16 {
+      let ib: u64 = road_item_base(item_slot)
+      let kind: f64 = 1.0
+      let rem5: f64 = index - std.f64.floor(index / 5.0) * 5.0
+      let rem3: f64 = index - std.f64.floor(index / 3.0) * 3.0
+      if rem5 == 4.0 {
+        kind = 3.0
+      } else {
+        if rem3 == 1.0 {
+          kind = 2.0
+        } else {
+          kind = 1.0
+        }
+      }
+      s[ib] = kind
+      s[ib + 1] = road_lane_n(mut s, lane_count, lane_width)
+      s[ib + 2] = base_z + chunk_length * 0.76
+      s[ib + 3] = 0.0
+    }
+
+    s[72] = s[72] + 1.0
+  }
+}
+
+pub fn init_road(mut s: [f64]) {
+  if s[39] == 0.0 {
+    s[39] = 1.0
+  }
+  s[0] = 0.0
+  s[1] = 8.0
+  s[6] = 100.0
+  s[3] = 24.0
+  s[7] = 0.35
+  s[70] = 0.0
+  s[71] = 1.0
+  s[72] = 0.0
+  s[73] = 0.0
+  s[74] = 0.0
+  s[75] = 0.0
+  s[76] = 0.0
+  s[23] = 24.0
+  s[38] = 0.0
+  road_clear_slots(mut s)
+  road_populate(mut s)
+  s[38] = road_count_rivals(s)
+}
+
+priv fn road_abs(x: f64) -> f64 {
+  std.f64.abs(x)
+}
+
+pub fn tick_road(mut s: [f64], dt: f64) {
+  let lane_count: f64 = 5.0
+  let lane_width: f64 = 3.2
+  let chunk_length: f64 = 80.0
+  let active_ahead: f64 = 5.0
+  let start_z: f64 = 8.0
+  let opening_speed: f64 = 24.0
+  let max_speed: f64 = 44.0
+  let escalation: f64 = 40.0
+  let boost_recharge: f64 = 0.02
+  let boost_award_drift: f64 = 0.12
+  let boost_award_takedown: f64 = 0.6
+  let boost_award_near_miss: f64 = 0.25
+  let boost_award_draft: f64 = 0.1
+  let chain_window: f64 = 3.5
+  let chain_decay: f64 = 0.25
+  let max_multiplier: f64 = 8.0
+  let offroad_slow: f64 = 0.35
+  let offroad_damage: f64 = 8.0
+  let impact_glance: f64 = 6.0
+  let impact_bump: f64 = 14.0
+  let impact_crash: f64 = 28.0
+  let invuln: f64 = 1.2
+  let starting_rivals: f64 = 1.0
+  let max_rivals: f64 = 4.0
+
+
+  let dist: f64 = s[1] - start_z
+  s[70] = road_max(s[70], dist)
+  let difficulty: f64 = road_min(1.0, s[70] / (chunk_length * escalation))
+  s[23] = opening_speed + difficulty * (max_speed - opening_speed)
+  s[37] = s[37] + dt * s[3] * s[71]
+
+  s[73] = s[73] - dt
+  s[74] = s[74] - dt
+  if s[74] < 0.0 {
+    s[71] = road_max(1.0, s[71] - chain_decay * dt)
+  }
+
+  let edge: f64 = lane_width * lane_count * 0.5
+  if road_abs(s[0]) > edge {
+    s[3] = road_max(7.0, s[3] * (1.0 - dt * offroad_slow * 3.0))
+    s[6] = s[6] - dt * offroad_damage
+    s[0] = road_clamp(s[0], 0.0 - edge - 1.0, edge + 1.0)
+  }
+
+  s[7] = road_min(1.0, s[7] + dt * boost_recharge)
+
+  if s[8] > 0.5 {
+    s[76] = s[76] + dt
+  } else {
+    s[76] = 0.0
+  }
+  if s[76] >= 1.0 {
+    s[7] = road_min(1.0, s[7] + boost_award_drift)
+    s[37] = s[37] + 18.0 * s[71]
+    s[71] = road_min(max_multiplier, std.f64.floor(s[71]) + 1.0)
+    s[74] = chain_window
+    s[40] = 20.0
+    s[76] = 0.0
+  }
+
+  let wanted_rivals: f64 = starting_rivals + std.f64.floor((max_rivals - starting_rivals) * difficulty + 0.5)
+  let rivals_now: f64 = road_count_rivals(s)
+  let spawn_i: f64 = rivals_now
+  loop {
+    if spawn_i >= wanted_rivals {
+      break
+    }
+    let slot: u64 = road_find_free_slot(s)
+    if slot < 64 {
+      let b: u64 = road_slot_base(slot)
+      let side: f64 = 1.0
+      let rem2: f64 = spawn_i - std.f64.floor(spawn_i / 2.0) * 2.0
+      if rem2 < 0.5 {
+        side = 0.0 - 1.0
+      }
+      s[b] = 2.0
+      s[b + 1] = lane_width * side
+      s[b + 2] = s[1] - 18.0 - spawn_i * 10.0
+      s[b + 3] = 0.0
+      s[b + 4] = s[3] + 3.0
+      s[b + 5] = 100.0
+      s[b + 6] = 6.0
+      s[b + 7] = 0.0
+      s[b + 8] = 0.0
+      s[b + 9] = 0.0
+    }
+    spawn_i = spawn_i + 1.0
+  }
+
+  let draft: f64 = 0.0
+  for i in 0..64 {
+    let b: u64 = road_slot_base(i)
+    let kind: f64 = s[b]
+    if kind == 0.0 {
+      continue
+    }
+    let is_rival: bool = kind == 2.0
+    if is_rival {
+      let gap_z: f64 = s[1] - s[b + 2]
+      let target_speed: f64 = s[3] + gap_z * 0.23 + 1.0
+      s[b + 4] = road_clamp(target_speed, 10.0, s[23] + 6.0)
+      let weave: f64 = std.f64.sin(s[30] * 1.4) * 2.5
+      let want_x: f64 = s[0] + weave
+      let steer_x: f64 = road_clamp(want_x - s[b + 1], 0.0 - 1.0, 1.0)
+      s[b + 1] = s[b + 1] + steer_x * dt * (2.0 + difficulty * 3.0)
+    }
+    s[b + 2] = s[b + 2] + s[b + 4] * dt
+
+    let dx: f64 = road_abs(s[b + 1] - s[0])
+    let dz: f64 = s[b + 2] - s[1]
+    if dx < 1.6 && dz > 3.0 && dz < 10.0 && s[b + 4] > 0.0 && s[3] > 14.0 {
+      draft = 1.0
+    }
+
+    if road_abs(dz) < 2.6 && dx < 1.53 && s[73] <= 0.0 {
+      let boosting: bool = s[10] > 0.5
+      let drifting: bool = s[8] > 0.5
+      if is_rival && (boosting || drifting) {
+        road_award(mut s, 21.0, 120.0, boost_award_takedown)
+        s[b + 2] = s[1] - 44.0
+        s[b + 1] = 0.0 - s[0]
+      } else {
+        let damage: f64 = impact_bump
+        if dx > 1.25 {
+          damage = impact_glance
+        } else {
+          if s[b + 4] < 1.0 {
+            damage = impact_crash
+          }
+        }
+        s[6] = s[6] - damage
+        s[3] = s[3] * 0.62
+        s[71] = 1.0
+        s[73] = invuln
+        s[40] = 3.0
+        s[b + 2] = s[1] - 12.0
+      }
+      s[b + 8] = 1.0
+    } else {
+      if s[b + 8] < 0.5 && dz < 0.0 {
+        if dx > 1.53 && dx < 2.85 && s[3] > 14.0 {
+          road_award(mut s, 22.0, 45.0, boost_award_near_miss)
+        }
+        s[b + 8] = 1.0
+      }
+    }
+  }
+
+  if draft > 0.5 {
+    s[75] = s[75] + dt
+  } else {
+    s[75] = 0.0
+  }
+  if s[75] >= 0.9 {
+    road_award(mut s, 23.0, 18.0, boost_award_draft)
+    s[75] = 0.0
+  }
+
+  for i in 0..16 {
+    let ib: u64 = road_item_base(i)
+    let kind: f64 = s[ib]
+    if kind == 0.0 {
+      continue
+    }
+    let ix: f64 = road_abs(s[0] - s[ib + 1])
+    let iz: f64 = road_abs(s[1] - s[ib + 2])
+    if ix < 1.48 && iz < 1.8 {
+      s[ib] = 0.0
+      if kind == 3.0 {
+        s[6] = road_min(100.0, s[6] + 30.0)
+        road_award(mut s, 24.0, 30.0, 0.0)
+      } else {
+        if kind == 2.0 {
+          road_award(mut s, 25.0, 175.0, 0.0)
+        } else {
+          road_award(mut s, 26.0, 30.0, 0.45)
+        }
+      }
+    }
+  }
+
+  if s[1] >= (s[72] - active_ahead + 1.0) * chunk_length {
+    for i in 0..64 {
+      let b: u64 = road_slot_base(i)
+      if s[b] == 1.0 {
+        if s[b + 2] < s[1] - 22.0 {
+          s[b] = 0.0
+        }
+      }
+    }
+    for i in 0..16 {
+      let ib: u64 = road_item_base(i)
+      if s[ib] != 0.0 {
+        if s[ib + 2] < s[1] - 22.0 {
+          s[ib] = 0.0
+        }
+      }
+    }
+    road_populate(mut s)
+  }
+
+  s[38] = road_count_rivals(s)
+
+  if s[6] <= 0.0 {
+    s[6] = 0.0
+    s[41] = 3.0
+  }
+}

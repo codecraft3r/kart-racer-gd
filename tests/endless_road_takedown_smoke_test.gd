@@ -61,6 +61,10 @@ func _run() -> void:
 	mode.set("Boost", 0.0)
 	var boost_before := 0.0
 	var earned := false
+	Input.action_press("move_left")
+	await physics_frame
+	await physics_frame
+	Input.action_release("move_left")
 	for _index in 600:
 		if int(mode.get("State")) == 4 or int(mode.get("State")) == 5: # GameOver / Results
 			_fail("Run ended before the takedown landed")

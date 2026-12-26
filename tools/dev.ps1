@@ -186,10 +186,9 @@ switch ($Command) {
             Invoke-GodotChecked -Name $test.Name -Arguments @("--headless", "--path", $ProjectRoot, "--script", "res://tests/$($test.Name)") -CheckDiagnostics
         }
         if ($Smoke) { return }
-        # This is a process boot check only. Godot's direct --quit-after path does not
-        # run a scene-owned teardown script for autoloads, so leak diagnostics belong to
-        # the explicit smoke scenarios above and the rendered harness capture below.
-        Invoke-GodotChecked -Name "180-frame runtime boot" -Arguments @("--headless", "--path", $ProjectRoot, "--quit-after", "180")
+        # Boot the shipped main scene for at least 180 frames. Release the scene and
+        # audio before exit so resource diagnostics can fail CI like any smoke test.
+        Invoke-GodotChecked -Name "180-frame runtime boot" -Arguments @("--headless", "--path", $ProjectRoot, "--script", "res://tests/harness/runtime_boot.gd") -CheckDiagnostics
     }
     "capture" {
         Assert-ToolchainConfiguration

@@ -60,12 +60,18 @@ func _run() -> void:
 	fleet_btn.pressed.emit()
 	await _wait_frames(2)
 	_check(upgrades_tab.has_focus(), "garage opens on upgrades with enough Scrap")
+	var track_tires := shell.find_child("TrackUpgrade1", true, false) as Button
+	_check(track_tires != null and track_tires.is_visible_in_tree(), "garage offers a goal for the next tire kit")
+	if track_tires:
+		track_tires.pressed.emit()
+		_check(int(_load_records(rec_path).get("TrackedKit", -1)) == 1, "tracked tires persist")
 	var buy_tires := shell.find_child("BuyUpgrade1", true, false) as Button
 	_check(buy_tires != null and buy_tires.is_visible_in_tree() and not buy_tires.disabled, "tires are available")
 	if buy_tires != null and not buy_tires.disabled: buy_tires.pressed.emit()
 	await _wait_frames(2)
 
 	var rec_after_buy := _load_records(rec_path)
+	_check(int(rec_after_buy.get("TrackedKit", -2)) == -1, "fitting the tracked kit clears the goal")
 	var scrap_after_buy: int = int(rec_after_buy.get("Scrap", 0))
 	_check(scrap_after_shift - scrap_after_buy == 30, "30 Scrap spent once (%d -> %d)" % [scrap_after_shift, scrap_after_buy])
 	var upgrades: Array = rec_after_buy.get("CabUpgrades", [])

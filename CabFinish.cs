@@ -57,6 +57,7 @@ public partial class Kart
         _looseFinish = null;
         _axles = mesh.GetMeta("axles").AsVector4();
         _finish.SetShaderParameter("axles", _axles);
+        FitPass();
         _roll = 0;
         _lastDrive = default;
         _lastAxleUp = Vector3.Up;
@@ -95,7 +96,7 @@ public partial class Kart
         _looseFinish = null;
     }
 
-    internal void ApplyLocalStyle(RunRecordManager.RunRecordData data)
+    internal void ApplyLocalStyle(RunRecordManager.RunRecordData data, bool stock = false)
     {
         if (IsAI || _bodywork == null) return;
         string paint = CabLoadout.Selected(data, VehicleOption, Slot.Paint);
@@ -103,7 +104,7 @@ public partial class Kart
         string glow = CabLoadout.Selected(data, VehicleOption, Slot.Underglow);
         string trail = CabLoadout.Selected(data, VehicleOption, Slot.DriftTrail);
         // Network races use stock handling; a local save cannot grant an advantage.
-        bool solo = IsOffline();
+        bool solo = IsOffline() && !stock;
         int engine = solo ? CabUpgradeRules.Level(data, VehicleOption, CabUpgradeRules.Engine) : 0;
         int tires = solo ? CabUpgradeRules.Level(data, VehicleOption, CabUpgradeRules.Tires) : 0;
         int armor = solo ? CabUpgradeRules.Level(data, VehicleOption, CabUpgradeRules.Armor) : 0;
@@ -118,6 +119,55 @@ public partial class Kart
         _visualContainer.GetNodeOrNull<DrivingVfx>("DrivingVfx")?.SetCosmetics(glow, trail);
         RefreshPanels();
         StyleRevision++;
+    }
+
+    // A single double-sided ticket clipped to the cab, kept between shifts in this run.
+    private MeshInstance3D _arenaPass;
+    private void ShowArenaPass(bool earned)
+    {
+        if (!earned && _arenaPass == null) return;
+        if (_arenaPass == null)
+        {
+            var card = new ImmediateMesh();
+            var ink = new StandardMaterial3D { VertexColorUseAsAlbedo = true,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+            card.SurfaceBegin(Mesh.PrimitiveType.Triangles, ink);
+            void Point(float x, float y, float z = 0) => card.SurfaceAddVertex(new Vector3(x, y, z));
+            void Band(float w, float top, float bottom, string color)
+            {
+                card.SurfaceSetColor(new Color(color));
+                Point(-w,top); Point(w,top); Point(w,bottom);
+                Point(-w,top); Point(w,bottom); Point(-w,bottom);
+            }
+            Band(.012f, .02f, -.04f, "102443");
+            Band(.064f, -.04f, -.073f, "ff397c");
+            Band(.064f, -.073f, -.196f, "ffcf4a");
+            Band(.064f, -.196f, -.218f, "11edf2");
+            card.SurfaceSetColor(new Color("14203e"));
+            for (int i = 0; i < 10; i++)
+            {
+                Point(0, -.134f, -.002f);
+                for (int k = i; k <= i + 1; k++)
+                {
+                    float radius = k % 2 == 0 ? .054f : .024f;
+                    Point(Mathf.Sin(k * Mathf.Pi / 5) * radius, -.134f + Mathf.Cos(k * Mathf.Pi / 5) * radius, -.002f);
+                }
+            }
+            card.SurfaceEnd();
+            _arenaPass = new MeshInstance3D { Name = "MinaBackstagePass", Mesh = card,
+                Rotation = new Vector3(0, 0, -.12f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _visualContainer.AddChild(_arenaPass);
+            FitPass();
+        }
+        if (_arenaPass.Visible != earned) _arenaPass.Visible = earned;
+    }
+
+    private void FitPass()
+    {
+        if (_arenaPass == null || _bodywork?.Mesh == null) return;
+        var mount = _bodywork.Mesh.GetMeta("mount").AsVector3();
+        _arenaPass.Position = mount + new Vector3(-.1f, -.015f, -.08f);
     }
 
     private void FitRoof()

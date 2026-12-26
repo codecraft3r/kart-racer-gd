@@ -354,6 +354,15 @@ public partial class RetroNeonCabShell : CanvasLayer
 
     public override void _Input(InputEvent @event)
     {
+        if (_photoOverlay?.Visible == true)
+        {
+            if (@event.IsActionPressed("ui_cancel"))
+            {
+                CloseRidePhoto();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         if (_awaitingBindingIndex >= 0)
         {
             CaptureBinding(@event);
@@ -446,6 +455,7 @@ public partial class RetroNeonCabShell : CanvasLayer
 
         _pendingStartRun = false;
         _pendingStartEndless = false;
+        ResetRidePhoto();
         WarmVoice();
         _cityDistance = 0.0;
         _playTime = 0.0;
@@ -646,6 +656,8 @@ public partial class RetroNeonCabShell : CanvasLayer
         GameManager.Instance?.ResetSoloSession();
         EndlessRoadDirector.EnsureInTree(this);
         EndlessRoadDirector.Instance.Activate(_kart, seedOverride);
+        if (_stockRoad) _kart.ApplyLocalStyle(RunRecordManager.Load(), true);
+        ResetRoadTarget(EndlessRoadMode.Instance);
         ResetRunHud();
         ShowScreen(ShellScreen.Gameplay);
         AnnounceNewUnlocks();
@@ -739,6 +751,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         if (!IsNetworked() && TaxiMode.Instance?.Phase == TaxiMode.MatchPhase.Intermission)
         {
             ShowScreen(ShellScreen.Gameplay);
+            ResetRidePhoto();
             ResetRunHud();
             GameManager.Instance?.ContinueSoloSession();
             return;
@@ -771,7 +784,9 @@ public partial class RetroNeonCabShell : CanvasLayer
         if (string.IsNullOrEmpty(skillId))
             return;
 
-        if (GameManager.Instance?.TryPurchaseSkill(1, skillId) == true)
+        bool swapped = _replace.Visible && _replace.Selected >= 0;
+        if (swapped ? GameManager.Instance.TrySwapPassive(1, _replace.GetItemMetadata(_replace.Selected).AsString(), skillId)
+            : GameManager.Instance?.TryPurchaseSkill(1, skillId) == true)
             AudioManager.Instance?.PlayUiConfirm();
 
         RefreshPitStoreButtons();
@@ -824,6 +839,8 @@ public partial class RetroNeonCabShell : CanvasLayer
     public void ExitToMainMenu()
     {
         EndStory();
+        SetSharedSplit("");
+        if (_stockRoad) { _stockRoad = false; _friendPoints = 0; _kart.ApplyLocalStyle(RunRecordManager.Load()); }
         if (OnHighway) EndlessRoadDirector.Instance?.Deactivate();
         else if (!IsNetworked()) TaxiMode.Instance?.FlushRunProgressionOnExit();
         TrackBuilder.Instance?.SetEndlessPresentation(false);
@@ -1070,6 +1087,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         _crtWarp.AddChild(_chopShopScreen);
         _crtWarp.AddChild(_contractsScreen);
         _crtWarp.AddChild(_fleetScreen);
+        BuildPhotoViewer();
 
         ConfigureScreenFocus(_mainMenuScreen);
         ConfigureScreenFocus(_multiplayerScreen);
@@ -1524,6 +1542,15 @@ public partial class RetroNeonCabShell : CanvasLayer
         restart.Name = "RestartButton";
         restart.Pressed += RestartRun;
         stack.AddChild(restart);
+        _finishRoad = MakePixelButton("FINISH DRIVE  /  BANK", false, 412, 44);
+        _finishRoad.Name = "FinishDriveButton";
+        _finishRoad.Pressed += () => { _retiring = true; EndlessRoadMode.Instance?.FinishDrive(); };
+        stack.AddChild(_finishRoad);
+        stack.VisibilityChanged += () =>
+        {
+            _finishRoad.Visible = OnHighway && EndlessRoadMode.Instance.State is EndlessRoadMode.RunState.Running or EndlessRoadMode.RunState.ImpactRecovery;
+            restart.Text = OnHighway ? "RESTART  /  DISCARD" : "RESTART";
+        };
 
         Button quit = MakePixelButton("QUIT TO MAIN", false, 412.0f, 44.0f);
         quit.Name = "QuitToMainButton";
@@ -1567,7 +1594,8 @@ public partial class RetroNeonCabShell : CanvasLayer
         _resultTitleLabel.Name = "ResultTitleLabel";
         stack.AddChild(_resultTitleLabel);
 
-        Label resultsDivider = MakeLabel("- - - - -   SHIFT RECEIPT   - - - - -", _fontBody, 20, Hex("ff2d7a"), HorizontalAlignment.Center);
+        Label resultsDivider = _receiptHeading = MakeLabel("- - - - -   SHIFT RECEIPT   - - - - -", _fontBody, 20, Hex("ff2d7a"), HorizontalAlignment.Center);
+        resultsDivider.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         resultsDivider.Name = "ResultsDivider";
         stack.AddChild(resultsDivider);
 
@@ -1603,6 +1631,15 @@ public partial class RetroNeonCabShell : CanvasLayer
         _resultRecordLabel = MakeLabel("BESTS: SHIFT 1  •  CASH $0", _fontBody, 18, Hex("f5c451"), HorizontalAlignment.Center);
         _resultRecordLabel.Name = "ResultRecordLabel";
         summaryColumn.AddChild(_resultRecordLabel);
+        _receipt = MakeLabel("", _fontBody, 22, FareYellow, HorizontalAlignment.Center);
+        _receipt.Name = "FinalReceipt";
+        _goal = MakeLabel("", _fontBody, 19, FareCyan, HorizontalAlignment.Center);
+        _goal.Name = "CareerTip";
+        foreach (var line in new[] { _receipt, _goal, _resultRecordLabel, _resultStandingsLabel })
+            line.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        summaryColumn.AddChild(_receipt);
+        summaryColumn.AddChild(_goal);
+        BuildRidePhoto(summaryColumn);
 
         VBoxContainer pitColumn = new()
         {
@@ -1649,6 +1686,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         _pitRerollButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _pitRerollButton.Pressed += RerollPitSkills;
         pitColumn.AddChild(_pitRerollButton);
+        AddPitActions(pitColumn, pitGrid);
 
         HBoxContainer actionRow = new()
         {
@@ -1862,6 +1900,7 @@ public partial class RetroNeonCabShell : CanvasLayer
             return;
 
         if (screen != ShellScreen.Settings) _previewPlayer?.Stop();
+        if (_photoOverlay?.Visible == true) CloseRidePhoto();
         _currentScreen = screen;
         bool gameplayContext = screen == ShellScreen.Gameplay || screen == ShellScreen.Paused
             || (screen == ShellScreen.Settings && _previousScreen == ShellScreen.Paused);
@@ -1879,6 +1918,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         _settingsScreen.Visible = screen == ShellScreen.Settings;
         _creditsScreen.Visible = screen == ShellScreen.Credits;
         _resultsScreen.Visible = screen == ShellScreen.Results;
+        if (!_resultsScreen.Visible) ShowRidePhoto(false);
         _crownGarageScreen.Visible = screen == ShellScreen.CrownGarage;
         _contractsScreen.Visible = screen == ShellScreen.Contracts;
         if (_fleetScreen.Visible && screen != ShellScreen.Fleet) _fleetPreview.ReleasePreview();
@@ -1892,6 +1932,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         _audioButton.Visible = screen == ShellScreen.Main || screen == ShellScreen.Multiplayer || screen == ShellScreen.Settings || screen == ShellScreen.Credits || screen == ShellScreen.Permits || screen == ShellScreen.ChopShop;
 
         bool gameplayAudio = screen == ShellScreen.Gameplay ||
+            (screen == ShellScreen.Results && !OnHighway && TaxiMode.Instance?.Phase == TaxiMode.MatchPhase.Intermission) ||
             screen == ShellScreen.Paused ||
             (screen == ShellScreen.Settings && _previousScreen == ShellScreen.Paused);
         AudioManager.Instance?.SetGameplayMix(gameplayAudio);
@@ -2089,8 +2130,9 @@ public partial class RetroNeonCabShell : CanvasLayer
             _ => "D"
         };
 
-        _resultTitleLabel.Text = "WRECKED";
-        _resultTitleLabel.AddThemeColorOverride("font_color", Hex("ff007f"));
+        _receiptHeading.Text = _stockRoad ? "ROAD RECEIPT  /  STOCK PARTS" : "ROAD RECEIPT";
+        _resultTitleLabel.Text = _retiring ? "DRIVE BANKED" : "WRECKED";
+        _resultTitleLabel.AddThemeColorOverride("font_color", _retiring ? FareCyan : Hex("ff007f"));
         _resultGradeLabel.Text = $"{metres:N0} m";
         _resultGradeLabel.AddThemeColorOverride("font_color", Hex("fcd34d"));
         _resultSummaryLabel.Text = $"GRADE {grade}    •    {road.Score:N0} POINTS    •    {road.ElapsedSeconds:0.00}s";
@@ -2108,7 +2150,14 @@ public partial class RetroNeonCabShell : CanvasLayer
         if (road.DailySetPaid) _resultStandingsLabel.Text += "    •    DAILY CONTRACTS PAID";
         _resultPrimaryButton.Text = "RETRY THIS ROAD";
 
-        _pitStopSection.Visible = false;
+        _pitStopSection.Visible = true;
+        _receipt.Text = $"PTX-{road.RunSeed}   /   BEST {RunRecordManager.GetRoadScore(road.RunSeed):N0} PTS";
+        if (_friendPoints > 0)
+            _receipt.Text += $"\nCHALLENGE  /  {road.Score - _friendPoints:+0;-0;TIE} PTS";
+        _goal.Text = CareerTip(_kart?.VehicleOption ?? 0, true);
+        ShowRidePhoto(false);
+        SetPitActions(false, true);
+        _copyRoad.Text = "COPY ROAD CHALLENGE";
         if (_pitRepairButton != null) _pitRepairButton.Visible = false;
         foreach (Button card in _pitSkillButtons)
         {
@@ -2234,6 +2283,8 @@ public partial class RetroNeonCabShell : CanvasLayer
             _resultRecordLabel.Text = $"PERSONAL BESTS: SHIFT {records.BestShiftNumber}  •  CASH ${records.HighestTotalCash:N0}  •  FARE ${records.HighestSingleFare:N0}{progressionText}";
         }
 
+        _receiptHeading.Text = "- - - - -   SHIFT RECEIPT   - - - - -";
+        ShowDispatchResults(mode, shiftCleared);
         RefreshPitStoreButtons();
 
         if (shiftCleared)
@@ -2250,6 +2301,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         if (_pitSkillButtons == null || _pitSkillButtons.Length < 3) return;
 
         bool availableAtPit = !IsNetworked() && TaxiMode.Instance?.Phase == TaxiMode.MatchPhase.Intermission;
+        SetPitActions(availableAtPit, false);
         _pitStopSection.Visible = availableAtPit || _resultHint.Visible;
         foreach (Button card in _pitSkillButtons)
         {
@@ -2262,18 +2314,27 @@ public partial class RetroNeonCabShell : CanvasLayer
 
         int bank = GameManager.Instance?.GetPlayerMoney(1) ?? 0;
         var taxi = TaxiMode.Instance;
-        _resultStandingsLabel.Text = $"SHIFT: ${taxi.GetScore(1):N0}  •  BANK: ${bank:N0}  •  NEXT: ${(taxi.CurrentCashQuota + taxi.EndlessQuotaStep):N0}";
+        _resultStandingsLabel.Text = $"SHIFT: ${taxi.GetScore(1):N0}  •  BANK: ${bank:N0}  •  NEXT: ${(taxi.NextQuota + (GameManager.Instance.HasRush(1) ? TaxiMode.RushSurcharge : 0)):N0}";
 
         var records = RunRecordManager.Load();
         int runSeed = TrackBuilder.Instance?.Seed ?? 1337;
         int rerolls = GameManager.Instance?.GetPitRerollCount(1) ?? 0;
         string[] owned = GameManager.Instance?.GetActiveSkills(1) ?? Array.Empty<string>();
-        string[] rolled = SkillCatalog.RollDraft(runSeed, taxi.ShiftNumber, rerolls, records.DispatchRank, owned);
+        if (_drawnShift != taxi.ShiftNumber || _drawnReroll != rerolls)
+        {
+            var rolled = SkillCatalog.RollDraft(runSeed, taxi.ShiftNumber, rerolls, records.DispatchRank, owned);
+            for (int i = 0; i < _pitDraftIds.Length; i++)
+                _pitDraftIds[i] = i < rolled.Length ? rolled[i] : "";
+            _drawnShift = taxi.ShiftNumber;
+            _drawnReroll = rerolls;
+        }
+        bool canFit = GameManager.Instance.CanInstallPassive(1);
+        _resultHint.Visible = true;
+        _resultHint.Text = canFit ? "ONE INSTALL  •  THIS RUN ONLY\nSpending keeps your quota intact" : "INSTALLED  •  NEXT SLOT AFTER SHIFT";
 
         // Assign temporary names first so renaming PitArmorButton never collides across cards.
         for (int i = 0; i < _pitSkillButtons.Length; i++)
         {
-            _pitDraftIds[i] = i < rolled.Length ? rolled[i] : string.Empty;
             if (_pitSkillButtons[i] != null)
                 _pitSkillButtons[i].Name = $"_TempPitCard_{i}";
         }
@@ -2302,21 +2363,35 @@ public partial class RetroNeonCabShell : CanvasLayer
             bool atCap = s.Id != "nitrous_pack" && !isOwned && passiveCount >= SkillCatalog.MaxPassiveSkillsPerRun;
             bool nitrousFull = s.Id == "nitrous_pack" && nitrous >= 3;
 
-            btn.Disabled = isOwned || atCap || nitrousFull || bank < s.Cost;
+            btn.Disabled = isOwned || !canFit || nitrousFull || (!atCap && bank < s.Cost);
             btn.TooltipText = s.Description;
             if (isOwned)
                 btn.Text = $"{s.Name}: INSTALLED";
             else if (atCap)
-                btn.Text = $"MAX {SkillCatalog.MaxPassiveSkillsPerRun} SKILLS";
+                btn.Text = $"SWAP  /  {s.Name}\nFREE";
             else if (nitrousFull)
                 btn.Text = "NITROUS TANK: FULL (3)";
             else
                 btn.Text = $"{s.Name} - ${s.Cost}\n{s.Description}";
         }
 
+        var gm = GameManager.Instance;
+        bool rush = gm.HasRush(1);
+        _rush.Visible = taxi.DispatchEnabled && !canFit && !gm.HasReservation(1) && !rush;
+        if (_rush.Visible)
+        {
+            _rush.Disabled = !Array.Exists(_pitDraftIds, id => !string.IsNullOrEmpty(id) &&
+                !gm.HasSkill(1, id) && SkillCatalog.Find(id) is { } part &&
+                (passiveCount >= SkillCatalog.MaxPassiveSkillsPerRun || bank >= part.Cost));
+            _resultHint.Text = "INSTALLED  •  OPTIONAL SECOND SLOT";
+        }
+        if (rush)
+            _resultHint.Text = (canFit ? "BUY A SECOND PART" : "BOTH PARTS INSTALLED") +
+                "  •  RUSH ACCEPTED\n35s to Harbour  /  Panic below 25  /  Miss adds $150";
+        if (taxi.DailySetPaid) _resultHint.Text += "\nDAILY CONTRACTS PAID";
         if (_pitRerollButton != null)
         {
-            _pitRerollButton.Disabled = bank < SkillCatalog.RerollCost;
+            _pitRerollButton.Disabled = !canFit || bank < SkillCatalog.RerollCost;
             _pitRerollButton.Text = $"REROLL SKILLS - ${SkillCatalog.RerollCost}";
         }
     }

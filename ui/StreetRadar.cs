@@ -135,6 +135,20 @@ internal partial class StreetRadar : Control
 		if (_hasTarget)
 		{
 			DrawRoute(innerR);
+			if (TaxiMode.Instance is { DispatchEnabled: true } taxi)
+			{
+				void Pin(Vector3? point, Color ink)
+				{
+					if (point is not { } at) return;
+					var p = new Vector2(at.X - _carX, at.Z - _carZ) * ((innerR - 6f) / WorldRadius);
+					p = p.LimitLength(innerR - 15);
+					DrawCircle(p, 9, new Color("130f29"));
+					DrawCircle(p, 6, ink);
+				}
+				Pin(taxi.AlternateHail(new Vector3(_targetX, 0, _targetZ)), new Color("ffce45"));
+				if (taxi.RequestTurn != Vector3.Zero) Pin(taxi.RequestTurn, new Color("8dffff"));
+				Pin(taxi.RivalSignal, new Color("ff435c"));
+			}
 			DrawTarget(Vector2.Zero, innerR, _carX, _carZ);
 		}
 		DrawSetTransform(Vector2.Zero, 0, Vector2.One);

@@ -180,15 +180,16 @@ public partial class RetroNeonCabShell
         for (int i = 0; i < indices.Length; i++)
         {
             var job = AchievementCatalog.DailyTemplates[indices[i]];
-            int value = today ? Math.Clamp(records.DailyContractProgress[i], 0, job.Target) : 0;
-            bool done = value == job.Target;
+            int value = today && i < records.DailyContractProgress.Length ? Math.Clamp(records.DailyContractProgress[i], 0, job.Target) : 0;
+            bool done = value >= job.Target;
+            bool claimed = today && i < records.DailyContractClaimed.Length && records.DailyContractClaimed[i];
             if (done) finished++;
             _contractJobs[i].Text = job.Label.ToUpperInvariant();
-            _contractCounts[i].Text = done ? "COMPLETE" : $"{value:N0} / {job.Target:N0}";
-            _contractCounts[i].AddThemeColorOverride("font_color", done ? Hex("44ffb0") : Hex("fcd34d"));
+            _contractCounts[i].Text = claimed ? "CLAIMED" : (done ? "COMPLETE" : $"{value:N0} / {job.Target:N0}");
+            _contractCounts[i].AddThemeColorOverride("font_color", claimed || done ? Hex("44ffb0") : Hex("fcd34d"));
             _contractMeters[i].MaxValue = job.Target;
             _contractMeters[i].Value = value;
-            ((StyleBoxFlat)_contractMeters[i].GetThemeStylebox("fill")).BgColor = done ? Hex("44ffb0") : Hex("79f5fa");
+            ((StyleBoxFlat)_contractMeters[i].GetThemeStylebox("fill")).BgColor = claimed || done ? Hex("44ffb0") : Hex("79f5fa");
             xp += job.XpReward;
             scrap += job.ScrapReward;
             neon += job.NeonReward;
@@ -201,9 +202,10 @@ public partial class RetroNeonCabShell
         if (neon > 0) rewards.Add($"{neon} NEON CELLS");
         if (tech > 0) rewards.Add($"{tech} TECH");
         if (roll) rewards.Add("1 DROP");
-        _contractReward.Text = (paid ? "PAID   /   " : "FINISH ALL THREE   /   ") + string.Join("  •  ", rewards);
+        rewards.Add($"SET BONUS +{DailyContracts.SetBonusScrap} SCRAP");
+        _contractReward.Text = (paid ? "SET BONUS PAID   /   " : "FINISH ALL THREE   /   ") + string.Join("  •  ", rewards);
         _contractHint.Text = paid ? "Rewards collected. New jobs arrive tomorrow."
-            : "Progress saves at the end of a shift or highway run. Rewards pay automatically.";
+            : "Progress saves at the end of a shift or highway run. Each job pays on completion; set bonus pays once.";
         _contractsButton.Text = paid ? "DAILY JOBS   /   PAID" : $"DAILY JOBS   /   {finished} OF 3";
 
         RefreshAchievements(records);

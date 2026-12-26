@@ -104,25 +104,37 @@ func _run() -> void:
 	var mid_obs: Dictionary = shell.call("ObserveHarnessState")
 	_check("armor_plating" in Array(mid_obs.get("active_skills", [])), "ObserveHarnessState exposes drafted skill")
 
-	# Verify $75 reroll increments PitRerollCount and spends $75.
-	var bank_before_reroll := int(gm.call("GetPlayerMoney", 1))
-	shell.call("RerollPitSkills")
-	_check(int(gm.call("GetPitRerollCount", 1)) == 1, "RerollPitSkills incremented PitRerollCount")
-	_check(int(gm.call("GetPlayerMoney", 1)) == bank_before_reroll - 75, "RerollPitSkills charged $75")
-
-	# Enforce 5-passive skill cap while still permitting nitrous_pack consumable.
-	_check(bool(gm.call("TryPurchaseSkill", 1, "fare_radar", -1)), "can draft 2nd passive skill (fare_radar)")
-	_check(bool(gm.call("TryPurchaseSkill", 1, "velvet_suspension", -1)), "can draft 3rd passive skill (velvet_suspension)")
-	_check(bool(gm.call("TryPurchaseSkill", 1, "auto_flare", -1)), "can draft 4th passive skill (auto_flare)")
-	_check(bool(gm.call("TryPurchaseSkill", 1, "double_fare_rig", -1)), "can draft 5th passive skill (double_fare_rig)")
+	_check(not bool(gm.call("TryPurchaseSkill", 1, "fare_radar", -1)), "second installation blocked in this pit")
+	_check(card1_btn.disabled and reroll_btn.disabled, "other cards lock after one installation")
+	# Reach each subsequent pit through the real session transition.
+	for skill in ["fare_radar", "velvet_suspension", "auto_flare", "double_fare_rig"]:
+		shell.call("AdvanceOrRestartRun")
+		await _wait_physics_frames(2)
+		taxi_mode.call("AddCashScore", 1, 100000)
+		await _wait_frames(2)
+		_check(bool(gm.call("CanInstallPassive", 1)), "new pit has a fresh slot")
+		if skill == "fare_radar":
+			var bank_before_reroll := int(gm.call("GetPlayerMoney", 1))
+			shell.call("RerollPitSkills")
+			_check(int(gm.call("GetPitRerollCount", 1)) == 1, "reroll increments once")
+			_check(int(gm.call("GetPlayerMoney", 1)) == bank_before_reroll - 75, "reroll costs $75")
+		_check(bool(gm.call("TryPurchaseSkill", 1, skill, -1)), "installed %s" % skill)
+	shell.call("AdvanceOrRestartRun")
+	await _wait_physics_frames(2)
+	taxi_mode.call("AddCashScore", 1, 100000)
+	await _wait_frames(2)
+	var prior_cash := int(gm.call("GetPlayerMoney", 1))
+	_check(bool(gm.call("TrySwapPassive", 1, "fare_radar", "surge_meter")), "free swap at cap")
+	_check(not bool(gm.call("HasSkill", 1, "fare_radar")) and int(gm.call("GetPlayerMoney", 1)) == prior_cash, "swap replaces chosen skill without spending")
+	_check(not bool(gm.call("TrySwapPassive", 1, "surge_meter", "fare_radar")), "second swap blocked")
 	_check(int(gm.call("GetPassiveSkillCount", 1)) == 5, "GetPassiveSkillCount reports 5/5 cap reached")
 	_check(not bool(gm.call("TryPurchaseSkill", 1, "surge_meter", -1)), "6th passive skill rejected at 5/5 cap")
 	_check(bool(gm.call("TryPurchaseSkill", 1, "nitrous_pack", -1)), "nitrous_pack consumable succeeds even at 5/5 passive cap")
 	_check(int(gm.call("GetNitrousCharges", 1)) == 3, "nitrous_pack granted 3 charges")
 
 	# Verify Auto-Flare intercepts 1 hit per Shift.
-	_check(bool(gm.call("TryConsumeAutoFlare", 1)), "TryConsumeAutoFlare intercepts 1st hit in Shift 1")
-	_check(not bool(gm.call("TryConsumeAutoFlare", 1)), "TryConsumeAutoFlare only intercepts once in Shift 1")
+	_check(bool(gm.call("TryConsumeAutoFlare", 1)), "TryConsumeAutoFlare intercepts 1st hit in Shift 6")
+	_check(not bool(gm.call("TryConsumeAutoFlare", 1)), "TryConsumeAutoFlare only intercepts once in Shift 6")
 
 	# Verify Old-School Grit halves Crown Victoria pit repair cost ($100 -> $50).
 	player.call("SetVehicleOption", 5)
@@ -133,21 +145,21 @@ func _run() -> void:
 	_check(int(gm.call("GetPlayerHealth", 1)) == 100, "Crown Victoria pit repair restored health to 100")
 	_check(int(gm.call("GetPlayerMoney", 1)) == bank_before_vic_repair - 50, "Crown Victoria pit repair cost $50 (50% off)")
 
-	# Advance into Shift 2: verify auto_flare re-arms and double_fare_rig queues & promotes a 2nd fare.
+	# Advance into Shift 7: verify auto_flare re-arms and double_fare_rig queues & promotes a 2nd fare.
 	shell.call("AdvanceOrRestartRun")
 	for _i in 20:
 		if int(taxi_mode.call("GetPhaseValue")) == 2:
 			break
 		await _wait_physics_frames(1)
-	_check(int(taxi_mode.call("GetShiftNumber")) == 2, "advanced to Shift 2")
-	_check(bool(gm.call("TryConsumeAutoFlare", 1)), "Auto-Flare Pod re-armed for Shift 2")
+	_check(int(taxi_mode.call("GetShiftNumber")) == 7, "advanced to Shift 7")
+	_check(bool(gm.call("TryConsumeAutoFlare", 1)), "Auto-Flare Pod re-armed for Shift 7")
 
 	await _wait_frames(2)
 	var zones: Array[Node3D] = []
 	for child in taxi_mode.get_children():
 		if child is Area3D and not child.is_queued_for_deletion() and child.name.begins_with("PickupZone"):
 			zones.append(child as Node3D)
-	_check(zones.size() >= 2, "Shift 2 spawned >= 2 pickup zones for double_fare_rig")
+	_check(zones.size() >= 2, "Shift 7 spawned >= 2 pickup zones for double_fare_rig")
 	if zones.size() >= 2:
 		var z1 := zones[0]
 		var z2 := zones[1]

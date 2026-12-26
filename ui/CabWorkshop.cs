@@ -46,6 +46,18 @@ public partial class RetroNeonCabShell
         ConfigureScreenFocus(_fleetScreen, refresh: true);
     }
 
+    private readonly Button[] _kitTrack = new Button[CabUpgradeRules.TrackCount];
+
+    private void TrackKit(int track)
+    {
+        if (_currentScreen != ShellScreen.Fleet || !_mechanic.Visible) return;
+        var data = RunRecordManager.Load();
+        int slot = _kart.VehicleOption * CabUpgradeRules.TrackCount + track;
+        data.TrackedKit = data.TrackedKit == slot ? -1 : slot;
+        if (RunRecordManager.TrySave(data)) UpdateUpgradeRows(data);
+        else _fleetStatus.Text = "GOAL COULD NOT BE SAVED";
+    }
+
     private Control BuildUpgrades()
     {
         _mechanic = new VBoxContainer { Name = "Upgrades", Visible = false };
@@ -75,6 +87,11 @@ public partial class RetroNeonCabShell
             _kitValue[i] = MakeLabel("", _fontBody, 26, Hex("79f5fa"), HorizontalAlignment.Left);
             _kitValue[i].AutowrapMode = TextServer.AutowrapMode.WordSmart;
             stats.AddChild(_kitValue[i]);
+            var pin = MakePixelButton("TRACK", false, 115, 54);
+            pin.Name = "TrackUpgrade" + i;
+            pin.Pressed += () => TrackKit(track);
+            _kitTrack[i] = pin;
+            row.AddChild(pin);
             var buy = MakePixelButton("", false, 211, 109);
             buy.Name = "BuyUpgrade" + i;
             buy.Pressed += () => PurchaseKit(track);
@@ -114,6 +131,8 @@ public partial class RetroNeonCabShell
             _kitBuy[i].Text = full ? "MAXED" : price > data.Scrap
                 ? $"{price} SCRAP\n{price - data.Scrap} SHORT"
                 : $"FIT\n{price} SCRAP";
+            _kitTrack[i].Disabled = full;
+            _kitTrack[i].Text = data.TrackedKit == cab * CabUpgradeRules.TrackCount + i ? "UNPIN" : "TRACK";
             _kitBuy[i].Disabled = full || price > data.Scrap;
             _kitBuy[i].TooltipText = full ? "Fully upgraded" : price > data.Scrap ?
                 $"Earn {price - data.Scrap} more Scrap" : $"Fit {KitName[i].ToLowerInvariant()} level {level + 1}";
@@ -135,6 +154,7 @@ public partial class RetroNeonCabShell
         int cab = _kart.VehicleOption;
         var data = RunRecordManager.Load();
         if (!CabUpgradeRules.TryBuy(data, cab, track)) return;
+        if (data.TrackedKit == cab * CabUpgradeRules.TrackCount + track) data.TrackedKit = -1;
         if (!RunRecordManager.TrySave(data))
         {
             _fleetStatus.Text = "SAVE FAILED   /   NO PART FITTED";

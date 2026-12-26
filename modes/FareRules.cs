@@ -14,8 +14,8 @@ public static class FareRules
         => thrill ? (int)MathF.Round(tip * MathF.Max(1.0f, multiplier)) : tip;
 
     // Quote-only base (gross) share: same inputs/multipliers as AwardFarePayout.Base, no side effects.
-    public static int QuoteBaseFare(int distance, int passengers, bool vip, bool golden, float rescuedMultiplier, float fareBaseMultiplier)
-        => CalculateWithModifiers(distance, passengers, 0, 0f, vip, false, 0, rescuedMultiplier, fareBaseMultiplier, 1.0f, 1.0f, 0.0f, golden).Base;
+    public static int QuoteBaseFare(int distance, int passengers, bool vip, bool golden, float rescuedMultiplier, float fareBaseMultiplier, int routePrice = 0)
+        => CalculateWithModifiers(distance, passengers, 0, 0f, vip, false, 0, rescuedMultiplier, fareBaseMultiplier, 1.0f, 1.0f, 0.0f, golden, routePrice).Base;
 
     public static Payout CalculateWithModifiers(
         int distance,
@@ -30,11 +30,12 @@ public static class FareRules
         float thrillTipMultiplier,
         float vipCleanBonusMultiplier,
         float battleScarredTipRate,
-        bool golden = false)
+        bool golden = false, int routePrice = 0)
     {
         float rescuedMult = MathF.Max(1.0f, rescuedMultiplier);
         float baseMult = MathF.Max(0.1f, fareBaseMultiplier);
-        int gross = (int)MathF.Round((distance switch { 1 => 150, 2 => 300, _ => 50 }) * passengers * rescuedMult * baseMult);
+        int rate = routePrice > 0 ? routePrice : (distance switch { 1 => 150, 2 => 300, _ => 50 }) * passengers;
+        int gross = (int)MathF.Round(rate * rescuedMult * baseMult);
         int clean = panic < 25f
             ? (int)MathF.Round(gross * 0.1f * (vip ? MathF.Max(1.0f, vipCleanBonusMultiplier) : 1.0f))
             : 0;

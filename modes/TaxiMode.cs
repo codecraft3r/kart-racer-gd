@@ -225,6 +225,8 @@ public partial class TaxiMode : Node3D
         UpdateDistrictAndHeat(dt);
         // Only active, unpaused physics ticks count towards the express fare.
         if (_fareSeconds >= 0) _fareSeconds += delta;
+        UpdateService(dt);
+        if (DispatchEnabled && _ride == null && !RushPending) TickRelief(dt);
         UpdateDropoffSettles(dt);
         // A last-tick delivery can finish the match or open the pit stop.
         // Don't time it out as a second result in the same physics tick.
@@ -325,6 +327,7 @@ public partial class TaxiMode : Node3D
         _phase = _countdownRemaining > 0.0 ? MatchPhase.Countdown : MatchPhase.Active;
 
         ClearWeaponPickups();
+        ResetDispatch();
         SpawnPickupZones();
         SpawnWeaponPickups();
         ApplyShiftAtmosphere(_shiftNumber);
@@ -343,6 +346,9 @@ public partial class TaxiMode : Node3D
         _timeRemaining = MatchDurationSeconds;
         _countdownRemaining = 0.0;
         _endlessRunActive = false;
+        ResetRelief();
+        ClearRainRoute();
+        RushPending = false;
         _shiftNumber = 1;
         _currentCashQuota = WinningCashTarget;
         _totalRunCash = 0;
@@ -474,6 +480,7 @@ public partial class TaxiMode : Node3D
         {
             if (!GodotObject.IsInstanceValid(zone) || zone.IsQueuedForDeletion())
                 continue;
+            if (RushPending && peerId == 1 && zone.Offer?.Beat != "rush") continue;
             if (health < 100 - zone.MaxAcceptableDamage)
             {
                 blockedByDamage = true;
@@ -482,6 +489,15 @@ public partial class TaxiMode : Node3D
 
             float distance = kart.GlobalPosition.DistanceTo(zone.GlobalPosition);
             float score = -distance;
+            if (zone.Offer?.Priority == true && kart.OwnerPeerId == 1)
+            {
+                Vector3 to = (zone.GlobalPosition - kart.GlobalPosition).Normalized();
+                float direction = kart.GlobalBasis.Z.Dot(to);
+                score += 1700 + (distance > 18 ? 48 * direction : 150);
+                if (zone.Offer.Beat is "booked" or "relief") score += 900;
+            }
+            if (zone.IsRescuedFare && distance < 170) score += 2200;
+            if (distance < 9) score += 4000;
             if (hasRadar)
             {
                 if (zone.Archetype == GameManager.CustomerArchetype.VIP) score += 250.0f;
@@ -935,6 +951,7 @@ public partial class TaxiMode : Node3D
             Position = spawnPos + Vector3.Up * 0.1f
         };
 
+        if (DispatchEnabled) PlanStreetFare(newZone, available);
         AddChild(newZone);
         _activeZones.Add(newZone);
         if (isOpeningFare)
@@ -955,6 +972,7 @@ public partial class TaxiMode : Node3D
 
     private void ClearDropoffAreas()
     {
+        ClearRainRoute();
         foreach (var area in _playerDropoffAreas.Values)
         {
             if (IsInstanceValid(area))
@@ -998,8 +1016,9 @@ public partial class TaxiMode : Node3D
 
         if (peerId == 1) _fareSeconds = 0.0;
 
-        // Choose a random intersection for drop-off destination
-        Vector3 dest = PickRandomDestination(peerId, customer.Distance);
+        if (peerId == 1) BeginService(customer.Offer);
+        else RivalClaimed(peerId);
+        Vector3 dest = customer.Offer?.Destination ?? PickRandomDestination(peerId, customer.Distance);
         _playerDestinations[peerId] = dest;
 
         // Create Drop-off Beacon at destination
@@ -1085,12 +1104,14 @@ public partial class TaxiMode : Node3D
 
     private bool IsStopOccupied(Vector3 position, int? replacingPeer = null)
     {
+        if (ReservedStop(position)) return true;
         // Reserve two drop-off radii so even adjacent pickup and delivery rings clear.
         const float clearanceSq = 12.0f * 12.0f;
         foreach (PickupZone zone in _activeZones)
         {
             if (IsInstanceValid(zone) && !zone.IsQueuedForDeletion()
-                && zone.GlobalPosition.DistanceSquaredTo(position) < clearanceSq)
+                && (zone.GlobalPosition.DistanceSquaredTo(position) < clearanceSq
+                    || (zone.Offer is { } plan && plan.Destination.DistanceSquaredTo(position) < clearanceSq)))
                 return true;
         }
         // Never change the driver's weapon simply because they stopped for a fare.
@@ -1135,6 +1156,16 @@ public partial class TaxiMode : Node3D
         AddChild(area);
         area.GlobalPosition = position;
         _playerDropoffAreas[peerId] = area;
+        if (peerId == 1 && DispatchEnabled && _ride?.Beat is "case" or "press")
+        {
+            // Reuse the face and outfit from Burrard. This is scenery, never a second trigger.
+            var mina = new PassengerActor { Name = "MinaAtArena", Waving = true,
+                Position = new Vector3(-3.25f, 0, 3.25f), Rotation = new Vector3(0, 2.36f, 0) };
+            area.AddChild(mina);
+            mina.Build(new Color("ffcb47"), _savedCoffee ? "MINA  /  BACKSTAGE!" : "MINA  /  HERE!",
+                0, PickupZone.RiderLook(Burrard, 1));
+            mina.GetNode<Label3D>("PassengerArt/PassengerTag").VisibilityRangeEnd = 35;
+        }
     }
 
     private void AddDropoffVisual(Area3D area, Color markerColor)
@@ -1246,7 +1277,15 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer())
             return;
 
-        if (peerId == 1) _fareSeconds = -1.0;
+        if (peerId == _rivalWithFare) _rivalWithFare = 0;
+        if (peerId == 1)
+        {
+            if (_ride?.Beat == "rush") RushPending = false;
+            ClearRainRoute();
+            _fareSeconds = -1.0;
+            _ride = null;
+            RequestTurn = Vector3.Zero;
+        }
 
         _playerDestinations.Remove(peerId);
         _settlingDropoffs.Remove(peerId);
@@ -1510,6 +1549,7 @@ public partial class TaxiMode : Node3D
             if (!IsInstanceValid(zone) || zone.IsQueuedForDeletion())
                 continue;
 
+            if (requesterPeerId > 1 && zone.Offer?.Priority == true) continue;
             float dist = from.DistanceTo(zone.GlobalPosition);
             float value = zone.Wealth == GameManager.CustomerWealth.High ? 350.0f : zone.Wealth == GameManager.CustomerWealth.Medium ? 200.0f : 100.0f;
             if (zone.Archetype == GameManager.CustomerArchetype.VIP) value *= 1.4f;

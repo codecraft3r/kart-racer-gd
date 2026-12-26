@@ -10,7 +10,7 @@ public partial class GameManager : Node
         NetworkHidden
     }
 
-    public readonly record struct FarePayoutBreakdown(int BaseFare, int CleanDrivingBonus, int StyleTip, int PanicDeduction, int FinalPayout, bool Golden = false, int DriftTip = 0);
+    public readonly record struct FarePayoutBreakdown(int BaseFare, int CleanDrivingBonus, int StyleTip, int PanicDeduction, int FinalPayout, bool Golden = false, int DriftTip = 0, int ServiceTip = 0);
     public static GameManager Instance { get; private set; }
 
     [Export] public int SoloAiCount { get; set; } = 2;
@@ -118,6 +118,9 @@ public partial class GameManager : Node
             {
                 st.AutoFlareAvailable = st.ActiveSkills.Contains("auto_flare");
                 st.PitRerolls = 0;
+                st.PassiveInstallsThisPit = 0;
+                st.LastDropoffMs = 0;
+                st.HustleSecondsRemaining = 0f;
                 st.TrunkFares.Clear();
                 st.Health = id >= 100 ? st.MaxHealth : st.Health;
             }
@@ -401,6 +404,8 @@ public partial class GameManager : Node
 
     public override void _PhysicsProcess(double delta)
     {
+        TickSoloHustleTimers(delta);
+
         if (!Multiplayer.IsServer())
             return;
 
@@ -702,6 +707,33 @@ public partial class GameManager : Node
         return Multiplayer.HasMultiplayerPeer() && Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer;
     }
 
+    private bool IsSoloSession()
+    {
+        return TaxiMode.Instance?.EndlessRunActive == true && !HasActiveNetworkPeer();
+    }
+
+    private bool IsSoloPitStopActive()
+    {
+        return IsSoloSession() && TaxiMode.Instance?.Phase == TaxiMode.MatchPhase.Intermission;
+    }
+
+    private void TickSoloHustleTimers(double delta)
+    {
+        if (TaxiMode.Instance?.EndlessRunActive != true || HasActiveNetworkPeer())
+            return;
+        if (TaxiMode.Instance.Phase != TaxiMode.MatchPhase.Active)
+            return;
+        if (GetTree().Paused)
+            return;
+
+        float dt = (float)delta;
+        foreach (PlayerState state in _playerStates.Values)
+        {
+            if (state.HustleSecondsRemaining > 0f)
+                state.HustleSecondsRemaining = Mathf.Max(0f, state.HustleSecondsRemaining - dt);
+        }
+    }
+
     private void ApplyBakedKartState(BakedKartState state)
     {
         Kart sceneKart = GetParent()?.GetNodeOrNull<Kart>("Kart");
@@ -849,12 +881,13 @@ public partial class GameManager : Node
     public int QuotePickup(Kart kart, PickupZone zone, int mastery, bool permit)
     {
         int id = kart.OwnerPeerId;
-        bool hustle = kart.VehicleOption == 0 && _playerStates.TryGetValue(id, out var state)
-            && state.LastDropoffMs > 0 && Time.GetTicksMsec() - state.LastDropoffMs <= 15000;
+        bool hustle = kart.VehicleOption == 0 && _playerStates.TryGetValue(id, out var state) && state.HustleSecondsRemaining > 0f;
+        if (zone.Offer is { Fixed: true } fixedFare)
+            return Mathf.RoundToInt(fixedFare.Price * (hustle ? 1.15f : 1));
         float rate = FareBaseMultiplier(id, mastery, zone.DistrictIndex, permit, hustle);
         return FareRules.QuoteBaseFare((int)zone.Distance, zone.GroupSize,
             zone.Archetype == CustomerArchetype.VIP, zone.IsGolden,
-            zone.IsRescuedFare ? ProgressionRules.RescuedFareMultiplier : 1.0f, rate);
+            zone.IsRescuedFare ? ProgressionRules.RescuedFareMultiplier : 1.0f, rate, zone.Offer?.Price ?? 0);
     }
 
     // Preview only the guaranteed base component. Never consume a tip or perk on a HUD refresh.
@@ -863,10 +896,13 @@ public partial class GameManager : Node
         var taxi = TaxiMode.Instance;
         int mastery = taxi?.MasteryForCab(kart.VehicleOption) ?? 1;
         bool permit = taxi?.HasLocalPermitForDistrict(passenger.DistrictIndex) ?? false;
-        float rate = FareBaseMultiplier(kart.OwnerPeerId, mastery, passenger.DistrictIndex, permit, kart.HasMeterHustleActive);
+        bool hustle = kart.HasMeterHustleActive;
+        if (passenger.Offer is { Fixed: true } fixedFare)
+            return Mathf.RoundToInt(fixedFare.Price * (hustle ? 1.15f : 1));
+        float rate = FareBaseMultiplier(kart.OwnerPeerId, mastery, passenger.DistrictIndex, permit, hustle);
         return FareRules.QuoteBaseFare((int)passenger.Distance, passenger.GroupSize,
             passenger.Archetype == CustomerArchetype.VIP, passenger.IsGolden,
-            passenger.RescuedMultiplier > 0 ? passenger.RescuedMultiplier : 1.0f, rate);
+            passenger.RescuedMultiplier > 0 ? passenger.RescuedMultiplier : 1.0f, rate, passenger.Offer?.Price ?? 0);
     }
 
     public FarePayoutBreakdown AwardFarePayout(int id)
@@ -902,11 +938,20 @@ public partial class GameManager : Node
             baseMult,
             thrillTipMult,
             vipCleanMult,
-            battleScarredRate, passenger.IsGolden);
+            battleScarredRate, passenger.IsGolden, passenger.Offer?.Price ?? 0);
         // Battle-scarred bonuses and brawl tips aren't drift earnings.
         int driftTip = FareRules.DriftTip(scaledRawTip, passenger.Archetype == CustomerArchetype.ThrillSeeker, thrillTipMult);
+        if (passenger.Offer is { Fixed: true })
+        {
+            scoreYield = finalPayout = QuoteActiveBase(kart, passenger);
+            cleanDrivingBonus = damagePenalty = styleTip = driftTip = 0;
+        }
+        int serviceTip = id == 1 && taxi != null ? taxi.SettleService(kart, passenger.Offer) : 0;
+        finalPayout += serviceTip;
         FarePayoutBreakdown breakdown = new(scoreYield, cleanDrivingBonus, styleTip, damagePenalty, finalPayout,
-            passenger.IsGolden, passenger.IsGolden ? driftTip * 2 : driftTip);
+            passenger.IsGolden, passenger.IsGolden ? driftTip * 2 : driftTip, serviceTip);
+        kart.BroadcastFareCompletedAudio();
+        kart.SetLastFarePayout(breakdown);
 
         if (state != null)
         {
@@ -916,7 +961,8 @@ public partial class GameManager : Node
                 state.SurgeStreak = 0;
 
             state.FareCrashed = false;
-            state.LastDropoffMs = Time.GetTicksMsec();
+            if (IsSoloSession()) state.HustleSecondsRemaining = 15f;
+            else state.LastDropoffMs = Time.GetTicksMsec();
             state.Money += finalPayout;
             state.Score += finalPayout;
             SyncPlayerState(id, state.Score, state.Money, state.Health);
@@ -925,8 +971,6 @@ public partial class GameManager : Node
             TaxiMode.Instance?.AddCashScore(id, finalPayout);
         }
 
-        kart.BroadcastFareCompletedAudio();
-        kart.SetLastFarePayout(breakdown);
         GD.Print($"Peer {id} completed taxi run! Payout: {finalPayout} (Base: {scoreYield}, Clean: {cleanDrivingBonus}, Style: {styleTip}, Penalty: {damagePenalty})");
         return breakdown;
     }
@@ -949,6 +993,10 @@ public partial class GameManager : Node
         public readonly Queue<CustomerData> TrunkFares = new();
         public ulong LastDropoffMs;
         public int PitRerolls;
+        public int PassiveInstallsThisPit;
+        public bool NextFareReserved;
+        public bool RushAccepted;
+        public float HustleSecondsRemaining;
     }
 
     /// <summary>
@@ -1018,6 +1066,7 @@ public partial class GameManager : Node
 
     public struct CustomerData
     {
+        internal FareOffer Offer;
         public int Appearance; // cosmetic continuity from curb to seat
         public CustomerDistance Distance;
         public CustomerWealth Wealth;
@@ -1090,6 +1139,144 @@ public partial class GameManager : Node
     public bool HasSkill(int id, string skillId)
         => !string.IsNullOrEmpty(skillId) && _playerStates.TryGetValue(id, out var state) && state.ActiveSkills.Contains(skillId);
 
+    public bool CanInstallPassive(int id)
+    {
+        if (!_playerStates.TryGetValue(id, out var state))
+            return false;
+        int installCap = state.RushAccepted ? 2 : 1;
+        if (IsSoloPitStopActive() && state.PassiveInstallsThisPit >= installCap)
+            return false;
+        return true;
+    }
+
+    public float HustleSecondsLeft(int id)
+    {
+        return _playerStates.TryGetValue(id, out var state) ? Mathf.Max(0f, state.HustleSecondsRemaining) : 0f;
+    }
+
+    public bool ReserveNextFare(int id)
+    {
+        if (!_playerStates.TryGetValue(id, out var state))
+            return false;
+        if (!IsSoloPitStopActive() || !TaxiMode.Instance.DispatchEnabled || id != 1)
+            return false;
+        if (state.NextFareReserved)
+            return false;
+        if (state.RushAccepted)
+            return false;
+        const int cost = 250;
+        if (state.Money < cost)
+            return false;
+
+        state.Money -= cost;
+        state.NextFareReserved = true;
+        SyncPlayerState(id, state.Score, state.Money, state.Health);
+        return true;
+    }
+
+    public bool HasReservation(int id)
+    {
+        return _playerStates.TryGetValue(id, out var state) && state.NextFareReserved;
+    }
+
+    public bool ConsumeReservation(int id)
+    {
+        if (!_playerStates.TryGetValue(id, out var state) || !state.NextFareReserved)
+            return false;
+        state.NextFareReserved = false;
+        return true;
+    }
+
+    public bool TryAcceptRush(int id)
+    {
+        if (!_playerStates.TryGetValue(id, out var state))
+            return false;
+        if (id != 1)
+            return false;
+        if (!IsSoloPitStopActive() || TaxiMode.Instance?.DispatchEnabled != true)
+            return false;
+        if (state.PassiveInstallsThisPit != 1)
+            return false;
+        if (state.NextFareReserved || state.RushAccepted)
+            return false;
+
+        state.RushAccepted = true;
+        return true;
+    }
+
+    public bool HasRush(int id)
+    {
+        return _playerStates.TryGetValue(id, out var state) && state.RushAccepted;
+    }
+
+    public bool ConsumeRush(int id)
+    {
+        if (!_playerStates.TryGetValue(id, out var state) || !state.RushAccepted)
+            return false;
+        state.RushAccepted = false;
+        return true;
+    }
+
+    public bool TrySwapPassive(int id, string oldSkillId, string newSkillId)
+    {
+        if (!_playerStates.TryGetValue(id, out var state))
+            return false;
+        if (!IsSoloPitStopActive())
+            return false;
+        if (GetPassiveSkillCount(id) < SkillCatalog.MaxPassiveSkillsPerRun)
+            return false;
+        int swapCap = state.RushAccepted ? 2 : 1;
+        if (state.PassiveInstallsThisPit >= swapCap)
+            return false;
+
+        var oldDef = SkillCatalog.Find(oldSkillId);
+        var newDef = SkillCatalog.Find(newSkillId);
+        if (oldDef == null || newDef == null)
+            return false;
+        if (oldDef.Value.Consumable || newDef.Value.Consumable)
+            return false;
+        if (string.Equals(oldDef.Value.Id, newDef.Value.Id, System.StringComparison.Ordinal))
+            return false;
+        if (!state.ActiveSkills.Contains(oldDef.Value.Id))
+            return false;
+        if (state.ActiveSkills.Contains(newDef.Value.Id))
+            return false;
+
+        // Atomic swap: remove old, clear its side effects, add new, apply new side effects.
+        state.ActiveSkills.Remove(oldDef.Value.Id);
+        ReconcilePassiveRemoval(state, oldDef.Value.Id);
+
+        state.ActiveSkills.Add(newDef.Value.Id);
+        ApplyPassiveInstallSideEffects(state, newDef.Value.Id);
+
+        state.PassiveInstallsThisPit++;
+        SyncPlayerState(id, state.Score, state.Money, state.Health);
+        return true;
+    }
+
+    private static void ApplyPassiveInstallSideEffects(PlayerState state, string skillId)
+    {
+        if (string.Equals(skillId, "auto_flare", System.StringComparison.Ordinal))
+            state.AutoFlareAvailable = true;
+    }
+
+    private static void ReconcilePassiveRemoval(PlayerState state, string skillId)
+    {
+        switch (skillId)
+        {
+            case "auto_flare":
+                state.AutoFlareAvailable = false;
+                break;
+            case "surge_meter":
+                state.SurgeStreak = 0;
+                state.FareCrashed = false;
+                break;
+            case "double_fare_rig":
+                state.TrunkFares.Clear();
+                break;
+        }
+    }
+
     // Compare with a sorted snapshot from GetActiveSkills without copying the
     // set or assuming that an unchanged skill count means identical skills.
     internal bool HasSameSkills(int id, string[] snapshot)
@@ -1156,10 +1343,15 @@ public partial class GameManager : Node
                 return false;
             if (GetPassiveSkillCount(id) >= SkillCatalog.MaxPassiveSkillsPerRun)
                 return false;
+            int installCap = state.RushAccepted ? 2 : 1;
+            if (IsSoloPitStopActive() && state.PassiveInstallsThisPit >= installCap)
+                return false;
             state.Money -= cost;
             state.ActiveSkills.Add(def.Value.Id);
             if (def.Value.Id == "auto_flare")
                 state.AutoFlareAvailable = true;
+            if (IsSoloPitStopActive())
+                state.PassiveInstallsThisPit++;
         }
 
         RunRecordManager.RecordSkillDraftPurchased();
@@ -1169,7 +1361,7 @@ public partial class GameManager : Node
 
     public bool TryRerollPitStop(int id)
     {
-        if (!_playerStates.TryGetValue(id, out var state) || state.Money < SkillCatalog.RerollCost)
+        if (!CanInstallPassive(id) || !_playerStates.TryGetValue(id, out var state) || state.Money < SkillCatalog.RerollCost)
             return false;
 
         state.Money -= SkillCatalog.RerollCost;
@@ -1237,7 +1429,15 @@ public partial class GameManager : Node
         if (kart == null || kart.VehicleOption != 0)
             return false;
 
-        if (_playerStates.TryGetValue(id, out var state) && state.LastDropoffMs > 0)
+        if (_playerStates.TryGetValue(id, out var state) && state.HustleSecondsRemaining > 0f)
+        {
+            state.HustleSecondsRemaining = 0f;
+            state.LastDropoffMs = 0;
+            return true;
+        }
+
+        // Legacy fallback for non-timer contexts.
+        if (_playerStates.TryGetValue(id, out state) && state.LastDropoffMs > 0)
         {
             ulong elapsed = Time.GetTicksMsec() - state.LastDropoffMs;
             state.LastDropoffMs = 0;

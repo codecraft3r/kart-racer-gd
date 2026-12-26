@@ -195,6 +195,8 @@ public partial class RetroNeonCabShell
 
             var info = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             info.AddChild(MakeLabel(permit.Name.ToUpperInvariant(), _fontOrbitron, 22, Colors.White, HorizontalAlignment.Left));
+            if (permit.DistrictIndex == 1)
+                info.AddChild(MakeLabel("Harbor courier  /  $200 fare pays $240 with permit", _fontBody, 18, FareYellow, HorizontalAlignment.Left));
             info.AddChild(MakeLabel(permit.Description, _fontBody, 18, Hex("9ad9ff"), HorizontalAlignment.Left));
             Label status = MakeLabel($"RANK {permit.RequiredRank}  •  {permit.ScrapCost} SCRAP", _fontBody, 18, Hex("fcd34d"), HorizontalAlignment.Left);
             _permitStatusLabels[permit.Id] = status;

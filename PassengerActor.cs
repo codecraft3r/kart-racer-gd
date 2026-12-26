@@ -17,6 +17,13 @@ public partial class PassengerActor : Node3D
 	private float _phase;
 	private bool _isBoarding;
 	private bool _isExiting;
+	internal bool Waving { get; set; }
+
+	internal void Brace(float tilt)
+	{
+		if (_art != null && !_isExiting)
+			_art.Rotation = new Vector3(0, 0, AccessibilitySettings.ReducedMotion ? 0 : Mathf.Clamp(tilt, -.15f, .15f));
+	}
 	private Color _fareColor = Colors.White;
 	private string _defaultTagText = "";
 
@@ -108,6 +115,7 @@ public partial class PassengerActor : Node3D
 	{
 		_animMaterial.SetShaderParameter(FrameParameter, 10f);
 		SetProcess(true);
+		_art.Rotation = Vector3.Zero;
 		_isExiting = true;
 		var tag = _art?.GetNodeOrNull<Label3D>("PassengerTag");
 		if (tag != null)
@@ -129,6 +137,7 @@ public partial class PassengerActor : Node3D
 		bool still = AccessibilitySettings.ReducedMotion;
 		float cycle = Mathf.PosMod(time, 8f);
 		float frame = still ? 0f : walking ? 24f + Mathf.PosMod(time * 13f, 10f)
+			: Waving ? 34f + Mathf.PosMod(time * 7f, 14f)
 			: cycle < 2f && _defaultTagText == "HAIL" ? 34f + cycle * 7f
 			: Mathf.PosMod(cycle * 5f, 10f);
 		_animMaterial?.SetShaderParameter(FrameParameter, frame);
