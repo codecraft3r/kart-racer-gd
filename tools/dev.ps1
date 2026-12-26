@@ -1,3 +1,10 @@
+<#
+.EXAMPLE
+    ./tools/dev.ps1 test -SmokeTest achievements_smoke_test.gd
+    After building, import resources and check one exact filename. Add
+    -ReuseImports for repeated code-only checks with up-to-date assets.
+    Use ./tools/dev.ps1 test for full verification including runtime boot.
+#>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
@@ -13,6 +20,8 @@ param(
     [ValidateSet("", "fixture", "journey")][string]$SetupMode = "",
     [switch]$SkipBuild,
     [switch]$Headless,
+    [string]$SmokeTest,
+    [switch]$ReuseImports,
     [switch]$SkipWorldGenerationSmoke
 )
 
@@ -145,6 +154,17 @@ function ConvertTo-ProjectResourcePath {
     return "res://" + $relativePath.Replace("\", "/")
 }
 
+if ($PSBoundParameters.ContainsKey("SmokeTest")) {
+    if ($Command -ne "test" -or [string]::IsNullOrWhiteSpace($SmokeTest) -or $SkipWorldGenerationSmoke) {
+        throw "Use -SmokeTest with test and an exact filename, without -SkipWorldGenerationSmoke."
+    }
+    $selected = @(Get-ChildItem (Join-Path $ProjectRoot "tests") -File -Filter "*smoke_test.gd" |
+        Where-Object { $_.Name -ceq $SmokeTest })
+    if ($selected.Count -ne 1) { throw "Unknown smoke test filename: $SmokeTest" }
+} elseif ($ReuseImports) {
+    throw "-ReuseImports requires -SmokeTest."
+}
+
 $script:Godot = Resolve-HarnessGodotExecutable -RequestedPath $GodotPath
 
 switch ($Command) {
@@ -161,7 +181,19 @@ switch ($Command) {
         # A fresh CI checkout needs enough editor frames to finish every
         # asynchronous texture, model, and audio import before smoke tests
         # resolve resources from .godot/imported.
-        Invoke-GodotChecked -Name "Godot import" -Arguments @("--headless", "--path", $ProjectRoot, "--import") -CheckDiagnostics
+        if ($ReuseImports) {
+            if (-not (Test-Path (Join-Path $ProjectRoot ".godot/imported") -PathType Container)) {
+                throw "No import cache. Run once without -ReuseImports."
+            }
+            Write-Warning "Reusing local imports. Omit -ReuseImports after asset changes."
+        } else {
+            Invoke-GodotChecked -Name "Godot import" -Arguments @("--headless", "--path", $ProjectRoot, "--import") -CheckDiagnostics
+        }
+        if ($SmokeTest) {
+            Write-Host "Focused smoke only. Remaining tests and boot check omitted."
+            Invoke-GodotChecked -Name $SmokeTest -Arguments @("--headless", "--path", $ProjectRoot, "--script", "res://tests/$SmokeTest") -CheckDiagnostics
+            return
+        }
         foreach ($test in Get-ChildItem (Join-Path $ProjectRoot "tests") -Filter "*smoke_test.gd" | Sort-Object Name) {
             if ($SkipWorldGenerationSmoke -and $test.Name -eq "road_generation_smoke_test.gd") {
                 Write-Host "Skipping known world-generation regression until #7 lands."
