@@ -203,8 +203,21 @@ public partial class TaxiMode : Node3D
             Instance = null;
     }
 
+    // Local receipt only. Count occupied time once even with stacked fares.
+    public double CourtesyShiftSeconds { get; private set; }
+    public double CourtesyOccupiedSeconds { get; private set; }
+
     public override void _PhysicsProcess(double delta)
     {
+        if (_phase == MatchPhase.Active && !GetTree().Paused)
+        {
+            CourtesyShiftSeconds += delta;
+            if (GameManager.Instance?.GetKart(Multiplayer.GetUniqueId())?.ActivePassenger.HasValue == true)
+                CourtesyOccupiedSeconds += delta;
+        }
+        else if (_phase is MatchPhase.Idle or MatchPhase.Countdown)
+            CourtesyShiftSeconds = CourtesyOccupiedSeconds = 0;
+
         if (!Multiplayer.IsServer())
             return;
 
@@ -305,6 +318,7 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer())
             return;
 
+        CourtesyShiftSeconds = CourtesyOccupiedSeconds = 0;
         DailySetPaid = false;
         RefreshPermitCache();
         // Spawning on the coast is not a district crossing. Keep the opening
@@ -1490,6 +1504,8 @@ public partial class TaxiMode : Node3D
         _timeRemaining = timeRemaining;
         _matchActive = matchActive;
         _winnerPeerId = winnerPeerId;
+        if (_phase != MatchPhase.Active && (MatchPhase)phase == MatchPhase.Active)
+            CourtesyShiftSeconds = CourtesyOccupiedSeconds = 0;
         _phase = (MatchPhase)phase;
         _countdownRemaining = countdownRemaining;
         // The server owns control release. Mirroring it keeps a client locked through the

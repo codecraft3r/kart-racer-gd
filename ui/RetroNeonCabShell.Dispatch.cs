@@ -69,7 +69,7 @@ public partial class RetroNeonCabShell
             int hustle = _kart.VehicleOption == 0 ? Mathf.CeilToInt(GameManager.Instance.HustleSecondsLeft(1)) : 0;
             if (plan.Beat is "drums" or "photo")
                 call = plan.Beat == "drums" ? "▶ DRUMMER $160    /    PHOTO $270" : "DRUMMER $160    /    ▶ PHOTO $270";
-            else if (plan.Beat == "coffee") call = "MINA  •  Harbour Centre";
+            else if (plan.Beat == "coffee") call = "COURTESY  /  MINA  •  Harbour Centre";
             else if (plan.Beat == "relief") call = "REPAIRS  •  $120 local ride";
             else if (plan.Beat is "rush" or "regular" or "gold" or "booked")
                 call = mode.DispatchCall;

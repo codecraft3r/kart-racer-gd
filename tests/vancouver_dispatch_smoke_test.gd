@@ -124,12 +124,17 @@ func _run() -> void:
 		check(int(mode.get("RequestsTaken")) == 3 and int(mode.get("RequestsMade")) == (2 if route == "drums" else 1), "request count " + route)
 		var receipt := shell.find_child("FinalReceipt", true, false) as Label
 		check(receipt != null and receipt.is_visible_in_tree() and receipt.text.contains("+$40"), "pit shows closing service receipt")
+		var statement := shell.find_child("ResultsDivider", true, false) as Label
+		check(statement != null and statement.is_visible_in_tree() and statement.text.contains("COURTESY") and statement.text.contains("RIDER ABOARD"), "Courtesy statement visible")
+		var occupied := float(mode.get("CourtesyOccupiedSeconds"))
+		check(occupied > 0 and occupied <= float(mode.get("CourtesyShiftSeconds")), "passenger clock within shift")
 		await capture("pit-" + route)
 		var bank := int(gm.call("GetPlayerMoney", 1))
 		check(gm.call("ReserveNextFare", 1) and not gm.call("ReserveNextFare", 1), "one reservation")
 		check(int(gm.call("GetPlayerMoney", 1)) == bank - 250 and int(mode.call("GetScore", 1)) == bank, "bank independent from quota")
 		shell.call("AdvanceOrRestartRun")
 		await physics_frame
+		check(float(mode.get("CourtesyOccupiedSeconds")) == 0, "new shift resets passenger clock")
 		check(find_ride("booked") != null and not gm.call("HasReservation", 1), "reserved job delivered exactly once")
 		check(float(gm.call("HustleSecondsLeft", 1)) == 0, "hustle cleared for next shift")
 		shell.call("ExitToMainMenu")
