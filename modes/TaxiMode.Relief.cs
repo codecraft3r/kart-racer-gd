@@ -44,7 +44,7 @@ public partial class TaxiMode
         {
             if (!IsInstanceValid(zone) || zone.IsQueuedForDeletion())
                 continue;
-            if (health < 100 - zone.MaxAcceptableDamage)
+            if (health < DailyCityRules.MinimumHealth(zone.MaxAcceptableDamage))
                 continue;
             if (kart.GlobalPosition.DistanceTo(zone.GlobalPosition) <= ReliefNearbyJobRadius)
                 return true;

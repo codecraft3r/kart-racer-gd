@@ -53,10 +53,12 @@ public partial class Kart
         _bodywork.Mesh = mesh;
         _coachShader ??= GD.Load<Shader>("res://assets/shader/coachwork.gdshader");
         _finish = new ShaderMaterial { Shader = _coachShader };
+        SurfaceDetail.Clearcoat.Bind(_finish);
         _bodywork.MaterialOverride = _finish;
         _looseFinish = null;
         _axles = mesh.GetMeta("axles").AsVector4();
         _finish.SetShaderParameter("axles", _axles);
+        ConfigureDoorMount(mesh);
         FitPass();
         _roll = 0;
         _lastDrive = default;
@@ -204,6 +206,7 @@ public partial class Kart
         _finish.SetShaderParameter(DriveParam, drive);
     }
 
+    public int GetLooseDoors() => _panels.LooseDoors;
     public int GetMissingPanels() => _panels.Missing;
     public Vector4 GetCabDents() => _panels.Dents;
 
@@ -228,6 +231,7 @@ public partial class Kart
         }
         copy.SetShaderParameter("dents", sample.Dents);
         copy.SetShaderParameter("missing", HiddenPanels(sample.Missing));
+        copy.SetShaderParameter(DoorSwingParam, Vector2.Zero);
         copy.SetShaderParameter(DriveParam, Vector4.Zero);
         return copy;
     }
@@ -235,6 +239,7 @@ public partial class Kart
     private void RefreshPanels()
     {
         if (_finish == null) return;
+        SyncDoorHinges();
         int missing = _panels.Missing;
         _finish.SetShaderParameter("missing", HiddenPanels(missing));
         _finish.SetShaderParameter("dents", _panels.Dents);
@@ -249,10 +254,11 @@ public partial class Kart
         // Use actual panel strikes, never velocity spikes from a boost or teleport.
         _visualImpactJolt = Mathf.Max(_visualImpactJolt, Mathf.Clamp((impactSpeed - 4f) * .05f, 0f, 1f));
         int lost = _panels.Hit(contact, impactSpeed * DamageScale, ShowTaxiSign || _roof != null);
-        RefreshPanels();
+        // Release from the last visible hinge pose before clearing that pose.
         ThrowPanels(lost, contact, impactSpeed);
+        RefreshPanels();
         if (!IsOffline())
-            GameManager.Instance?.SendToDrivers(this, nameof(SyncCabDamageRpc), _panels.Missing, _panels.Dents, contact, impactSpeed);
+            GameManager.Instance?.SendToDrivers(this, nameof(SyncCabDamageRpc), _panels.Missing, _panels.Dents, _panels.LooseDoors, contact, impactSpeed);
     }
 
     private void ThrowPanels(int lost, Vector3 contact, float speed)
@@ -271,6 +277,7 @@ public partial class Kart
         if (_looseFinish == null)
         {
             _looseFinish = (ShaderMaterial)_finish.Duplicate();
+            _looseFinish.SetShaderParameter(DoorSwingParam, Vector2.Zero);
             _looseFinish.SetShaderParameter("dents", Vector4.Zero);
             _looseFinish.SetShaderParameter("missing", 0);
         }
@@ -283,7 +290,11 @@ public partial class Kart
             Vector3 pivot = mesh.GetMeta($"pivot_{part}").AsVector3();
             Vector3 direction = body.Basis * (pivot + contact * .3f);
             var source = new Transform3D(body.Basis, body * pivot);
-            _debris.Throw(fragment, _looseFinish, source, LinearVelocity, direction, speed, part >= 8);
+            Vector3 velocity = LinearVelocity;
+            Vector3 spin = Vector3.Zero;
+            if (part is 5 or 6)
+                ReleaseDoor(part, body, pivot, ref source, ref velocity, out spin);
+            _debris.Throw(fragment, _looseFinish, source, velocity, direction, speed, part >= 8, spin);
         }
     }
 
@@ -295,21 +306,21 @@ public partial class Kart
         _debris.Clear();
         RefreshPanels();
         if (!IsOffline() && Multiplayer.IsServer())
-            GameManager.Instance?.SendToDrivers(this, nameof(SyncCabDamageRpc), 0, Vector4.Zero, Vector3.Zero, 0f);
+            GameManager.Instance?.SendToDrivers(this, nameof(SyncCabDamageRpc), 0, Vector4.Zero, 0, Vector3.Zero, 0f);
     }
 
-    internal void RestoreBodyState(int missing, Vector4 dents)
+    internal void RestoreBodyState(int missing, Vector4 dents, int looseDoors)
     {
-        _panels.Restore(missing, dents);
+        _panels.Restore(missing, dents, looseDoors);
         RefreshPanels();
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void SyncCabDamageRpc(int missing, Vector4 dents, Vector3 contact, float speed)
+    private void SyncCabDamageRpc(int missing, Vector4 dents, int looseDoors, Vector3 contact, float speed)
     {
         int lost = missing & ~_panels.Missing;
-        RestoreBodyState(missing, dents);
         if (speed > 0) ThrowPanels(lost, contact, speed);
         else _debris?.Clear();
+        RestoreBodyState(missing, dents, looseDoors);
     }
 }

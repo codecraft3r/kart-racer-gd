@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 
+#include "res://assets/shader/daylight.gdshaderinc"
+#include "res://assets/shader/surface_detail.gdshaderinc"
 uniform int atmosphere = 0;
 
 varying vec3 finish_color;
@@ -57,7 +59,7 @@ void fragment() {
 	}
 
 	float wall = 1.0 - smoothstep(0.30, 0.82, n.y);
-	vec3 key_direction = normalize(vec3(0.28, 0.78, 0.56));
+	vec3 key_direction = key_direction_world();
 	float diffuse = clamp(dot(n, key_direction), 0.0, 1.0);
 	float daylight = atmosphere == 0 ? 1.0 : 0.0;
 	float shade = mix(mix(0.64, 0.80, daylight), mix(1.06, 1.08, daylight), diffuse);
@@ -79,8 +81,14 @@ void fragment() {
 	float pier_shade = (pier - 0.5) * 0.05;
 	float plaster = 0.976 + 0.024 * sin(world_pos.x * 2.1 + sin(world_pos.y * 2.7 + world_pos.z * 0.7));
 	float grime = 0.5 + 0.5 * sin(world_pos.x * 0.18 + world_pos.z * 0.23 + world_pos.y * 0.07);
-	float height_patina = smoothstep(10.0, 1.5, world_pos.y) * 0.06 * grime;
-	float soot = (grime - 0.5) * 0.04;
+	float height_patina = (1. - smoothstep(1.5, 10.0, world_pos.y)) * 0.06 * grime;
+	vec4 mineral = sample_surface(vec2(wall_u, world_pos.y));
+	vec2 slope = (mineral.rg - .5) * .46;
+	vec3 bump = abs(n.x) > abs(n.z) ? vec3(0., slope.y, slope.x) : vec3(slope, 0.);
+	n = normalize(n + bump * wall_mask);
+	float soot = (grime - .5) * .04 - dot(bump, key_direction) * .53;
+	float footing = 1. - smoothstep(.08, .86, world_pos.y);
+	base *= 1. - wall_mask * (.24 * footing + (1. - mineral.a) * .78);
 	base *= mix(1.0, plaster + floor_rib + pier_shade - soot, wall_mask);
 	base *= 1.0 - floor_shadow * wall_mask;
 	base += vec3(0.03, 0.028, 0.024) * floor_trim * wall_mask;
@@ -89,7 +97,7 @@ void fragment() {
 	float fresnel = pow(1.0 - clamp(facing, 0.0, 1.0), 3.0);
 	float wet = atmosphere == 2 ? 1.0 : (atmosphere == 0 ? 0.12 : 0.48);
 	vec3 half_vector = normalize(key_direction + to_camera);
-	float sheen = pow(max(dot(n, half_vector), 0.0), mix(16.0, 42.0, glass_mask));
+	float sheen = pow(max(dot(n, half_vector), 0.0), mix(23.0 - mineral.b * 12., 42.0, glass_mask));
 	vec3 sheen_color = vec3(0.64, 0.86, 1.0);
 	base += sheen_color * sheen * wet * mix(0.10, 0.42, glass_mask) * mix(0.25, 1.0, wall);
 	base += sheen_color * fresnel * mix(0.028, 0.085, 1.0 - daylight) * wall * (1.0 - 0.65 * glass_mask);

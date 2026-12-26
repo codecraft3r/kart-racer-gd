@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 
+#include "res://assets/shader/daylight.gdshaderinc"
+#include "res://assets/shader/surface_detail.gdshaderinc"
 uniform vec3 base_color : source_color = vec3(0.18, 0.22, 0.32);
 uniform vec3 accent_color : source_color = vec3(0.27, 0.29, 0.40);
 uniform float variation = 0.38;
@@ -35,7 +37,8 @@ void fragment() {
 		clamp(variation * (0.24 + 0.66 * broad) + 0.12 * grain, 0.0, 1.0));
 	vec3 col = natural;
 
-	if (paving > 0.01) {
+	// Timber piers carry their own board seams, with no concrete joints.
+	if (paving > 0.01 && inlay > 0.01) {
 		// World-space sidewalk slabs: generous 3.6 m modules, fine dark joints
 		// and restrained per-slab variation. Fine joints fade with distance so
 		// the aerial and chase views never turn into moire.
@@ -64,7 +67,16 @@ void fragment() {
 		col += band_colour * band * 0.14 * inlay * close;
 	}
 
-	float wet = smoothstep(0.62, 0.94, weather);
+	vec4 stone = sample_surface(p);
+	float wet = smoothstep(.62, .94, weather);
+	float film = (atmosphere == 2 ? .67 + .33 * wet : wet * wetness) * paving;
+	vec2 slope = (stone.rg - .5) * mix(.29, .054, film);
+	vec3 normal = normalize(vec3(slope.x, 1., slope.y));
+	vec3 eye = normalize(CAMERA_POSITION_WORLD - world_pos);
+	float spec = .025 + .42 * grazing(dot(normal, eye));
+	col *= mix(stone.a, 1., film * .55) * (1. - film * .24);
+	col *= 1. + dot(slope, key_direction_world().xz) * .48;
+	col += sky_light(reflect(-eye, normal)) * spec * film * (.83 - .48 * stone.b);
 	col += accent_color * wet * wetness * (0.25 + 0.55 * broad);
 	float daylight = atmosphere == 0 ? 1.0 : (atmosphere == 3 ? 0.76 : 0.62);
 	col *= daylight;

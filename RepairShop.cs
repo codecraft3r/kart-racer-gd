@@ -84,7 +84,7 @@ public partial class RepairShop : Area3D
             Emission = new Color(0.06f, 0.48f, 0.62f),
             Roughness = 0.85f
         };
-        var postMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/service_bay.gdshader") };
+        var postMaterial = SurfaceDetail.Rail.Finish("service_bay");
         postMaterial.SetShaderParameter("half_length", DrivewayLength * 0.5f);
         var accentMaterial = new StandardMaterial3D
         {
@@ -399,6 +399,12 @@ public partial class RepairShop : Area3D
         if (!IsInstanceValid(this)) return false;
         if (!_overlappingKarts.Contains(localKart)) return false;
 
+        if (DailyCityRules.Has("no_repair_bays"))
+        {
+            text = "DAILY CITY  /  BAY CLOSED";
+            return true;
+        }
+
         // Active repair for the local kart?
         if (_currentRepair.HasValue && _currentRepair.Value.PeerId == 1)
         {
@@ -453,6 +459,8 @@ public partial class RepairShop : Area3D
     public override void _PhysicsProcess(double delta)
     {
         if (!Multiplayer.IsServer()) return;
+
+        if (DailyCityRules.Has("no_repair_bays")) return;
 
         // Already repairing — don't accept new work.
         if (_currentRepair.HasValue) return;

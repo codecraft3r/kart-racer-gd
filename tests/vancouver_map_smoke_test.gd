@@ -34,6 +34,11 @@ func _run() -> void:
 	_ok(water != null and water.mesh != null and water.material_override is ShaderMaterial, "animated bay and False Creek water plane exists")
 	if roads != null and roads.material_override is ShaderMaterial:
 		var rm := roads.material_override as ShaderMaterial
+		_ok(rm.get_shader_parameter("surface_detail") == load("res://assets/shader/matsynth/asphalt_03.png"), "Vancouver asphalt is bound")
+		var layers := {"DowntownVancouverLand": "concrete", "OpenCitiesGreen": "grass_ground", "OpenCitiesPiers": "floorboard"}
+		for batch in layers:
+			var mat := tb.get_node(batch).material_override as ShaderMaterial
+			_ok(mat.get_shader_parameter("surface_detail") == load("res://assets/shader/matsynth/%s.png" % layers[batch]), batch + " uses its own surface finish")
 		_ok(rm.get_shader_parameter("street_light_map") != null and rm.get_shader_parameter("map_bounds") != null, "road shader receives the baked Vancouver light map")
 	if roads != null and roads.mesh != null:
 		var arrays := roads.mesh.surface_get_arrays(0)

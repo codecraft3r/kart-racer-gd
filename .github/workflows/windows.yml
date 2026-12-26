@@ -1,0 +1,50 @@
+name: Windows release candidate
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.422
+      - name: Install verified Godot 4.6.3 Mono and Windows templates
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/godotengine/godot/releases/download/4.6.3-stable'
+          $archives = @{
+            'Godot_v4.6.3-stable_mono_win64.zip' = '0015a6f2fab16e255919380864e8b5320017b1258c01121d5521b133dbe705f6'
+            'Godot_v4.6.3-stable_mono_export_templates.tpz' = '6436f474ee085fb0a94d3d296b9821736bdd663b6e91b2228fdf77066f1d1400'
+          }
+          foreach ($name in $archives.Keys) {
+            $path = Join-Path $env:RUNNER_TEMP $name
+            curl.exe -fsSL --retry 3 "$base/$name" -o $path
+            if ((Get-FileHash $path).Hash -ne $archives[$name]) { throw "Invalid checksum for $name" }
+            if ($name.EndsWith('.zip')) {
+              Expand-Archive $path "$env:RUNNER_TEMP/engine"
+            } else {
+              $dest = New-Item -ItemType Directory "$env:APPDATA/Godot/export_templates/4.6.3.stable.mono" -Force
+              $zip = [IO.Compression.ZipFile]::OpenRead($path)
+              foreach ($entry in $zip.Entries | Where-Object FullName -Match '^templates/(windows_(release|debug)_x86_64(_console)?\.exe|version\.txt)$') {
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $dest $entry.Name))
+              }
+              $zip.Dispose()
+            }
+          }
+          $exe = Get-ChildItem "$env:RUNNER_TEMP/engine" -Recurse -Filter '*_console.exe' | Select-Object -First 1
+          "GODOT=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Build, check map content and boot standalone package
+        shell: pwsh
+        run: ./tools/package-windows.ps1 -Godot $env:GODOT -Output "$env:RUNNER_TEMP/candidate"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PainTaxi-Windows-x64-internal
+          path: ${{ runner.temp }}/candidate/PainTaxi-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7

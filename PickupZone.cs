@@ -200,7 +200,7 @@ public partial class PickupZone : Area3D
                 continue;
 
             int health = GameManager.Instance.GetPlayerHealth(kart.OwnerPeerId);
-            if (health < 100 - MaxAcceptableDamage || health <= selectedHealth)
+            if (health < DailyCityRules.MinimumHealth(MaxAcceptableDamage) || health <= selectedHealth)
                 continue;
 
             selectedKart = kart;
@@ -276,7 +276,7 @@ public partial class PickupZone : Area3D
         }
 
         int health = GameManager.Instance?.GetPlayerHealth(localKart.OwnerPeerId) ?? 100;
-        if (health < 100 - MaxAcceptableDamage)
+        if (health < DailyCityRules.MinimumHealth(MaxAcceptableDamage))
         {
             _visual.Visible = false;
             return;

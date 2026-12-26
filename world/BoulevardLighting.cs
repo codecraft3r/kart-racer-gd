@@ -78,7 +78,7 @@ internal sealed class BoulevardLighting
         // than the horizon angle implies so a crown stays on its own block.
         Vector2 basePoint = Pixel(palm.Origin);
         float size = _scale * palm.Basis.Y.Length();
-        Vector2 crown = basePoint + new Vector2(-5.6f, -11.4f) * size;
+        Vector2 crown = basePoint + new Vector2(-2.565f, -11.4f) * size;
         Shade(basePoint, crown, .28f * size, .18f * size, 166);
         float spin = Mathf.Atan2(palm.Basis.X.Z, palm.Basis.X.X);
         for (int i = 0; i < 10; i++)
@@ -103,7 +103,9 @@ internal sealed class BoulevardLighting
             var q = new Vector2(x, y) - a;
             float t = Mathf.Clamp(q.Dot(d) * inv, 0f, 1f);
             float edge = (q - d * t).Length() - Mathf.Lerp(start, end, t);
-            int alpha = (int)(Mathf.Clamp(.54f - edge * .55f, 0, 1) * opacity);
+            // Sunlight softens with blocker height from trunk to fronds.
+            float penumbra = end == 0f ? 1.36f : Mathf.Lerp(.62f, 1.36f, t);
+            int alpha = (int)((1f - Mathf.SmoothStep(-penumbra, penumbra, edge)) * opacity);
             int k = (y * Size + x) * 4 + 3;
             if (alpha > _pixels[k]) _pixels[k] = (byte)alpha;
         }

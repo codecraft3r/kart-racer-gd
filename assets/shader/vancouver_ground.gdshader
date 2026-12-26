@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 
+#include "res://assets/shader/surface_detail.gdshaderinc"
 uniform float atmosphere = 1.0;
 varying vec3 world_pos;
 
@@ -43,6 +44,6 @@ void fragment() {
 
 	float wet = .5 + .5 * sin(world_pos.x * .21 + sin(world_pos.z * .13) * 2.2);
 	tile += vec3(.038, .060, .12) * smoothstep(.62, .95, wet) * (1.0 - grout) * (1.0 - far_fade * 0.35);
-	ALBEDO = tile;
+	ALBEDO = tile * sample_surface(world_pos.xz).a;
 }
 

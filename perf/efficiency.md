@@ -130,3 +130,12 @@ godot --path . --rendering-driver opengl3 --audio-driver Dummy --fixed-fps 60 --
 1. Replay a fixed driving route on a low-end phone and an integrated GPU for several minutes. Track 95th and 99th percentile frame times, memory and sustained thermal slowdown.
 2. Compare city shadow distance and the two extra headlight spotlights per rival in the same night view. Preserve nearby headlight cues and check for visible popping before changing defaults.
 3. Trace cold and warm render stalls separately and correlate them with the first appearance of materials, lights and effects. Compare chunk creation and population costs in the summary against the slowest frame in the CSV.
+## December 26 native six-rival baseline before raid integration
+
+Godot 4.6.3 Mono Debug on Windows, OpenGL 3, 1280 × 720, VSync off, dummy audio, no GPU timestamps, seed 1337, 3 seconds warm-up and 60.005 seconds measured. The automated driver advanced 17 chunks. Six rivals stayed active throughout, with no missing draws or off-stream rivals.
+
+| Intervals | Over 16.67 ms | Wall FPS | p50 | p95 | p99 | Worst |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6,364 | 42 | 106.06 | 9.27 ms | 13.67 ms | 16.09 ms | 74.78 ms |
+
+The slowest interval included 52.36 ms of process-wide JIT activity, no recorded GC pause and no chunk streaming. The second slowest interval took 30.26 ms with 22.24 ms in draw. The strict zero-late-frame target failed. These counters cannot attribute a stall to one method. Repeat on a ReadyToRun Windows export before changing rendering quality or compiler settings. The local trace and summary are under `artifacts/harness/priority-six/`.

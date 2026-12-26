@@ -11,6 +11,29 @@ public partial class HarnessProbe : Node
 {
     public const string DefaultSetupMode = "fixture";
 
+    public Godot.Collections.Dictionary BossShiftRules(int seed, int shift)
+    {
+        var boss = RaidRules.GetEvent(RaidRules.SelectBossEvent(seed, shift));
+        return new Godot.Collections.Dictionary
+        {
+            ["active"] = RaidRules.IsBossShift(shift),
+            ["id"] = boss.Id,
+            ["hp"] = boss.BossHp,
+            ["quota"] = boss.QuotaMultiplier,
+            ["reward"] = boss.RewardMultiplier
+        };
+    }
+
+    public int[] RaidWaveQuotas(int players)
+    {
+        var quotas = new int[RaidRules.RaidWaveCount];
+        for (int wave = 1; wave <= quotas.Length; wave++)
+            quotas[wave - 1] = RaidRules.RaidQuotaForWave(wave, players);
+        return quotas;
+    }
+
+    public string DailyCityModifiers(int seed) => MutatorRules.DailyMutatorsJson(seed);
+
     public Vector2[] RadarSegment(Vector2 a, Vector2 b, float radius)
         => StreetRadar.TryClipSegment(a, b, radius, out var start, out var end)
             ? new[] { start, end } : Array.Empty<Vector2>();

@@ -44,11 +44,21 @@ func _run() -> void:
 	if streamer == null or int(streamer.get("ActiveChunkCount")) < 5:
 		_fail("Endless road streamer did not activate enough chunks")
 		return
+	var edges := streamer.get_node_or_null("HighwayEdges") as Node3D
+	if not _check_edges(streamer, edges, chunk_length): return
 	# Adjacent sections share lane/post data. Alternating reflector offsets
 	# use separate buffers, shared only with the same phase.
 	var even: Node = streamer.call("GetChunkByIndex", 0)
 	var odd: Node = streamer.call("GetChunkByIndex", 1)
 	var second_even: Node = streamer.call("GetChunkByIndex", 2)
+	var asphalt := even.get_node("RoadMesh").material_override as ShaderMaterial
+	if asphalt != odd.get_node("RoadMesh").material_override or asphalt.get_shader_parameter("surface_detail") != load("res://assets/shader/matsynth/asphalt_01.png"):
+		_fail("Adjacent sections should share a single expressway asphalt material")
+		return
+	var steel := edges.get_node("Barriers").material_override as ShaderMaterial
+	if steel.get_shader_parameter("surface_detail") != load("res://assets/shader/matsynth/brushed_steel.png"):
+		_fail("Highway barriers lost the brushed finish")
+		return
 	for key in ["LaneMarkerBatch", "RoadsidePostBatch", "RoadsideReflectorBatch"]:
 		var first := even.get_node(key) as MultiMeshInstance3D
 		var adjacent := odd.get_node(key) as MultiMeshInstance3D
@@ -108,6 +118,9 @@ func _run() -> void:
 		_fail("The streamer did not reuse the first road mesh ahead of the player")
 		return
 
+	if not _check_edges(streamer, edges, chunk_length): return
+	print("PASS: both shared edge batches follow the recycled collision decks")
+
 	# Seed 1337's first pickup arrives in chunk 10. Check the actual area
 	# signal and award after driving through the stream boundary.
 	for tick in 360:
@@ -130,6 +143,16 @@ func _run() -> void:
 		_fail("The streamed pickup did not award its labeled bonus and disappear")
 		return
 
+	# Repositioning beyond the full ring must skip the gap, not draw through it.
+	var destination := 10000.0
+	var capacity := int(edges.get_node("Barriers").multimesh.instance_count) >> 1
+	streamer.call("UpdateStream", destination)
+	if int(streamer.get("ActiveChunkCount")) != capacity or streamer.call("GetChunkForZ", destination) == null:
+		_fail("Large jump must rebuild exactly one road window around the destination")
+		return
+	if not _check_edges(streamer, edges, chunk_length): return
+	print("PASS: a 10 km jump keeps shoulders and rails within the shared buffers")
+
 	var city := scene_root.get_node("TrackBuilder") as Node3D
 	var district := scene_root.get_node("DistantSkyline/ExpresswayDistrict") as Node3D
 	if city.visible or city.process_mode != Node.PROCESS_MODE_DISABLED or not district.visible:
@@ -137,6 +160,9 @@ func _run() -> void:
 		return
 	shell.call("ExitToMainMenu")
 	await process_frame
+	if is_instance_valid(edges) and edges.is_visible_in_tree():
+		_fail("Highway edges remained visible in the city")
+		return
 	if not city.visible or city.process_mode == Node.PROCESS_MODE_DISABLED or district.visible:
 		_fail("City did not return after leaving the expressway")
 		return
@@ -144,6 +170,32 @@ func _run() -> void:
 	await _cleanup(scene_root, probe, mode)
 	print("PASS: Highway driving, road reuse, pickup collection and city restoration")
 	quit(0)
+
+func _check_edges(streamer: Node, edges: Node3D, length: float) -> bool:
+	if not is_instance_valid(edges) or edges.get_child_count() != 2:
+		_fail("Expected one shoulder and one rail batch for the highway")
+		return false
+	var count := int(streamer.get("ActiveChunkCount"))
+	var first := roundi(edges.position.z / length)
+	for row in ["Shoulders", "Barriers"]:
+		var batch := edges.get_node(row) as MultiMeshInstance3D
+		if batch.multimesh.visible_instance_count != 2 * count:
+			_fail("Missing edge instances in " + row)
+			return false
+	for slot in count:
+		var chunk := streamer.call("GetChunkByIndex", first + slot) as Node3D
+		if chunk == null:
+			_fail("Edge strip is offset from active road")
+			return false
+		if DisplayServer.get_name() == "headless": continue
+		var rails := edges.get_node("Barriers") as MultiMeshInstance3D
+		for side in 2:
+			var pose := rails.global_transform * rails.multimesh.get_instance_transform(2 * slot + side)
+			var body := chunk.get_node("LeftBarrierBody" if side == 0 else "RightBarrierBody") as StaticBody3D
+			if not pose.origin.is_equal_approx(body.global_position):
+				_fail("Visible highway rail and barrier collision are out of alignment")
+				return false
+	return true
 
 func _check_traffic_reuse() -> bool:
 	# Exercise the same body across every parked kind and back to moving.

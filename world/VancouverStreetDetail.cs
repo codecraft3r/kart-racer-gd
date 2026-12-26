@@ -45,10 +45,7 @@ internal static class VancouverStreetDetail
         if (parent == null || map == null)
             return result;
 
-        var material = new ShaderMaterial
-        {
-            Shader = GD.Load<Shader>("res://assets/shader/vancouver_street_detail.gdshader")
-        };
+        var material = SurfaceDetail.Canvas.Finish("vancouver_street_detail");
         material.SetShaderParameter("atmosphere", 0);
         result.Material = material;
         result.MaterialCount = 1;

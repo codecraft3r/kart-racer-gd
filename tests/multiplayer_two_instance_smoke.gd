@@ -61,6 +61,9 @@ func _run() -> void:
 			_fail("reconnecting client lost the host wallet or health (cash=%d hp=%d)" % [
 				game_manager.GetPlayerMoney(1), game_manager.GetPlayerHealth(1)])
 			return
+		if int(game_manager.GetKart(1).call("GetLooseDoors")) != (1 << 5):
+			_fail("reconnecting client lost the host's loose door")
+			return
 		print("MULTIPLAYER_SEATED_SYNC_PASS")
 	var initial_position: Vector3 = local_kart.get("global_position")
 	Input.action_press("move_forward")
@@ -94,6 +97,9 @@ func _run() -> void:
 		if (int(local_kart.call("GetMissingPanels")) & (1 << 6)) == 0:
 			_fail("client did not receive host-side door damage")
 			return
+		if int(local_kart.call("GetLooseDoors")) != (1 << 5):
+			_fail("client did not receive the loose door opposite the missing one")
+			return
 		print("MULTIPLAYER_PANEL_SYNC_PASS")
 		rpc_id(1, "_request_test_repair")
 		if not await _wait_for_repair_sync(local_kart, 5.0):
@@ -114,6 +120,8 @@ func _run() -> void:
 	local_kart.set("linear_velocity", Vector3.ZERO)
 	local_kart.set("angular_velocity", Vector3.ZERO)
 	local_kart.set("freeze", true)
+	local_kart.call("RestoreCab")
+	local_kart.call("ApplyCabImpact", local_kart.to_global(Vector3(-.71, .21, 0)), 14.0)
 	var boarding := preload("res://tests/harness/HarnessProbe.cs").new()
 	boarding.call("BoardBeforeReconnect", local_kart)
 	boarding.free()
@@ -162,6 +170,7 @@ func _arrange_mk2_payout(game_manager: Node, peer_id: int) -> bool:
 	if remote == null:
 		return false
 	remote.call("ApplyCabImpact", remote.to_global(Vector3(.71, .21, 0)), 23.0)
+	remote.call("ApplyCabImpact", remote.to_global(Vector3(-.71, .21, 0)), 14.0)
 	return equipped and paid
 
 func _wait_for_mk2_weapon_state(game_manager: Node, peer_id: int, timeout: float) -> Dictionary:
@@ -184,7 +193,7 @@ func _wait_for_mk2_weapon_state(game_manager: Node, peer_id: int, timeout: float
 func _wait_for_repair_sync(kart: Node, timeout: float) -> bool:
 	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
 	while Time.get_ticks_msec() < deadline:
-		if int(kart.call("GetMissingPanels")) == 0 and kart.call("GetCabDents") == Vector4.ZERO:
+		if int(kart.call("GetMissingPanels")) == 0 and kart.call("GetCabDents") == Vector4.ZERO and int(kart.call("GetLooseDoors")) == 0:
 			return true
 		await get_tree().process_frame
 	return false

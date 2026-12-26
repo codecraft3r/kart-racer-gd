@@ -6,6 +6,51 @@ using System.Collections.Generic;
 /// the tree in offline mode; records stay in memory and no profile is read or written.</summary>
 public partial class HarnessProbe
 {
+    public string[] CheckWorkshopEconomy()
+    {
+        var failures = new List<string>();
+        void Check(bool ok, string label)
+        {
+            if (!ok) failures.Add(label);
+        }
+
+        foreach (var weapon in WeaponCatalog.Craftables)
+        {
+            for (int tier = 0; tier < 2; tier++)
+            {
+                int scrap = tier == 0 ? weapon.CraftScrap : weapon.UpgradeScrap;
+                int neon = tier == 0 ? weapon.CraftNeon : weapon.UpgradeNeon;
+                int tech = tier == 0 ? weapon.CraftTech : weapon.UpgradeTech;
+                bool CanBuy(int s, int n, int t) => WeaponCatalog.CanCraftOrUpgrade(weapon.Id, tier, s, n, t);
+                string label = $"{weapon.Id} tier {tier + 1}";
+                Check(scrap >= 0 && neon >= 0 && tech >= 0 && (scrap > 0 || neon > 0 || tech > 0),
+                    $"{label} requires a positive cost and never refunds currency");
+                Check(CanBuy(scrap, neon, tech), $"{label} accepts exact payment");
+                Check(!CanBuy(scrap - 1, neon, tech), $"{label} rejects insufficient scrap");
+                Check(!CanBuy(scrap, neon - 1, tech), $"{label} rejects insufficient neon");
+                Check(!CanBuy(scrap, neon, tech - 1), $"{label} rejects insufficient tech");
+            }
+            Check(!WeaponCatalog.CanCraftOrUpgrade(weapon.Id, 2, int.MaxValue, int.MaxValue, int.MaxValue),
+                $"{weapon.Id} refuses purchases beyond Mk.II");
+        }
+
+        Check(ProgressionRules.ComputeCityRunXp(-1, -1, -1, -1, 3, 2, -1, -1) == 0
+            && ProgressionRules.ComputeCityRunScrap(3, 2, -1, -1) == 0,
+            "empty shift range and negative events cannot generate rewards");
+        Check(ProgressionRules.ComputeEndlessRunXp(0, 0, int.MaxValue) == 80 * 8,
+            "repeated near misses stop paying XP at 80");
+        int threshold = 0;
+        for (int rank = 1; rank <= 20; rank++)
+        {
+            threshold += ProgressionRules.XpForNextRank(rank);
+            Check(ProgressionRules.ComputeRankFromTotalXp(threshold - 1) == rank
+                && ProgressionRules.ComputeRankFromTotalXp(threshold) == rank + 1
+                && ProgressionRules.XpIntoCurrentRank(threshold, out _) == 0,
+                $"rank {rank + 1} unlocks exactly at its XP threshold");
+        }
+        return failures.ToArray();
+    }
+
     public bool CheckGroundBlending()
     {
         Vector3 current = Vector3.Up;

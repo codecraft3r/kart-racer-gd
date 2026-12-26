@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode unshaded;
+#include "res://assets/shader/daylight.gdshaderinc"
+#include "res://assets/shader/surface_detail.gdshaderinc"
 
 // One opaque pass, including the rolling and steering wheel assemblies.
 // Material and module IDs come from the offline bake, never a texture lookup.
@@ -12,6 +14,8 @@ uniform mat3 suspension = mat3(1.);
 uniform vec4 drive; // roll, steer, braking, boost
 uniform vec4 dents; // front, rear, -X, +X
 uniform int missing = 0;
+uniform vec2 door_mount; // absolute X and forward Z of the hinge
+uniform vec2 door_swing; // opening in radians, -X then +X
 varying vec3 base;
 varying vec3 pos;
 varying vec4 surface; // paint, glass, chrome, self-lit
@@ -71,7 +75,17 @@ void vertex() {
 		VERTEX.y += stress * .038 + crease * .056 * fold;
 		NORMAL = normalize(NORMAL + vec3(.45,-.65,.28) * (stress * .28 + crease * fold * .62));
 	}
+	// Keep paint coordinates attached to the steel as the panel swings.
 	pos = VERTEX;
+	if (part == 5 || part == 6) {
+		float angle = part == 5 ? -door_swing.x : door_swing.y;
+		if (angle != 0.) {
+			vec2 mount = vec2(part == 5 ? -door_mount.x : door_mount.x, door_mount.y);
+			mat2 swing = turn(angle);
+			VERTEX.xz = mount + swing * (VERTEX.xz - mount);
+			NORMAL.xz = swing * NORMAL.xz;
+		}
+	}
 	base = COLOR.rgb;
 	surface = vec4(0.);
 	if (role == 1 || role == 2) {
@@ -98,34 +112,43 @@ void vertex() {
 void fragment() {
 	// Stylized clearcoat driven by view direction. Two softboxes and a reflected
 	// sunset band are shared by the menu, city and highway without another camera.
-	vec3 N = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
-	vec3 sky = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
-	float fresnel = 1. - clamp(dot(NORMAL,VIEW), 0., 1.);
+	// Project in cab space so finish wear stays registered through steering and drift.
+	vec4 micro = sample_surface(pos.xz + pos.y * vec2(.61, .82));
+	float rough = clamp(.16 + .24 * micro.b + .42 * crease, .10, .86);
+	float coat = surface.x + surface.z * .52;
+	vec2 ripple = (micro.xy - .5) * (.046 + crease * .19) * coat;
+	vec3 perturb = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX) * vec3(ripple.x, 0., ripple.y);
+	vec3 n = normalize(NORMAL + perturb);
+	vec3 N = normalize(mat3(INV_VIEW_MATRIX) * n);
+	vec3 sky = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, n);
+	float fresnel = 1. - clamp(dot(n,VIEW), 0., 1.);
 	float edge = fresnel*fresnel*fresnel;
 	float rim = edge * edge;
-	float sun = clamp(dot(N,vec3(-.41,.77,.48)),0.,1.);
+	float sun = clamp(dot(N,key_direction_world()),0.,1.);
 	float up = clamp(.5 + .5*N.y,0.,1.);
 	float lamp = smoothstep(.89,.99,abs(dot(sky,vec3(.34,.81,.47))));
 	float line = 1.-smoothstep(.02,.093,abs(sky.y-.27+sky.x*.09));
 	vec3 ground = vec3(.085,.058,.16);
-	vec3 haze = mix(vec3(1.05,.48,.28), vec3(.72,.34,.42), smoothstep(-.02,.18,sky.y));
-	vec3 dusk = mix(haze, vec3(.16,.34,.78), smoothstep(.10,.72,sky.y));
-	vec3 zenith = mix(dusk, vec3(.08,.16,.46), smoothstep(.55,1.0,sky.y));
+	vec3 zenith = sky_light(sky);
 	vec3 env = mix(ground, zenith, smoothstep(-.16,.06,sky.y));
 	vec3 ribbon = line*vec3(.88,.86,1.) + lamp*vec3(.80,.96,1.);
-	float fill = .42 + .34*up + .26*sun;
+	ribbon *= 1.16 - .74 * rough;
+	float fill = .46 + .36*up + .24*sun;
 	float ao = .72 + .28*smoothstep(-.18,.24,pos.y);
 	float rail = 1. - .14 * (1.-wheel) * (1.-smoothstep(.14,.26,abs(abs(pos.x)-.30))) * smoothstep(-.14,.02,pos.y) * (1.-smoothstep(.02,.30,pos.y));
-	ao *= rail;
+	ao *= rail * mix(1., micro.a, coat * .14);
+	ao *= 1. - .18 * crease * surface.x;
+	vec3 horizon_tint = sky_light(vec3(0.));
 	// Warm sunset key over a cool sky fill. Kept near neutral so every
 	// custom coach colour still reads as itself at chase distance.
 	vec3 key = mix(vec3(.95,.98,1.03), vec3(1.03,.99,.94), sun*.6);
+	key *= mix(vec3(1.), horizon_tint, .14);
 	vec3 col = base * vec3(fill,fill,fill+.074) * ao * key;
 	// Enamel clearcoat stays restrained; the horizon streak keeps the
 	// paint glossy instead of chalky when the car is small on screen.
 	float horizon = 1. - smoothstep(.012,.12,abs(sky.y - .035));
 	col += surface.x * (env*(.12+.52*edge) + ribbon*.24 + vec3(.042,.068,.135)*edge
-		+ vec3(.18,.22,.32)*rim + vec3(.34,.14,.055)*horizon*(.24+.30*edge));
+		+ vec3(.18,.22,.32)*rim + horizon_tint * vec3(.34,.31,.24)*horizon*(.24+.30*edge));
 	// Chrome swings darker to brighter than enamel so the two materials
 	// separate by contrast, not just by hue.
 	vec3 chrome = base * (.22 + .85*env + ribbon*.50) + env*.15 + vec3(.10,.12,.16)*rim;
@@ -133,7 +156,7 @@ void fragment() {
 	vec3 glass = vec3(.022,.050,.120) + env*(.25+.40*edge) + ribbon*.23;
 	// Reflected sunset band plus a cool roof wash keep the windows legible
 	// against both the bodywork and the road.
-	glass += vec3(.50,.20,.072) * horizon * (.42 + .24*edge);
+	glass += horizon_tint * .47 * horizon * (.42 + .24*edge);
 	glass += vec3(.08,.23,.32) * smoothstep(.46,1.22,pos.y);
 	// A row of silhouetted towers rolls over the windows with the view.
 	// Fade before the columns become subpixel. No probe or scene color copy.
@@ -160,6 +183,7 @@ void fragment() {
 		light = base * 1.24 + vec3(.46,.08,.05) * (.25 + .75*edge) * (1.0 + drive.z * .8);
 	} else if (role_id > 11.5 && role_id < 12.5) {
 		light = base * 1.18 + vec3(.10,.42,.72) * (.20 + .50*edge) * (.35 + .65*drive.w);
+		light += vec3(.40, .67, 1.) * drive.w;
 	}
 	if (rival && surface.w > .5 && pos.y > .72 && mod(floor(pos.x*19.+pos.y*15.),2.) > .5) {
 		light *= .52;

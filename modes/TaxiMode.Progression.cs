@@ -6,6 +6,30 @@ public partial class TaxiMode
 {
     private int _recordsFaresBanked;
     private int _recordsTipsBanked;
+    private readonly HashSet<int> _aceRivals = new();
+
+    // The roster is reused between shifts. Roll once after ordinary tuning and boss assignment.
+    private void ConfigureShiftAces()
+    {
+        var manager = GameManager.Instance;
+        if (manager == null || !_endlessRunActive || !Multiplayer.IsServer())
+            return;
+
+        var random = new Random(unchecked(BossSeed * 397 ^ _shiftNumber));
+        foreach (var rival in manager.CityRivals)
+        {
+            if (!GodotObject.IsInstanceValid(rival)) continue;
+            int peer = rival.OwnerPeerId;
+            bool previous = _aceRivals.Remove(peer);
+            if (peer == BossPeerId) continue;
+            bool ace = _shiftNumber >= 3 && random.NextDouble() < LootRollRules.AceRivalChance;
+            if (!ace && !previous) continue;
+            manager.TuneAce(rival, ace);
+            if (!ace) continue;
+            _aceRivals.Add(peer);
+            rival.ArchetypeSpeedScale *= 1.25f;
+        }
+    }
 
     private void ResetRunAchievementTelemetry()
     {
@@ -46,6 +70,7 @@ public partial class TaxiMode
 
     private void ResetRunTelemetry()
     {
+        _aceRivals.Clear();
         _nearFaresRun = 0;
         _modFaresRun = 0;
         _farFaresRun = 0;
@@ -148,6 +173,12 @@ public partial class TaxiMode
         if (!Multiplayer.IsServer() || _phase != MatchPhase.Active)
             return;
 
+        if (IsRaid)
+        {
+            AwardRaidWreck(rivalPeerId, attackerPeerId, wreckPos);
+            return;
+        }
+
         if (attackerPeerId == 1)
         {
             _rivalsWreckedRun++;
@@ -163,6 +194,23 @@ public partial class TaxiMode
         if (rivalPeerId == GameManager.InterceptorPeerId)
             archetype = RivalArchetypeRules.RivalArchetype.MetroInterceptor;
         var spec = RivalArchetypeRules.Get(archetype);
+
+        // Respawn reuses the same kart. A second wreck must not pay out the original ace again.
+        if (attackerPeerId == 1 && _aceRivals.Remove(rivalPeerId))
+        {
+            if (GodotObject.IsInstanceValid(wreckedKart))
+            {
+                wreckedKart.ArchetypeSpeedScale = spec.SpeedScale;
+                GameManager.Instance.TuneAce(wreckedKart, false);
+            }
+            var drop = RunRecordManager.RecordAceWreck(TrackBuilder.Instance?.Seed ?? 1337);
+            string reward = drop.Kind == "cosmetic"
+                ? CosmeticCatalog.Find(drop.CosmeticId)?.Name.ToUpperInvariant() ?? "NEW COSMETIC"
+                : drop.Kind == "duplicate"
+                    ? $"+{drop.ScrapBonus} SCRAP • +{drop.XpBonus} XP"
+                    : $"+{drop.ScrapBonus} SCRAP • +{drop.NeonBonus} NEON";
+            AlertBannerRequested?.Invoke($"ACE WRECKED • {reward}");
+        }
 
         bool isInterceptor = archetype == RivalArchetypeRules.RivalArchetype.MetroInterceptor;
         if (isInterceptor)
@@ -184,7 +232,7 @@ public partial class TaxiMode
             Name = $"BountyCrate_{rivalPeerId}_{Time.GetTicksMsec()}",
             CashOverride = isInterceptor
                 ? DistrictRules.InterceptorCashBounty
-                : Mathf.RoundToInt(ProgressionRules.BountyCashReward * spec.CashMultiplier),
+                : Mathf.RoundToInt(ProgressionRules.BountyCashReward * spec.CashMultiplier * (IsTurfWar ? 2 : 1)),
             ScrapMultiplier = spec.ScrapMultiplier,
             BonusXp = isInterceptor ? DistrictRules.InterceptorXpBounty : 0,
             IsInterceptorBounty = isInterceptor,
@@ -208,6 +256,50 @@ public partial class TaxiMode
 
         if (stolenPassenger.HasValue)
             SpawnRescuedPickupZone(wreckPos, stolenPassenger.Value);
+        ResolveBossWreck(rivalPeerId, attackerPeerId);
+    }
+
+    // Settle at the wreck on the server. A local-only crate would let the host
+    // collect another driver's escort bonus and leave clients unable to see it.
+    private void AwardRaidWreck(int rivalId, int attackerId, Vector3 wreckPos)
+    {
+        var manager = GameManager.Instance;
+        if (manager == null || !manager.IsRaidRival(rivalId) || attackerId <= 0)
+            return;
+
+        bool credited = false;
+        bool escort = false;
+        foreach (int peer in GetConnectedPeerIds())
+        {
+            var cab = manager.GetKart(peer);
+            if (!GodotObject.IsInstanceValid(cab) || cab.IsAI) continue;
+            if (peer == attackerId)
+                credited = true;
+            else if (cab.HasPassenger() && cab.GlobalPosition.DistanceSquaredTo(wreckPos)
+                <= RaidRules.EscortRadiusMeters * RaidRules.EscortRadiusMeters)
+                escort = true;
+        }
+        if (!credited) return;
+
+        int cash = RaidBountyCash(escort);
+        manager.AwardPayout(attackerId, cash);
+        if (attackerId == Multiplayer.GetUniqueId())
+            ReceiveRaidBountyRpc(escort);
+        else
+            RpcId(attackerId, nameof(ReceiveRaidBountyRpc), escort);
+        AddCashScore(attackerId, cash);
+    }
+
+    private static int RaidBountyCash(bool escort) =>
+        Mathf.RoundToInt(ProgressionRules.BountyCashReward * (escort ? 1.5f : 1f));
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void ReceiveRaidBountyRpc(bool escort)
+    {
+        int xp = Mathf.RoundToInt(ProgressionRules.BountyXpReward * (escort ? 1.5f : 1f));
+        bool saved = RunRecordManager.AwardProgression(xp, ProgressionRules.BountyScrapReward, 1, 0, out _);
+        string label = escort ? "ESCORT BONUS!" : "RIVAL WRECKED";
+        AlertBannerRequested?.Invoke($"{label} • +${RaidBountyCash(escort)} • +{xp} XP" + (saved ? "" : " • SAVE PENDING"));
     }
 
     private void SpawnRescuedPickupZone(Vector3 nearPos, GameManager.CustomerData stolen)
@@ -261,6 +353,7 @@ public partial class TaxiMode
         }
         AddChild(rescuedZone);
         _activeZones.Add(rescuedZone);
+        BroadcastPickupSnapshot();
     }
 
     public bool DailySetPaid { get; private set; }
@@ -320,6 +413,13 @@ public partial class TaxiMode
 
         int xp = ProgressionRules.ComputeCityRunXp(dNear, dMod, dFar, dCleanVip, shiftStart, shiftEnd, dBounties, dCrates) + dExtraXp;
         int scrap = ProgressionRules.ComputeCityRunScrap(shiftStart, shiftEnd, dBounties, dCrates) + dScannerScrap + dExtraScrap;
+        if (IsBlackoutShift && shiftEnd >= shiftStart)
+        {
+            xp *= 2;
+            scrap = 2 * scrap + 150;
+        }
+        if (GameManager.Instance?.IsDailyCity == true)
+            xp = Mathf.RoundToInt(xp * DailyCityRules.RewardMultiplier);
 
         // Flak can earn a medal without a wreck or any other progression delta.
         if (xp > 0 || scrap > 0 || dRivals > 0 || hasDistrictDelta || dInterceptors > 0 || _shiftSideFlakHits >= 3)
@@ -369,7 +469,8 @@ public partial class TaxiMode
     {
         int dFares = Math.Max(0, FaresDeliveredRun - _recordsFaresBanked);
         int dTips = Math.Max(0, _styleTipsRun - _recordsTipsBanked);
-        RunRecordManager.CheckAndRecordRun(recordedShift, _totalRunCash, _highestSingleFareRun, dFares, dTips, out _);
+        int? dailySeed = GameManager.Instance is { IsDailyCity: true } manager ? manager.DailyCitySeed : null;
+        RunRecordManager.TryCheckAndRecordRun(recordedShift, _totalRunCash, _highestSingleFareRun, dFares, dTips, out _, out _, dailySeed);
         _recordsFaresBanked = FaresDeliveredRun;
         _recordsTipsBanked = _styleTipsRun;
     }

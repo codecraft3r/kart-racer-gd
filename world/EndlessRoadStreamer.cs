@@ -18,6 +18,7 @@ public partial class EndlessRoadStreamer : Node3D
     private readonly List<EndlessRoadChunk> _activeChunks = new();
     private readonly List<EndlessRoadChunk> _chunkPool = new();
     private readonly Dictionary<int, EndlessRoadChunk> _chunksByIndex = new();
+    private HighwayEdges _edges;
     private int _firstIndex;
     private bool _initialized;
     private int _runSeed = 1;
@@ -40,6 +41,8 @@ public partial class EndlessRoadStreamer : Node3D
     {
         if (Instance == this)
             Instance = null;
+        _edges?.Release();
+        _edges = null;
 
         foreach (EndlessRoadChunk chunk in _chunkPool)
         {
@@ -68,6 +71,8 @@ public partial class EndlessRoadStreamer : Node3D
         for (int i = _firstIndex; i < Settings.ActiveChunksAhead; i++)
             AddChunk(i);
 
+        _edges = new HighwayEdges(RoadRoot ?? this, Settings);
+        _edges.SetRange(_firstIndex, _activeChunks.Count);
         _initialized = true;
         GD.Print($"EndlessRoadStreamer initialized with seed={seed}.");
     }
@@ -99,15 +104,27 @@ public partial class EndlessRoadStreamer : Node3D
                 _activeChunks.RemoveAt(0);
                 _firstIndex++;
             }
+
+            // A reposition can skip the entire active window. Restart the
+            // contiguous range at its destination, leaving the skipped road
+            // unbuilt so the shared shoulders and rails stay within capacity.
+            if (_activeChunks.Count == 0)
+            {
+                _firstIndex = firstDesired;
+                lastIndex = firstDesired - 1;
+            }
         }
 
         for (int i = lastIndex + 1; i <= lastDesired; i++)
             AddChunk(i);
+        _edges.SetRange(_firstIndex, _activeChunks.Count);
     }
 
     public void Clear()
     {
         _initialized = false;
+        _edges?.Release();
+        _edges = null;
         for (int i = 0; i < _activeChunks.Count; i++)
         {
             var chunk = _activeChunks[i];

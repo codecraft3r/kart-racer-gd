@@ -103,6 +103,14 @@ radio_next={
 
 [shader_globals]
 
+ptx_contact_y={
+"type": "float",
+"value": 0.092
+}
+ptx_sky={
+"type": "vec4",
+"value": Vector4(0.225, 0.202, 1, 0)
+}
 ptx_music={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

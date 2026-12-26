@@ -160,6 +160,8 @@ public partial class TaxiMode
         return new(from, to, _offerRoute.ToArray(), length, turns, price, rider, kind, stop, beat, _shiftNumber == 1 || beat == "relief");
     }
 
+    private bool ForceVip => IsBlackoutShift || DailyCityRules.Has("all_vips");
+
     private void PlaceOffer(Vector3 at, Vector3 to, int price, string rider, string kind, string stop, string beat, bool golden = false)
     {
         _activeZones.RemoveAll(z => !IsInstanceValid(z) || z.IsQueuedForDeletion());
@@ -169,15 +171,16 @@ public partial class TaxiMode
                 .MaxBy(z => z.GlobalPosition.DistanceSquaredTo(at));
             if (remove != null) { _activeZones.Remove(remove); remove.QueueFree(); }
         }
+        if (DailyCityRules.Has("golden_rush")) golden |= FareRoll() < .45f;
         var offer = RouteOffer(at, to, price, rider, kind, stop, beat);
         var district = (int)DistrictRules.Classify(at.X, at.Z, TrackBuilder.Instance.MaxHalfX, TrackBuilder.Instance.MaxHalfZ);
         var zone = new PickupZone
         {
             Name = $"PickupZone_{_pickupZoneCounter++}", Position = at, Offer = offer,
             Distance = offer.Band, Wealth = golden ? GameManager.CustomerWealth.High : GameManager.CustomerWealth.Medium,
-            Archetype = offer.Request == "SLIDE" ? GameManager.CustomerArchetype.ThrillSeeker :
+            Archetype = ForceVip ? GameManager.CustomerArchetype.VIP : offer.Request == "SLIDE" ? GameManager.CustomerArchetype.ThrillSeeker :
                 offer.Request == "CAKE" ? GameManager.CustomerArchetype.VIP : GameManager.CustomerArchetype.Standard,
-            MaxAcceptableDamage = 100, LoadTime = 1.0f, IsGolden = golden, DistrictIndex = district,
+            MaxAcceptableDamage = ForceVip ? 25 : 100, LoadTime = 1.0f, IsGolden = golden, DistrictIndex = district,
             RequiresPermitBadge = district > 0 && !HasLocalPermitForDistrict(district)
         };
         AddChild(zone);
@@ -205,8 +208,8 @@ public partial class TaxiMode
         Vector3 from = zone.Position;
         int target = 0;
         while (target < 3 && _activeZones.Any(z => (int)z.Distance == target)) target++;
-        if (target == 3) target = GD.RandRange(0, 2);
-        int start = GD.RandRange(0, available.Count - 1);
+        if (target == 3) target = FareRange(0, 2);
+        int start = FareRange(0, available.Count - 1);
         FareOffer selected = null;
         float closest = float.MaxValue;
         // Screen cheap straight-line candidates before running the street router.
@@ -226,14 +229,14 @@ public partial class TaxiMode
         zone.Distance = selected.Band;
         zone.Wealth = (GameManager.CustomerWealth)(int)zone.Distance;
         bool shortJob = (int)zone.Distance == 0;
-        int roll = GD.RandRange(0, 3);
-        zone.Archetype = shortJob ? GameManager.CustomerArchetype.Standard : (GameManager.CustomerArchetype)roll;
+        int roll = FareRange(0, 3);
+        zone.Archetype = ForceVip ? GameManager.CustomerArchetype.VIP : shortJob ? GameManager.CustomerArchetype.Standard : (GameManager.CustomerArchetype)roll;
         bool vip = zone.Archetype == GameManager.CustomerArchetype.VIP;
-        zone.MaxAcceptableDamage = shortJob ? 100 : vip ? 25 : 80;
+        zone.MaxAcceptableDamage = vip ? 25 : shortJob ? 100 : 80;
         zone.GroupSize = zone.Archetype == GameManager.CustomerArchetype.Commuter ? 2 : 1;
         zone.LoadTime = 0.85f + zone.GroupSize * 0.35f;
         string kind = vip ? "CAKE" : zone.Archetype == GameManager.CustomerArchetype.ThrillSeeker && selected.Turns > 0
-            ? "SLIDE" : new[] { "STOP", "GEAR", "QUIET", "ESCAPE" }[GD.RandRange(0,3)];
+            ? "SLIDE" : new[] { "STOP", "GEAR", "QUIET", "ESCAPE" }[FareRange(0,3)];
         int price = Math.Clamp(75 + 5 * selected.Seconds + 20 * (zone.GroupSize - 1), 120, _shiftNumber == 1 ? 340 : 520);
         zone.Offer = selected with { Price = price, Request = kind };
         LogOffer(zone.Offer);

@@ -1,34 +1,26 @@
 shader_type spatial;
 #include "res://assets/shader/radio.gdshaderinc"
-render_mode unshaded, cull_disabled, fog_disabled;
+render_mode unshaded, cull_disabled;
+#include "res://assets/shader/coast.gdshaderinc"
 
-uniform float motion = 1.0;
-uniform float atmosphere = 1.0;
 varying vec3 world_pos;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.);
+	// Push the Vancouver background plane a few depth units behind the
+	// imported polygons in reverse Z, preserving its correct world height.
+	if (abs(MODEL_MATRIX[3].y - .036) < .0001) {
+		POSITION.z -= .000004 * POSITION.w;
+	}
 }
 
 void fragment() {
 	vec2 p = world_pos.xz;
-	float t = TIME * mix(.28, 1.0, motion);
-	// Layered travelling swells create broken harbour highlights without a
-	// reflection pass or screen texture. The island sits just above this plane.
-	float a = sin(p.x * .082 + t * .62 + sin(p.y * .043) * 1.8);
-	float b = sin(p.y * .136 - t * .48 + p.x * .019);
-	float c = sin((p.x + p.y) * .31 + t * 1.27);
-	float crest = smoothstep(.72, 1.46, a * .55 + b * .38 + c * .20);
-	float trough = smoothstep(.40, 1.4, a * .55 + b * .38);
-	vec3 night = vec3(.012, .027, .083);
-	vec3 dusk = vec3(.12, .058, .19);
-	vec3 ink = mix(night, dusk, clamp(1.0 - atmosphere * .58, 0.0, 1.0));
-	vec3 swell = mix(vec3(.026,.09,.19), vec3(.19,.13,.26), trough * .52);
-	swell = mix(swell, vec3(.52,.32,.38), step(.5, atmosphere) * trough * .12);
-	vec3 colour = ink + swell * .58;
-	colour += vec3(.30,.39,.65) * crest * mix(.17,.30,1.0 - atmosphere);
-	// A warm sunset corridor and cool neon motes break up the far water.
-	colour += vec3(.30,.105,.06) * exp(-pow((p.x - 420.0) / 520.0, 2.0)) * (trough * .18 + .04) * clamp(1.0 - atmosphere * .58, 0.0, 1.0);
+	float t = TIME * motion;
+	vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
+	vec3 colour = tidal_water(p, eye, SCREEN_UV, t, 1.);
+	float crest = smoothstep(.012, .073, swell_slope(p, t).x);
 	float sweep = radio_sweep(p.x + p.y * .12);
 	float drive = radio_scurve(clamp(ptx_wave.w * .6 + ptx_wave.y * .55, 0., 1.));
 	vec2 motes = vec2(p.x * .071, p.y * .047);
@@ -41,3 +33,4 @@ void fragment() {
 	colour += ptx_tint.rgb * (sparkle * ptx_music.z * .55 + hi_glint * .18 + crest * (.08 * ptx_music.z + .09 * sweep));
 	ALBEDO = colour;
 }
+

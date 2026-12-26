@@ -156,7 +156,7 @@ internal partial class MenuCab : TextureRect
                 AmbientLightSource = Environment.AmbientSource.Color,
                 AmbientLightColor = new Color(.62f, .72f, 1f),
                 AmbientLightEnergy = .46f,
-                TonemapMode = Environment.ToneMapper.Filmic
+                TonemapMode = Environment.ToneMapper.Aces
             }
         });
         _car = new Node3D { Name = "VehiclePresentation" };

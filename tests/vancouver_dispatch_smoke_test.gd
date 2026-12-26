@@ -143,8 +143,13 @@ func _run() -> void:
 	root.get_node("AudioManager").queue_free()
 	current_scene = null
 	level.queue_free()
+	# Flush queued nodes first. Finalizing their managed playback wrappers can
+	# enqueue native audio releases, so give the mixer its drain window after GC.
+	await process_frame
+	probe.call("CollectManagedResources")
 	await preload("res://tests/harness/audio_drain.gd").wait_for_release(self)
 	probe.call("CollectManagedResources")
 	probe.free()
+	await process_frame
 	print("Dispatch test failures ", bad)
 	quit(1 if bad else 0)

@@ -36,6 +36,7 @@ internal sealed class HighwayFleet
         for (int i = 0; i < _finishes.Length; i++)
         {
             var mat = new ShaderMaterial { Shader = shader };
+            SurfaceDetail.Clearcoat.Bind(mat);
             mat.SetShaderParameter("paint", new Color(i == Paint.Length ? "e01836" : Paint[i]));
             _finishes[i] = mat;
         }

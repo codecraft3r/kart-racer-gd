@@ -122,13 +122,9 @@ public partial class EndlessRoadChunk : Node3D
         public float LaneWidth;
         public BoxShape3D RoadShape;
         public BoxMesh RoadMesh;
-        public BoxMesh ShoulderMesh;
-        public BoxMesh BarrierMesh;
         public BoxShape3D BarrierShape;
         public ShaderMaterial RoadMaterial;
         public StandardMaterial3D LaneMarkerMaterial;
-        public StandardMaterial3D ShoulderMaterial;
-        public ShaderMaterial BarrierMaterial;
         public StandardMaterial3D RoadsidePostMaterial;
         public StandardMaterial3D RoadsideReflectorMaterial;
         // Local-space markings are immutable. The ring needs four instance
@@ -157,9 +153,6 @@ public partial class EndlessRoadChunk : Node3D
                 return cached;
             }
 
-            const float shoulderWidth = 1.25f;
-            const float barrierHeight = 0.9f;
-            const float barrierWidth = 0.35f;
             float roadWidth = RoadWidth;
             float chunkLength = _settings.ChunkLength;
 
@@ -171,11 +164,9 @@ public partial class EndlessRoadChunk : Node3D
                 LaneWidth = _settings.LaneWidth,
                 // One continuous deck out to both barriers. A tipped or sliding
                 // vehicle must not fall through the visible 1.25 m shoulders.
-                RoadShape = new BoxShape3D { Size = new Vector3(roadWidth + 2 * shoulderWidth, 0.5f, chunkLength) },
+                RoadShape = new BoxShape3D { Size = new Vector3(roadWidth + 2 * HighwayEdges.ShoulderWidth, 0.5f, chunkLength) },
                 RoadMesh = new BoxMesh { Size = new Vector3(roadWidth, 0.05f, chunkLength) },
-                ShoulderMesh = new BoxMesh { Size = new Vector3(shoulderWidth, 0.05f, chunkLength) },
-                BarrierMesh = new BoxMesh { Size = new Vector3(barrierWidth, barrierHeight, chunkLength) },
-                BarrierShape = new BoxShape3D { Size = new Vector3(barrierWidth, barrierHeight, chunkLength) },
+                BarrierShape = new BoxShape3D { Size = HighwayEdges.BarrierSize(chunkLength) },
                 PickupScene = GD.Load<PackedScene>("res://world/endless_road_pickup.tscn"),
                 PickupMaterials = new[]
                 {
@@ -193,16 +184,6 @@ public partial class EndlessRoadChunk : Node3D
                     EmissionEnabled = true,
                     Emission = new Color(1.0f, 0.85f, 0.15f) * 0.45f,
                     Roughness = 0.7f
-                },
-                ShoulderMaterial = new StandardMaterial3D
-                {
-                    AlbedoColor = new Color(0.08f, 0.09f, 0.14f),
-                    Roughness = 0.9f,
-                    Metallic = 0.05f
-                },
-                BarrierMaterial = new ShaderMaterial
-                {
-                    Shader = GD.Load<Shader>("res://assets/shader/highway_rail.gdshader")
                 },
                 RoadsidePostMaterial = new StandardMaterial3D
                 {
@@ -222,6 +203,7 @@ public partial class EndlessRoadChunk : Node3D
                 }
             };
 
+            SurfaceDetail.Expressway.Bind(geometry.RoadMaterial);
             geometry.RoadMaterial.SetShaderParameter("half_width", roadWidth * 0.5f);
             geometry.RoadMaterial.SetShaderParameter("road_grain", GD.Load<Texture2D>("res://assets/shader/road_grain.res"));
             _sharedGeometry = geometry;
@@ -247,8 +229,18 @@ public partial class EndlessRoadChunk : Node3D
 
         geometry.LaneMarkers ??= GenerateLaneMarkers(geometry);
         AddInstancedBatch("LaneMarkerBatch", geometry.LaneMarkers, geometry.LaneMarkerMaterial);
-        GenerateShoulders(geometry);
-        GenerateBarriers(geometry);
+        // Visible rails and shoulders are batched across the whole active ring.
+        // Per-section physics bodies still travel with the collision deck.
+        for (int side = -1; side <= 1; side += 2)
+        {
+            var body = new StaticBody3D
+            {
+                Name = side < 0 ? "LeftBarrierBody" : "RightBarrierBody",
+                Position = HighwayEdges.BarrierCenter(RoadWidth, ChunkLength, side)
+            };
+            body.AddChild(new CollisionShape3D { Shape = geometry.BarrierShape });
+            AddChild(body);
+        }
         if (geometry.Reflectors[_reflectorPhase] == null)
             GenerateRoadFurniture(geometry);
         AddInstancedBatch("RoadsidePostBatch", geometry.Posts, geometry.RoadsidePostMaterial);
@@ -276,48 +268,6 @@ public partial class EndlessRoadChunk : Node3D
         return InstanceBuffer(transforms, geometry, geometry.RoadWidth);
     }
 
-    private void GenerateShoulders(ChunkGeometry geometry)
-    {
-        float shoulderWidth = 1.25f;
-        float shoulderY = 0.01f;
-
-        var leftShoulder = new MeshInstance3D { Name = "LeftShoulder", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        leftShoulder.Mesh = geometry.ShoulderMesh;
-        leftShoulder.Position = new Vector3(-RoadWidth * 0.5f - shoulderWidth * 0.5f, shoulderY, _settings.ChunkLength * 0.5f);
-        leftShoulder.MaterialOverride = geometry.ShoulderMaterial;
-        AddChild(leftShoulder);
-
-        var rightShoulder = new MeshInstance3D { Name = "RightShoulder", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        rightShoulder.Mesh = geometry.ShoulderMesh;
-        rightShoulder.Position = new Vector3(RoadWidth * 0.5f + shoulderWidth * 0.5f, shoulderY, _settings.ChunkLength * 0.5f);
-        rightShoulder.MaterialOverride = geometry.ShoulderMaterial;
-        AddChild(rightShoulder);
-    }
-
-    private void GenerateBarriers(ChunkGeometry geometry)
-    {
-        float barrierH = 0.9f;
-        float barrierW = 0.35f;
-        float leftX = -RoadWidth * 0.5f - 1.25f - barrierW * 0.5f;
-        float rightX = RoadWidth * 0.5f + 1.25f + barrierW * 0.5f;
-        var left = new MeshInstance3D { Name = "LeftBarrier" };
-        left.Mesh = geometry.BarrierMesh;
-        left.Position = new Vector3(leftX, barrierH * 0.5f, _settings.ChunkLength * 0.5f);
-        left.MaterialOverride = geometry.BarrierMaterial;
-        AddChild(left);
-        var right = new MeshInstance3D { Name = "RightBarrier" };
-        right.Mesh = geometry.BarrierMesh;
-        right.Position = new Vector3(rightX, barrierH * 0.5f, _settings.ChunkLength * 0.5f);
-        right.MaterialOverride = geometry.BarrierMaterial;
-        AddChild(right);
-        var lbBody = new StaticBody3D { Name = "LeftBarrierBody", Position = left.Position };
-        lbBody.AddChild(new CollisionShape3D { Shape = geometry.BarrierShape });
-        AddChild(lbBody);
-        var rbBody = new StaticBody3D { Name = "RightBarrierBody", Position = right.Position };
-        rbBody.AddChild(new CollisionShape3D { Shape = geometry.BarrierShape });
-        AddChild(rbBody);
-    }
-
     /// <summary>
     /// Small, repeated roadside references make forward motion legible in peripheral vision.
     /// They are submitted as two MultiMeshes per chunk, so the visual density does not create
@@ -328,7 +278,7 @@ public partial class EndlessRoadChunk : Node3D
         var postTransforms = geometry.Posts == null ? new List<Transform3D>() : null;
         var reflectorTransforms = new List<Transform3D>();
         float halfRoad = RoadWidth * 0.5f;
-        const float shoulderWidth = 1.25f;
+        const float shoulderWidth = HighwayEdges.ShoulderWidth;
         const float postSpacing = 12.0f;
 
         for (float z = 6.0f; z < _settings.ChunkLength; z += postSpacing)

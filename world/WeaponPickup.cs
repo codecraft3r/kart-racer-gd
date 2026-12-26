@@ -14,6 +14,7 @@ public partial class WeaponPickup : Area3D
 
     public override void _Ready()
     {
+        if (DailyCityRules.Has("double_rockets")) WeaponType = GameManager.WeaponClass.Rocket;
         Monitoring = true;
         Monitorable = false;
         CollisionLayer = 0;
@@ -131,7 +132,7 @@ public partial class WeaponPickup : Area3D
                 return;
             }
 
-            int baseAmmo = WeaponType == GameManager.WeaponClass.Rocket ? 3 : 20;
+            int baseAmmo = DailyCityRules.Has("double_rockets") ? 6 : WeaponType == GameManager.WeaponClass.Rocket ? 3 : 20;
             bool hasOverclocked = GameManager.Instance?.HasSkill(peerId, "overclocked_ordnance") ?? false;
             int ammo = SkillCatalog.OverclockedAmmo(baseAmmo, hasOverclocked);
             var newWeapon = new GameManager.Weapon

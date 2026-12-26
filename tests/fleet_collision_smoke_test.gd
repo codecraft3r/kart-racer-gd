@@ -72,13 +72,14 @@ func _run() -> void:
 	await _exercise_cab(5, YAW_90)
 	# Right-hand contact at two different closing speeds, then reverse.
 	await _panel_hit("Shallow scrape", Vector3.RIGHT, 5.5, 0, 3)
+	await _panel_hit("Broken latch", Vector3.RIGHT, 14.5, BIT_GLASS_POS_X, 3, BIT_DOOR_POS_X)
 	await _panel_hit("Broadside", Vector3.RIGHT, 29.0, BIT_DOOR_POS_X | BIT_GLASS_POS_X, 3)
 	await _panel_hit("Reversing", Vector3.FORWARD, 27.0, BIT_REAR_BUMPER, 1)
 
 	await _finish()
 
 
-func _panel_hit(label: String, direction: Vector3, speed: float, expected: int, dent: int) -> void:
+func _panel_hit(label: String, direction: Vector3, speed: float, expected: int, dent: int, loose: int = 0) -> void:
 	var spawn := Transform3D(Basis.IDENTITY, Vector3(0, SPAWN_Y, 0))
 	var side := direction == Vector3.RIGHT
 	var angle := YAW_90 if side else 0.0
@@ -96,6 +97,8 @@ func _panel_hit(label: String, direction: Vector3, speed: float, expected: int, 
 		if dents != Vector4.ZERO:
 			break
 	var mask := int(_kart.call("GetMissingPanels"))
+	_check(int(_kart.call("GetLooseDoors")) == loose and (mask & loose) == 0,
+		"%s leaves the expected doors swinging and attached." % label)
 	_check(dents[dent] > 0, "%s dents the contacted panel, measured %s." % [label, dents])
 	if expected == 0:
 		_check(mask == 0, "%s leaves every panel attached." % label)
@@ -156,6 +159,7 @@ func _exercise_cab(option_index: int, yaw: float) -> void:
 
 func _reset_and_check(label: String, spawn: Transform3D) -> void:
 	_kart.call("ResetForRun", spawn)
+	_check(int(_kart.call("GetLooseDoors")) == 0, "%s: ResetForRun relatches both doors." % label)
 	_check(int(_kart.call("GetMissingPanels")) == 0, "%s: ResetForRun clears the missing-panel mask." % label)
 	_check(_as_vector4(_kart.call("GetCabDents")) == Vector4.ZERO, "%s: ResetForRun clears cab dents." % label)
 	_check(_kart.global_position.is_equal_approx(spawn.origin), "%s: ResetForRun returns the cab to the spawn." % label)

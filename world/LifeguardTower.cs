@@ -5,7 +5,7 @@ using Godot;
 /// hip roof, raised on braced stilts with stairs down the front (-Z), a tall
 /// pennant and a white lifeguard cross. Centered on X/Z with the sand at y=0,
 /// inside a 3.8 x 5.9 x 6.8 m envelope (224 triangles). One indexed
-/// vertex-color surface; the caller supplies HighwayBeacons.SignalMaterial.
+/// vertex-color surface; the pennant alone uses half alpha as a fabric tag.
 /// </summary>
 internal static class LifeguardTower
 {
@@ -22,7 +22,7 @@ internal static class LifeguardTower
         Color white = new(0.98f, 0.98f, 0.96f);
         Color glass = new(0.06f, 0.20f, 0.28f);
         Color glassLite = new(0.16f, 0.46f, 0.54f);
-        Color coral = new(0.98f, 0.30f, 0.34f);
+        Color coral = new(0.98f, 0.30f, 0.34f, .5f);
         Color ink = new(0.10f, 0.09f, 0.18f);
 
         using var st = new SurfaceTool();
@@ -32,7 +32,7 @@ internal static class LifeguardTower
         static Color Tone(Color c, float k) => new(
             Mathf.Min(1f, c.R * k),
             Mathf.Min(1f, c.G * k),
-            Mathf.Min(1f, c.B * k));
+            Mathf.Min(1f, c.B * k), c.A);
 
         static void Tri(SurfaceTool s, Vector3 a, Vector3 b, Vector3 c,
             Color ca, Color cb, Color cc)

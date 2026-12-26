@@ -268,6 +268,22 @@ def door(m,v,s,a,b,part):
         return (s*(x+offset),y,z)
     def line(y,z0,z1,width,c,finish=INK):
         m.strip(side(y,z0,.004),side(y,z1,.004),width,n,c,finish,part)
+    # Both doors turn around the same mirrored front seam, independent of
+    # the mirror, pull or other details extending beyond the panel bounds.
+    if s > 0:
+        m.door_mount = [v.width-.022,b-.026]
+    def inner(y,z,inset=0):
+        return side(y,z,-.111-inset)
+    lo,hi = v.floor,h-.047
+    inside = mul(n,-1)
+    m.face([inner(lo,a),inner(hi,a),inner(hi,b),inner(lo,b)],inside,"34263e",INK,part)
+    m.face([inner(hi,a),side(hi,a,-.004),side(hi,b,-.004),inner(hi,b)],Y,"49364a",INK,part)
+    m.face([inner(lo,a),side(lo,a,-.051),side(lo,b,-.051),inner(lo,b)],mul(Y,-1),BLACK,INK,part)
+    if not m.coarse:
+        m.face([inner(lo+.085,a+.07,.003),inner(hi-.055,a+.07,.003),
+                inner(hi-.055,b-.07,.003),inner(lo+.085,b-.07,.003)],inside,"734d60",INK,part)
+        m.box(inner(hi-.16,center,.012),(.026,.044,(b-a)*.46),"251e32",INK,part,.007)
+        m.box(inner(hi-.10,center+.14,.008),(.014,.022,.118),SILVER,CHROME,part)
     # Separations, latch and flank liveries are attached to each outer skin.
     for z in (a+.006,b-.006):
         m.strip(side(h-.048,z),side(v.floor+.087,z),.012,n,BLACK,INK,part)
@@ -423,6 +439,14 @@ def greenhouse(m,v):
         if v.name=="neon":
             m.strip((s*(W-.075),H+.002,F-.049),(s*(W-.075),H+.002,R+.049),.035,Y,WHITE,TRIM)
     roof_sign(m,v,H)
+    if v.name=="future":
+        # Canopy buttresses taper into the engine deck.
+        for s in (-1,1):
+            outer = [(s*x,y,z) for x,y,z in ((.45,cap-.01,R),(.643,h-.023,-1.42),(.655,h-.02,-.77))]
+            m.face(outer,mul(X,s),WHITE,PAINT,BOOT)
+            inner = [add(a,(-s*.051,0,.007)) for a in outer]
+            m.face(inner,mul(X,-s),BLACK,INK,BOOT)
+            m.face([inner[0],outer[0],outer[1],inner[1]],Y,WHITE,TRIM,BOOT)
 
 
 def roof_sign(m,v,H):
@@ -435,14 +459,6 @@ def roof_sign(m,v,H):
         lettering(m,(0,H+.031+sign_h/2,v.sign+s*.089),mul(X,s),Y,mul(Z,s),"TAXI",.024 if v.name!="future" else .018,BLACK,INK,TAXI)
         for k in (-1,1):
             m.box((s*(width/2+.001),H+.032+sign_h/2,v.sign+k*.03),(.004,.058,.031),BLACK,INK,TAXI)
-    if v.name=="future":
-        # Canopy buttresses taper into the engine deck.
-        for s in (-1,1):
-            outer = [(s*x,y,z) for x,y,z in ((.45,cap-.01,R),(.643,h-.023,-1.42),(.655,h-.02,-.77))]
-            m.face(outer,mul(X,s),WHITE,PAINT,BOOT)
-            inner = [add(a,(-s*.051,0,.007)) for a in outer]
-            m.face(inner,mul(X,-s),BLACK,INK,BOOT)
-            m.face([inner[0],outer[0],outer[1],inner[1]],Y,WHITE,TRIM,BOOT)
 
 
 def wing(m,v):
@@ -723,7 +739,7 @@ def build(v):
     m=form(v)
     data = {"name":v.name,"paint":v.paint,"trim":v.trim,"number":v.number,
             "mount":[0,v.height-.21,v.sign],"axles":[v.width-.055,v.radius-.21,v.front,v.rear],
-            "body":m.compile(),"parts":[]}
+            "door_mount":m.door_mount,"body":m.compile(),"parts":[]}
     data["distant"]=lod_indices(data["body"],form(v,True).compile())
     assert len(data["distant"]) < len(data["body"][-1]) // 2
     for i in range(1,12):

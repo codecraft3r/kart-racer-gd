@@ -246,6 +246,7 @@ public partial class Kart : RigidBody3D
             if (story && dispatch.ActiveRequest == "COFFEE" && _passengerCabinVisual is PassengerActor passenger)
                 passenger.Brace(dispatch.RequestState == "OFFERED" ? -AngularVelocity.Y * .08f : 0);
         }
+        if (_panels.LooseDoors != 0) StepDoorHinges((float)delta);
 
         if (IsLocalPlayer && ActivePassenger.HasValue && PanicMeter >= 75.0f)
         {
@@ -408,7 +409,7 @@ public partial class Kart : RigidBody3D
         UpdateDriftState(drifting, dt, forwardDirection);
 
         DriftAmount = Mathf.MoveToward(DriftAmount, drifting ? 1.0f : 0.0f, dt * (drifting ? 7.0f : 3.5f));
-        float gripScale = Mathf.Lerp(1.0f, DriftGripMultiplier, DriftAmount);
+        float gripScale = Mathf.Lerp(1.0f, DailyCityRules.Has("hyper_drift") ? DriftGripMultiplier * .8f : DriftGripMultiplier, DriftAmount);
 
         float lateralGripAcceleration = DriveForces.Lateral(lateralSpeed, SideGrip, MaxLateralGripAcceleration, gripScale);
         ApplyCentralForce(sideDirection * lateralGripAcceleration * Mass);
@@ -426,6 +427,11 @@ public partial class Kart : RigidBody3D
             float speedLimit = _forwardInput > 0.0f ? MaxForwardSpeed : MaxReverseSpeed;
             float driveAcceleration = braking ? BrakeForce : (_forwardInput > 0.0f ? Acceleration : ReverseAcceleration);
 
+            if (!IsAI && !braking && _forwardInput > 0 && DailyCityRules.Has("speed_demon"))
+            {
+                speedLimit *= 1.2f;
+                driveAcceleration *= 1.2f;
+            }
             if (IsAI)
             {
                 speedLimit *= AISpeedScale * ArchetypeSpeedScale;
@@ -624,8 +630,10 @@ public partial class Kart : RigidBody3D
             if (CurrentDriftPhase == DriftPhase.Holding)
             {
                 int earnedTip = Mathf.RoundToInt(Mathf.Clamp((DriftCharge - 0.4f) / (DriftMaxChargeTime - 0.4f), 0.0f, 1.0f) * 45.0f);
+                if (DailyCityRules.Has("hyper_drift")) earnedTip *= 2;
                 PendingStyleTip += earnedTip;
                 float exitScale = VehicleOption == 2 ? 1.20f : 1.0f;
+                if (DailyCityRules.Has("hyper_drift")) exitScale *= 2f;
                 ApplyCentralImpulse(forwardDirection * (DriftExitAcceleration * exitScale * Mass));
                 DriftReleased?.Invoke();
                 TriggerSpeechBubble(earnedTip > 0 ? $"SMOOTH! +${earnedTip}" : "NICE TURN!");
@@ -1502,6 +1510,7 @@ public partial class Kart : RigidBody3D
         ulong fireInterval = (GameManager.Instance?.HasSkill(OwnerPeerId, "overclocked_ordnance") ?? false)
             ? 78UL
             : FireIntervalMs;
+        if (DailyCityRules.Has("double_rockets")) fireInterval /= 2;
         if (now - _lastShotMs < fireInterval)
             return;
 
@@ -1569,6 +1578,7 @@ public partial class Kart : RigidBody3D
     {
         bool mk2 = weapon.Tier >= 2;
         int dmg = WeaponCatalog.GetDamage(weapon.WeaponId, weapon.Tier);
+        if (DailyCityRules.Has("glass_cannons")) dmg *= 2;
         switch (weapon.WeaponId)
         {
             case "oil_slick":
@@ -1771,6 +1781,7 @@ public partial class Kart : RigidBody3D
             Rotation = rotation,
             SourcePeerId = sourcePeerId
         };
+        if (DailyCityRules.Has("glass_cannons")) rocket.BaseDamage *= 2;
         GetParent()?.AddChild(rocket);
     }
 }

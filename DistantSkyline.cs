@@ -24,6 +24,12 @@ public partial class DistantSkyline : Node3D
     private Node3D _nearBand;
     private Node3D _trafficBand;
     private Node3D _highway;
+    private ShaderMaterial _marina;
+    private MultiMesh _highwayPalms;
+    private float[] _palmDepths;
+    private int _drawnPalms;
+    private WaterReflection _waterReflection;
+    internal void SetWaterMotion(float motion) => _marina?.SetShaderParameter("motion", motion);
     private const float SectionLength = 640f;
     // The camera looks along +Z. The marina is on its right, opposite the sunset.
     private const float BayStart = 100f;
@@ -82,6 +88,13 @@ public partial class DistantSkyline : Node3D
         _nearCrownBase = _nearCrownMat != null ? _nearCrownMat.EmissionEnergyMultiplier : 1.8f;
         BuildHoverTraffic();
         BuildCityPalms();
+        if (DisplayServer.GetName() != "headless" && TrackBuilder.Instance is { } track)
+        {
+            _waterReflection = new WaterReflection(this);
+            _waterReflection.Bind(track.WaterMaterial);
+            _waterReflection.Bind(track.Foreshore);
+            ProcessPriority = 100; // after the chase camera
+        }
     }
 
     public void SetHighway(bool active)
@@ -143,7 +156,10 @@ public partial class DistantSkyline : Node3D
                 }
             }
             AddWaterfront(towers);
-            AddInstancedBand(_highway, "ExpresswayTowers", towers, Facade(new Color("191535"), new Color("44cde2")),
+            _marina = Facade(new Color("191535"), new Color("44cde2"));
+            SetWaterMotion(AccessibilitySettings.ReducedMotion ? 0f : 1f);
+            _waterReflection?.Bind(_marina);
+            AddInstancedBand(_highway, "ExpresswayTowers", towers, _marina,
                 new Aabb(new Vector3(-140, -2, -SectionLength), new Vector3(236, 40, 3 * SectionLength)));
 
             var palms = new List<Transform3D>(144);
@@ -172,18 +188,47 @@ public partial class DistantSkyline : Node3D
                 for (int tile = -1; tile <= 1; tile++)
                     palms.Add(new Transform3D(basis, new Vector3(x, -0.35f, z + tile * SectionLength)));
             }
-            AddPalmBand(_highway, "ExpresswayPalms", palms,
-                new Aabb(new Vector3(-30, -2, -SectionLength), new Vector3(60, 22, 3 * SectionLength)));
+            // Keep a contiguous prefix for the typical forward-facing view.
+            // Both the main camera and its mirror look in the same Z direction.
+            palms.Sort((a, b) => b.Origin.Z.CompareTo(a.Origin.Z));
+            _palmDepths = new float[palms.Count];
+            for (int i = 0; i < palms.Count; i++) _palmDepths[i] = palms[i].Origin.Z;
+            _drawnPalms = palms.Count;
+            _highwayPalms = AddPalmBand(_highway, "ExpresswayPalms", palms,
+                new Aabb(new Vector3(-30, -2, -SectionLength), new Vector3(60, 22, 3 * SectionLength))).Multimesh;
         }
         if (_highway != null) _highway.Visible = active;
     }
 
+    private void CullPassedPalms(float localZ)
+    {
+        // A MultiMesh otherwise submits all three repeats, including the one
+        // entirely behind the driver. Drop only crowns behind every frustum
+        // ray, retaining a generous margin for leaning trunks, wind and shake.
+        int count = _palmDepths.Length;
+        if (_camera.Projection == Camera3D.ProjectionType.Perspective)
+        {
+            Basis axes = _camera.GetCameraTransform().Basis;
+            Projection lens = _camera.GetCameraProjection();
+            float span = Mathf.Abs(axes.X.Z / lens.X.X) + Mathf.Abs(axes.Y.Z / lens.Y.Y);
+            if (-axes.Z.Z > span + .02f)
+            {
+                float cutoff = localZ - 20f;
+                while (count > 0 && _palmDepths[count - 1] < cutoff) count--;
+            }
+        }
+        if (_drawnPalms == count) return;
+        _drawnPalms = count;
+        _highwayPalms.VisibleInstanceCount = count;
+    }
+
     // Local to TrackBuilder so these do not drift with the parallax skyline.
-    // Water and launches share the expressway facade shader and one draw call.
-    internal static void AddCityHarbor(Node3D city, Vector3 center, float width, float depth)
+    // The launches can appear in the mirror without drawing the water into itself.
+    internal static ShaderMaterial AddCityHarbor(Node3D city, Vector3 center, float width, float depth)
     {
         const float reach = 200f;
-        var sections = new List<FacadeInstance>(60);
+        var sections = new List<FacadeInstance>(4);
+        var launches = new List<FacadeInstance>(56);
         foreach (int side in new[] { -1, 1 })
         {
             float x = (width + reach) * .5f * side;
@@ -194,21 +239,24 @@ public partial class DistantSkyline : Node3D
             sections.Add(BoxInstance(center + new Vector3(0, -.92f, z),
                 new Vector3(width, 1, reach), new Color(0, 1f / 3f, 0, .5f)));
             // Deliberate gaps preserve long views between the moorings.
-            AddLaunch(sections, center + new Vector3((width * .5f + 28f) * side, .08f, depth * .29f * side), .98f, true);
-            AddLaunch(sections, center + new Vector3((width * .5f + (side > 0 ? 36f : 15f)) * side, .08f, depth * -.19f * side), 1.26f, false);
-            AddLaunch(sections, center + new Vector3(width * .17f * side, .08f, (depth * .5f + 27f) * side), 1.12f, true);
-            AddLaunch(sections, center + new Vector3(width * -.28f * side, .08f, (depth * .5f + 17f) * side), .90f, false);
+            AddLaunch(launches, center + new Vector3((width * .5f + 28f) * side, .08f, depth * .29f * side), .98f, true);
+            AddLaunch(launches, center + new Vector3((width * .5f + (side > 0 ? 36f : 15f)) * side, .08f, depth * -.19f * side), 1.26f, false);
+            AddLaunch(launches, center + new Vector3(width * .17f * side, .08f, (depth * .5f + 27f) * side), 1.12f, true);
+            AddLaunch(launches, center + new Vector3(width * -.28f * side, .08f, (depth * .5f + 17f) * side), .90f, false);
         }
         var size = new Vector3(width + 2 * reach, 8, depth + 2 * reach);
-        AddInstancedBand(city, "HarborWater", sections,
-            new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/night_facade.gdshader") },
-            new Aabb(center - size * .5f + Vector3.Up, size));
+        var bounds = new Aabb(center - size * .5f + Vector3.Up, size);
+        var water = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/vancouver_water.gdshader") };
+        AddInstancedBand(city, "HarborWater", sections, water, bounds);
+        AddInstancedBand(city, "HarborLaunches", launches,
+            new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/night_facade.gdshader") }, bounds);
+        return water;
     }
 
     private static void AddWaterfront(List<FacadeInstance> instances)
     {
         // Use the same opaque box batch as the hotels. Custom alpha 0.5
-        // selects the water finish. No reflection camera or moving lights.
+        // selects the water finish. The batch is excluded from its own reflection.
         float length = BayEnd - BayStart;
         for (int tile = -1; tile <= 1; tile++)
         {
@@ -270,6 +318,7 @@ public partial class DistantSkyline : Node3D
     private ShaderMaterial Facade(Color baseColor, Color accent)
     {
         var material = new ShaderMaterial { Shader = _facade };
+        SurfaceDetail.Stucco.Bind(material);
         material.SetShaderParameter("base_tint", new Vector3(baseColor.R, baseColor.G, baseColor.B));
         material.SetShaderParameter("accent", new Vector3(accent.R, accent.G, accent.B));
         return material;
@@ -285,11 +334,22 @@ public partial class DistantSkyline : Node3D
 
         _elapsed += (float)delta;
         Vector3 cameraPlanar = _camera.GlobalPosition;
+        if (_waterReflection != null && TrackBuilder.Instance is { } track)
+        {
+            bool highway = _highway?.Visible == true;
+            float section = Mathf.PosMod(cameraPlanar.Z, SectionLength);
+            bool near = highway ? section > BayStart - 65 && section < BayEnd + 18 : track.NearHarbor(_camera);
+            float level = highway ? .10f : track.UseVancouverMap ? .05f : .08f;
+            bool enabled = cameraPlanar.Y > level && RetroNeonCabShell.Instance?.ShowWaterReflection == true;
+            _waterReflection.Update(_camera, level, enabled, near, (float)delta);
+        }
         cameraPlanar.Y = 0f;
         if (_highway != null && _highway.Visible)
         {
             // Keep the horizon beyond the road for arbitrarily long runs.
-            _highway.Position = Vector3.Back * (Mathf.Floor(cameraPlanar.Z / SectionLength) * SectionLength);
+            float originZ = Mathf.Floor(cameraPlanar.Z / SectionLength) * SectionLength;
+            _highway.Position = Vector3.Back * originZ;
+            CullPassedPalms(cameraPlanar.Z - originZ);
             Position = Vector3.Back * cameraPlanar.Z;
             cameraPlanar.Z = 0f;
         }
@@ -598,6 +658,7 @@ public partial class DistantSkyline : Node3D
         band.AddChild(new MultiMeshInstance3D
         {
             Name = name,
+            Layers = name is "HarborWater" or "ExpresswayTowers" ? 1u : 1u | WaterReflection.Layer,
             Multimesh = multimesh,
             MaterialOverride = material,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
@@ -627,7 +688,7 @@ public partial class DistantSkyline : Node3D
     }
 
     private static ArrayMesh _palmMesh;
-    private static StandardMaterial3D _palmTrunkMaterial;
+    private static ShaderMaterial _palmTrunkMaterial;
     private static ShaderMaterial _palmFrondMaterial;
 
     internal static void SetPalmMotion(bool reduced) =>
@@ -638,14 +699,7 @@ public partial class DistantSkyline : Node3D
         if (_palmMesh != null)
             return;
 
-        _palmTrunkMaterial = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(0.07f, 0.03f, 0.09f),
-            Roughness = 0.9f,
-            EmissionEnabled = true,
-            Emission = new Color(0.22f, 0.06f, 0.10f),
-            EmissionEnergyMultiplier = 0.28f
-        };
+        _palmTrunkMaterial = SurfaceDetail.Bark.Finish("palm_bark");
 
         _palmFrondMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/palm_fronds.gdshader") };
         SetPalmMotion(AccessibilitySettings.ReducedMotion);
@@ -681,14 +735,20 @@ public partial class DistantSkyline : Node3D
                 Vector3 p11 = c1 + new Vector3(Mathf.Cos(a1) * r1, 0f, Mathf.Sin(a1) * r1);
                 Vector3 n0 = new Vector3(Mathf.Cos(a0), 0.12f, Mathf.Sin(a0)).Normalized();
                 Vector3 n1 = new Vector3(Mathf.Cos(a1), 0.12f, Mathf.Sin(a1)).Normalized();
-                trunkSt.SetNormal(n0); trunkSt.AddVertex(p00);
-                trunkSt.SetNormal(n1); trunkSt.AddVertex(p01);
-                trunkSt.SetNormal(n1); trunkSt.AddVertex(p11);
-                trunkSt.SetNormal(n0); trunkSt.AddVertex(p00);
-                trunkSt.SetNormal(n1); trunkSt.AddVertex(p11);
-                trunkSt.SetNormal(n0); trunkSt.AddVertex(p10);
+                // Unwrap once around the taper. Only the seam needs duplicate UVs.
+                float u0 = (float)side / trunkSides, u1 = (float)(side + 1) / trunkSides;
+                trunkSt.SetUV(new Vector2(u0, p00.Y)); trunkSt.SetNormal(n0); trunkSt.AddVertex(p00);
+                trunkSt.SetUV(new Vector2(u1, p01.Y)); trunkSt.SetNormal(n1); trunkSt.AddVertex(p01);
+                trunkSt.SetUV(new Vector2(u1, p11.Y)); trunkSt.SetNormal(n1); trunkSt.AddVertex(p11);
+                trunkSt.SetUV(new Vector2(u0, p00.Y)); trunkSt.SetNormal(n0); trunkSt.AddVertex(p00);
+                trunkSt.SetUV(new Vector2(u1, p11.Y)); trunkSt.SetNormal(n1); trunkSt.AddVertex(p11);
+                trunkSt.SetUV(new Vector2(u0, p10.Y)); trunkSt.SetNormal(n0); trunkSt.AddVertex(p10);
             }
         }
+        // Weld only identical position/normal/UV/color tuples. Preserve every
+        // original face and its shading, but run the vertex shader once per
+        // shared corner in the main view and again in the planar mirror.
+        trunkSt.Index();
         trunkSt.Commit(mesh);
         mesh.SurfaceSetMaterial(0, _palmTrunkMaterial);
 
@@ -790,6 +850,7 @@ public partial class DistantSkyline : Node3D
                 }
             }
         }
+        frondSt.Index();
         frondSt.Commit(mesh);
         mesh.SurfaceSetMaterial(1, _palmFrondMaterial);
 
@@ -816,6 +877,7 @@ public partial class DistantSkyline : Node3D
         var instance = new MultiMeshInstance3D
         {
             Name = name,
+            Layers = 1u | WaterReflection.Layer,
             Multimesh = multimesh,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off

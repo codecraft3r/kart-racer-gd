@@ -59,28 +59,28 @@ public partial class TrackBuilder
         {
             Shader = GD.Load<Shader>("res://assets/shader/vancouver_road.gdshader")
         };
+        SurfaceDetail.Vancouver.Bind(_vancouverRoadMaterial);
         _vancouverRoadMaterial.SetShaderParameter("road_grain", GD.Load<Texture2D>("res://assets/shader/road_grain.res"));
         _vancouverRoadMaterial.SetShaderParameter("daylight", 0f);
         _vancouverRoadMaterial.SetShaderParameter("rainfall", 0f);
 
-        _vancouverWaterMaterial = new ShaderMaterial
+        WaterMaterial = new ShaderMaterial
         {
             Shader = GD.Load<Shader>("res://assets/shader/vancouver_water.gdshader")
         };
-        _vancouverWaterMaterial.SetShaderParameter("motion", AccessibilitySettings.ReducedMotion ? 0f : 1f);
-        _vancouverWaterMaterial.SetShaderParameter("atmosphere", 1f);
+        WaterMaterial.SetShaderParameter("motion", AccessibilitySettings.ReducedMotion ? 0f : 1f);
         _vancouverWater = new MeshInstance3D
         {
             Name = "DowntownVancouverWater",
             Mesh = new PlaneMesh { Size = new Vector2(_vancouverMap.Width + 4200f, _vancouverMap.Depth + 4200f) },
-            MaterialOverride = _vancouverWaterMaterial,
-            // The unbounded horizon fill sits well below the disjoint
-            // OpenCities water/land polygons so it cannot z-fight with them
-            // from the whole-island camera.
-            Position = new Vector3(0f, openCities != null ? -60f : 0.036f, 0f),
+            MaterialOverride = WaterMaterial,
+            // Match the imported sea level for reflection parallax. The water
+            // shader biases only this fill behind land at aerial distances.
+            Position = new Vector3(0f, .036f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         AddChild(_vancouverWater);
+        IndexShoreline(_vancouverMap.Boundary);
 
         _openCitiesFacadeMaterial = new ShaderMaterial
         {
@@ -98,6 +98,8 @@ public partial class TrackBuilder
         {
             Shader = GD.Load<Shader>("res://assets/shader/opencities_service.gdshader")
         };
+        SurfaceDetail.Plaster.Bind(_openCitiesFacadeMaterial);
+        SurfaceDetail.Plaster.Bind(_serviceFacadeMaterial);
         _serviceFacadeMaterial.SetShaderParameter("service_lanes", lanes);
         _openCitiesTreeMaterial = new ShaderMaterial
         {
@@ -114,11 +116,12 @@ public partial class TrackBuilder
             // the routing authority. Ground-level walls follow the near mesh.
             if (openCities.GetLayer("water") is { } waterLayer)
             {
+                var waterMesh = openCities.BuildPositionMesh(waterLayer, "OpenCitiesWater");
                 AddChild(new MeshInstance3D
                 {
                     Name = "OpenCitiesWater",
-                    Mesh = openCities.BuildPositionMesh(waterLayer, "OpenCitiesWater"),
-                    MaterialOverride = _vancouverWaterMaterial,
+                    Mesh = waterMesh,
+                    MaterialOverride = WaterMaterial,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
                 });
             }
@@ -130,8 +133,8 @@ public partial class TrackBuilder
         if (landMesh == null)
             landMesh = _vancouverMap.BuildLandMesh();
         ShaderMaterial landMaterial = openCities != null
-            ? OpenCitiesGroundMaterial(new Color(.165f, .185f, .305f), new Color(.24f, .25f, .38f), .38f, .16f, 1f, 1f)
-            : new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/vancouver_ground.gdshader") };
+            ? OpenCitiesGroundMaterial(SurfaceDetail.Sidewalk, new Color(.165f, .185f, .305f), new Color(.24f, .25f, .38f), .38f, .16f, 1f, 1f)
+            : SurfaceDetail.Sidewalk.Finish("vancouver_ground");
         AddChild(new MeshInstance3D
         {
             Name = "DowntownVancouverLand",
@@ -141,9 +144,9 @@ public partial class TrackBuilder
         });
         if (openCities != null)
         {
-            AddOpenCitiesGroundLayer(openCities, "green", "OpenCitiesGreen",
+            AddOpenCitiesGroundLayer(openCities, SurfaceDetail.Turf, "green", "OpenCitiesGreen",
                 new Color(.06f, .16f, .105f), new Color(.16f, .28f, .16f), .62f, .04f, 0f, 0f);
-            AddOpenCitiesGroundLayer(openCities, "piers", "OpenCitiesPiers",
+            AddOpenCitiesGroundLayer(openCities, SurfaceDetail.Deck, "piers", "OpenCitiesPiers",
                 new Color(.30f, .27f, .24f), new Color(.42f, .36f, .29f), .48f, .08f, 1f, 0f);
         }
         roadMesh ??= _vancouverMap.BuildRoadMesh();
@@ -445,6 +448,29 @@ public partial class TrackBuilder
             $"{_intersectionPositions.Count} intersections, {collisionTriangles.Count / 3} collision triangles.");
     }
 
+    // Index the peninsula itself. The imported water mesh contains disjoint
+    // patches and misses most of the open harbor in front of Canada Place.
+    private readonly HashSet<Vector2I> _waterCells = new();
+    private static Vector2I WaterCell(Vector2 p)
+        => new(Mathf.FloorToInt(p.X / 32f), Mathf.FloorToInt(p.Y / 32f));
+
+    private void IndexShoreline(List<Vector2> boundary)
+    {
+        _waterCells.Clear();
+        for (int segment = 0; segment < boundary.Count; segment++)
+        {
+            Vector2 a = boundary[segment], b = boundary[(segment + 1) % boundary.Count];
+            int steps = Mathf.Max(1, Mathf.CeilToInt(a.DistanceTo(b) / 16f));
+            for (int i = 0; i <= steps; i++)
+            {
+                Vector2I cell = WaterCell(a.Lerp(b, i / (float)steps));
+                for (int x = -1; x <= 1; x++)
+                for (int z = -1; z <= 1; z++)
+                    _waterCells.Add(cell + new Vector2I(x, z));
+            }
+        }
+    }
+
     private void AddOpenCitiesBuildings(OpenCitiesVancouver openCities)
     {
         foreach (OpenCitiesVancouver.BuildingBatch batch in openCities.BuildBuildingMeshes())
@@ -460,19 +486,21 @@ public partial class TrackBuilder
                 Name = $"OpenCities{(far ? "Far" : "Near")}_{batch.Name}",
                 Mesh = batch.Mesh,
                 MaterialOverride = service ? _serviceFacadeMaterial : _openCitiesFacadeMaterial,
+                Layers = 1u | WaterReflection.Layer,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off
             });
         }
     }
 
-    private ShaderMaterial OpenCitiesGroundMaterial(Color baseColor, Color accentColor, float variation, float wetness,
+    private ShaderMaterial OpenCitiesGroundMaterial(SurfaceDetail detail, Color baseColor, Color accentColor, float variation, float wetness,
         float paving, float inlay)
     {
         var material = new ShaderMaterial
         {
             Shader = GD.Load<Shader>("res://assets/shader/opencities_ground.gdshader")
         };
+        detail.Bind(material);
         material.SetShaderParameter("base_color", baseColor);
         material.SetShaderParameter("accent_color", accentColor);
         material.SetShaderParameter("variation", variation);
@@ -483,7 +511,7 @@ public partial class TrackBuilder
         return material;
     }
 
-    private void AddOpenCitiesGroundLayer(OpenCitiesVancouver openCities, string layerKey, string nodeName,
+    private void AddOpenCitiesGroundLayer(OpenCitiesVancouver openCities, SurfaceDetail detail, string layerKey, string nodeName,
         Color baseColor, Color accentColor, float variation, float wetness, float paving, float inlay)
     {
         OpenCitiesVancouver.LayerInfo layer = openCities.GetLayer(layerKey);
@@ -493,7 +521,7 @@ public partial class TrackBuilder
         {
             Name = nodeName,
             Mesh = openCities.BuildPositionMesh(layer, nodeName),
-            MaterialOverride = OpenCitiesGroundMaterial(baseColor, accentColor, variation, wetness, paving, inlay),
+            MaterialOverride = OpenCitiesGroundMaterial(detail, baseColor, accentColor, variation, wetness, paving, inlay),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off
         });

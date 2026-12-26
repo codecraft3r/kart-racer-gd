@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode specular_disabled;
+#include "res://assets/shader/surface_detail.gdshaderinc"
 
 uniform vec4 stone : source_color = vec4(0.58, 0.44, 0.53, 1.0);
 uniform vec4 inlay : source_color = vec4(0.28, 0.32, 0.38, 1.0);
@@ -42,7 +42,11 @@ void fragment() {
 	puddle *= (1.0 - grout) * (1.0 - trim);
 	float sheen = damp * puddle * 0.018;
 
-	ALBEDO = paved;
-	ROUGHNESS = 1.0;
+	vec4 slab = sample_surface(local);
+	NORMAL = ground_normal(NORMAL, mat3(VIEW_MATRIX), slab.xy, mix(.24, .09, damp));
+	ALBEDO = paved * mix(slab.a, 1., damp * .52);
+	AO = min(1., slab.a) * (1. - .34 * grout);
+	ROUGHNESS = clamp(.62 + .32 * slab.b + .18 * grout - damp * (.39 + .19 * puddle), .14, 1.);
+	SPECULAR = .20;
 	EMISSION = lamp.rgb * stripe * mix(0.09, 0.16, damp) + vec3(0.10, 0.12, 0.16) * sheen;
 }

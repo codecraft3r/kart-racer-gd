@@ -530,13 +530,19 @@ public partial class RetroNeonCabShell
 
         if (mode != null)
         {
-            int earned = mode.GetScore(peerId);
-            if (mode.ShiftNumber != _cachedShift || mode.CurrentCashQuota != _cachedQuota || earned != _cachedEarnings)
+            int earned = mode.IsRaid ? mode.RaidCash : mode.GetScore(peerId);
+            int quota = mode.IsRaid ? mode.RaidQuota : mode.CurrentCashQuota;
+            int stage = mode.IsRaid ? (mode.RaidWaiting ? 0 : mode.RaidPit ? -mode.RaidWave : mode.RaidWave) : mode.ShiftNumber;
+            if (stage != _cachedShift || quota != _cachedQuota || earned != _cachedEarnings)
             {
-                _cachedShift = mode.ShiftNumber;
-                _cachedQuota = mode.CurrentCashQuota;
+                _cachedShift = stage;
+                _cachedQuota = quota;
                 _cachedEarnings = earned;
-                _shiftTag.Text = mode.EndlessRunActive
+                _shiftTag.Text = mode.IsRaid
+                    ? mode.RaidWaiting ? "HEIST  //  WAITING FOR A TEAMMATE"
+                        : mode.RaidPit ? $"WAVE {mode.RaidWave} CLEARED  //  PIT STOP"
+                        : $"WAVE {mode.RaidWave}/{RaidRules.RaidWaveCount}  •  TEAM  ${earned:N0} / ${quota:N0}"
+                    : mode.EndlessRunActive
                     ? $"SHIFT {_cachedShift}  //  QUOTA  ${earned:N0} / ${_cachedQuota:N0}"
                     : $"TARGET  ${_cachedQuota:N0}";
             }
@@ -562,13 +568,27 @@ public partial class RetroNeonCabShell
         if (_healthLabel != null && health != _cachedHealth)
         {
             _cachedHealth = health;
-            _healthLabel.Text = $"HP {health}%";
-            Color healthColor = health <= 30 ? Hex("ff5f7a") : health <= 60 ? Hex("f5c451") : Hex("8fd8c6");
+            int maxHp = DailyCityRules.MinimumHealth(0);
+            _healthLabel.Text = maxHp == 100 ? $"HP {health}%" : $"HP {health}/{maxHp}";
+            int percent = health * 100 / maxHp;
+            Color healthColor = percent <= 30 ? Hex("ff5f7a") : percent <= 60 ? Hex("f5c451") : Hex("8fd8c6");
             _healthLabel.AddThemeColorOverride("font_color", healthColor);
         }
         if (_timerLabel != null && mode != null)
         {
-            if (mode.Phase == TaxiMode.MatchPhase.Countdown)
+            if (mode.IsRaid && (mode.RaidWaiting || mode.RaidPit))
+            {
+                int remaining = mode.RaidWaiting ? -30 : Mathf.Max(0, Mathf.CeilToInt((float)mode.TimeRemaining));
+                if (_cachedTimerSec != remaining || _timerColor != FareCyan)
+                {
+                    _cachedTimerSec = remaining;
+                    _timerLabel.Text = mode.RaidWaiting ? "WAITING" : $"PIT {remaining}s";
+                    _timerColor = FareCyan;
+                    _timerLabel.AddThemeColorOverride("font_color", _timerColor);
+                }
+                _cachedCountdownSec = -1;
+            }
+            else if (mode.Phase == TaxiMode.MatchPhase.Countdown)
             {
                 int cd = Mathf.Max(1, Mathf.CeilToInt((float)mode.CountdownRemaining));
                 if (cd != _cachedCountdownSec)
@@ -622,7 +642,7 @@ public partial class RetroNeonCabShell
             {
                 _cachedRank = rank;
                 _cachedRankTotal = total;
-                _rankLabel.Text = $"{rank}/{total}";
+                _rankLabel.Text = mode.IsRaid ? $"CREW {total}" : $"{rank}/{total}";
             }
         }
 
@@ -1194,7 +1214,7 @@ public partial class RetroNeonCabShell
             return;
         }
 
-        if (_wasRepairInProgress && !inProgress && GameManager.Instance?.GetPlayerHealth(1) == 100)
+        if (_wasRepairInProgress && !inProgress && GameManager.Instance?.GetPlayerHealth(1) == DailyCityRules.MinimumHealth(0))
             _goLabelAlpha = 1f;
         _wasRepairInProgress = inProgress;
         if (_districtHudLabel != null) _districtHudLabel.Visible = !inProgress;

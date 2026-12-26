@@ -14,7 +14,7 @@ In Settings use **Voice** to choose Varied, Mellow, Lively or Off. Speaker Auto 
 
 The Windows x64 .NET 8 game build references tools/FareVoice/FareVoice.csproj. Its post-build step extracts the bundled archive into its own ignored bin/model folder. The Windows helper runs as a separate process with one CPU inference thread. Raw text goes through private pipes. It requires no downloads, credentials or network during gameplay. The process exits on input closure. Missing helpers, other platforms, headless runs and late replies leave captions available. Cold starts can miss speech on a fast pickup.
 
-The editor uses tools/FareVoice/bin/FareVoice.exe. A future Windows package needs the contents of tools/FareVoice/bin under FareVoice next to the game executable and an available .NET 8 runtime for the helper. A bare Godot export does not copy this directory. No export or publication was performed.
+The editor uses `tools/FareVoice/bin/FareVoice.exe`. For Windows releases use `pwsh -File tools/package-windows.ps1 -Godot $env:GODOT`. It publishes a self-contained win-x64 helper under `FareVoice` beside `PainTaxi.exe`, extracts the bundled model and model card, and checks the story deck in the export log. The packaging check asks the helper to synthesize one line over its pipes and rejects a timeout, invalid PCM length or silence. This check runs without playback. A bare Godot export omits the helper. Keep the entire extracted package together.
 
 ## Sources
 
