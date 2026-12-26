@@ -23,7 +23,9 @@ public static class InputBindings
         new("move_right", "STEER RIGHT", Key.D),
         new("drift", "DRIFT", Key.Space),
         new("boost", "BOOST", Key.Shift),
-        new("fire_weapon", "FIRE WEAPON", Key.F)
+        new("fire_weapon", "FIRE WEAPON", Key.F),
+        new("radio_prev", "PREVIOUS STATION", Key.Bracketleft),
+        new("radio_next", "NEXT STATION", Key.Bracketright)
     };
 
     public static int Count => Bindings.Length;
@@ -49,7 +51,13 @@ public static class InputBindings
     public static string DescribeAction(string action)
     {
         Key key = GetBoundKey(action);
-        return key == Key.None ? "UNBOUND" : OS.GetKeycodeString(key).ToUpperInvariant();
+        return key switch
+        {
+            Key.None => "UNBOUND",
+            Key.Bracketleft => "[",
+            Key.Bracketright => "]",
+            _ => OS.GetKeycodeString(key).ToUpperInvariant()
+        };
     }
 
     /// <summary>

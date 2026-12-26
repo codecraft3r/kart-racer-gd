@@ -130,7 +130,7 @@ internal sealed class BoulevardLighting
             });
     }
 
-    private static StandardMaterial3D GlowMaterial()
+    private static ShaderMaterial GlowMaterial()
     {
         const int n = 32;
         using var halo = Image.CreateEmpty(n, n, false, Image.Format.Rgba8);
@@ -142,16 +142,9 @@ internal sealed class BoulevardLighting
             halo.SetPixel(x, y, new Color(1, 1, 1, a * a * a));
         }
         halo.GenerateMipmaps();
-        return new StandardMaterial3D
-        {
-            AlbedoTexture = ImageTexture.CreateFromImage(halo),
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            BlendMode = BaseMaterial3D.BlendModeEnum.Add,
-            BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled,
-            VertexColorUseAsAlbedo = true,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled
-        };
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/radio_lamp.gdshader") };
+        material.SetShaderParameter("halo", ImageTexture.CreateFromImage(halo));
+        return material;
     }
 
     private Vector2 Pixel(Vector3 pos) => (new Vector2(pos.X, pos.Z) - _origin) * _scale - Vector2.One * .5f;

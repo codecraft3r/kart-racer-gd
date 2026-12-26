@@ -1,0 +1,1290 @@
+[
+ {
+  "station": 0,
+  "kind": "id",
+  "title": "Loose Change. Eighty eight point three. Keep the meter running.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.9
+ },
+ {
+  "station": 0,
+  "kind": "id",
+  "title": "Vancouver, check the cushions. Shortfall's back.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "id",
+  "title": "You're riding with your second favorite unemployed millionaire.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.9
+ },
+ {
+  "station": 0,
+  "kind": "id",
+  "title": "Eight eight point three. The sound of a payment pending.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.5
+ },
+ {
+  "station": 0,
+  "kind": "id",
+  "title": "Loose Change, broadcasting from the expensive side of the parking lot.",
+  "artist": "DJ Shortfall",
+  "seconds": 4.4
+ },
+ {
+  "station": 0,
+  "kind": "id",
+  "title": "This is DJ Shortfall. Retired three times this week.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.2
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "I paid for the whole bass speaker and I intend to use it.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.6
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "That's what we call liquidity. A little music for the folks with a very wet walk home.",
+  "artist": "DJ Shortfall",
+  "seconds": 5.4
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "This next one's going straight into my will.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "Another local record. I know the artist personally through a series of mutual parking tickets.",
+  "artist": "DJ Shortfall",
+  "seconds": 5.9
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "That hook is going to stay with you longer than my last business partner.",
+  "artist": "DJ Shortfall",
+  "seconds": 4.6
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "If your seat is vibrating, everything is working exactly as I financed it.",
+  "artist": "DJ Shortfall",
+  "seconds": 4.6
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "Turn this up just enough for the driver next to you to make a good decision.",
+  "artist": "DJ Shortfall",
+  "seconds": 4.8
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "Here's something for the night shift. May all your passengers round up.",
+  "artist": "DJ Shortfall",
+  "seconds": 4.4
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "Hotel Aurora's missing inflatable orca has hired me as its manager. We are currently seeking a much bigger advance.",
+  "artist": "DJ Shortfall",
+  "seconds": 7.2
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "Night Owl is now accepting coffee beans as currency. My portfolio has just been eaten by a pigeon.",
+  "artist": "DJ Shortfall",
+  "seconds": 6.1
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "Someone bought the last free parking space on Burrard. The opening bid was a lawn chair.",
+  "artist": "DJ Shortfall",
+  "seconds": 5.5
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "We've got a caller who claims to own the moon. Sir, we're looking at your paperwork. That's a receipt for a lamp.",
+  "artist": "DJ Shortfall",
+  "seconds": 7.1
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "The Ringway has a new express lane for people with big plans. Nobody's actually finished building it.",
+  "artist": "DJ Shortfall",
+  "seconds": 6.3
+ },
+ {
+  "station": 0,
+  "kind": "link",
+  "title": "A piano is riding around town in an empty cab. Apparently the keys were left inside.",
+  "artist": "DJ Shortfall",
+  "seconds": 5.2
+ },
+ {
+  "station": 0,
+  "kind": "roll",
+  "title": "Somebody's printing money out there.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "roll",
+  "title": "That's a streak even my accountant noticed.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "roll",
+  "title": "Save some good luck for the rest of the street.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "roll",
+  "title": "Look at you making the city pay attention.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "fare",
+  "title": "Somebody just made more in one fare than I made selling my financial advice course.",
+  "artist": "DJ Shortfall",
+  "seconds": 5.2
+ },
+ {
+  "station": 0,
+  "kind": "fare",
+  "title": "That tip needs its own little wallet.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "fare",
+  "title": "Whoever just got dropped off is telling their friends.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.4
+ },
+ {
+  "station": 0,
+  "kind": "fare",
+  "title": "A beautiful delivery. Put that one on the fridge.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.1
+ },
+ {
+  "station": 0,
+  "kind": "wreck",
+  "title": "That ride just became a tax deduction.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "wreck",
+  "title": "Good news, you're in the market for a new bumper.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.1
+ },
+ {
+  "station": 0,
+  "kind": "wreck",
+  "title": "Somebody check the resale value.",
+  "artist": "DJ Shortfall",
+  "seconds": 3
+ },
+ {
+  "station": 0,
+  "kind": "wreck",
+  "title": "That's the sound of a very surprised insurance agent.",
+  "artist": "DJ Shortfall",
+  "seconds": 3.3
+ },
+ {
+  "station": 1,
+  "kind": "id",
+  "title": "Ninety two point seven, Tow Away. Yes, we have your car.",
+  "artist": "Val Sparks",
+  "seconds": 3.5
+ },
+ {
+  "station": 1,
+  "kind": "id",
+  "title": "Val Sparks here. I've got a mic and a court date.",
+  "artist": "Val Sparks",
+  "seconds": 3.1
+ },
+ {
+  "station": 1,
+  "kind": "id",
+  "title": "Broadcasting live from behind the chain link fence.",
+  "artist": "Val Sparks",
+  "seconds": 3.2
+ },
+ {
+  "station": 1,
+  "kind": "id",
+  "title": "Tow Away. Loud enough to set off the lot.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "id",
+  "title": "If you can hear me from the sidewalk, good.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "id",
+  "title": "Vancouver, this is the sound of your deposit leaving.",
+  "artist": "Val Sparks",
+  "seconds": 3.3
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "This band paid for studio time in loose lug nuts. You'll hear it.",
+  "artist": "Val Sparks",
+  "seconds": 4.1
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "This next record used to be a noise complaint. Now it's our most requested song.",
+  "artist": "Val Sparks",
+  "seconds": 5.0
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "An honest three chords and a fourth they found behind the radiator.",
+  "artist": "Val Sparks",
+  "seconds": 4.2
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "For everybody with a uniform in the wash and a shift in ten minutes.",
+  "artist": "Val Sparks",
+  "seconds": 4.2
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "I told these kids to clean up their act. They washed the van.",
+  "artist": "Val Sparks",
+  "seconds": 3.8
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "That drummer just got a job at the diner. Good luck to those plates.",
+  "artist": "Val Sparks",
+  "seconds": 4.2
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "The next band lives together in a practice room. They call it a two bed if you count the van.",
+  "artist": "Val Sparks",
+  "seconds": 5.8
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "I may have your car, but you have excellent taste.",
+  "artist": "Val Sparks",
+  "seconds": 3.1
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "We did not steal that inflatable whale. We impounded it. The difference is thirty eight dollars a day.",
+  "artist": "Val Sparks",
+  "seconds": 6.4
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "A piano just arrived at the yard with no driver. First thing in months that's come in here in tune.",
+  "artist": "Val Sparks",
+  "seconds": 6.2
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "The last free parking spot in town is now protected by a single folding chair. Respect the chair.",
+  "artist": "Val Sparks",
+  "seconds": 6.1
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "I lent the moon guy our ladder. Haven't heard from him in three nights.",
+  "artist": "Val Sparks",
+  "seconds": 4.4
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "If your van is the blue one with nine mirrors, come get it. Nobody can back up in here.",
+  "artist": "Val Sparks",
+  "seconds": 5.4
+ },
+ {
+  "station": 1,
+  "kind": "link",
+  "title": "A gull ate my parking ticket. I trained it for six weeks. Next class starts Tuesday.",
+  "artist": "Val Sparks",
+  "seconds": 5.2
+ },
+ {
+  "station": 1,
+  "kind": "roll",
+  "title": "That corner owes you an apology.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "roll",
+  "title": "Keep this up and we'll have to name a ramp after you.",
+  "artist": "Val Sparks",
+  "seconds": 3.3
+ },
+ {
+  "station": 1,
+  "kind": "roll",
+  "title": "You are making the pavement nervous.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "roll",
+  "title": "That's three kinds of beautiful right there.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "fare",
+  "title": "That passenger left with the biggest grin in the city.",
+  "artist": "Val Sparks",
+  "seconds": 3.4
+ },
+ {
+  "station": 1,
+  "kind": "fare",
+  "title": "Put that receipt in the hall of fame.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "fare",
+  "title": "A fare like that deserves an encore.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "fare",
+  "title": "Who ordered door to door perfection?",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "wreck",
+  "title": "Your bumper just passed the station. We'll keep it behind the desk.",
+  "artist": "Val Sparks",
+  "seconds": 4.2
+ },
+ {
+  "station": 1,
+  "kind": "wreck",
+  "title": "I've got good news about a discount tow.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "wreck",
+  "title": "Who taught that wall to jump?",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 1,
+  "kind": "wreck",
+  "title": "I think I just heard your warranty expire.",
+  "artist": "Val Sparks",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "id",
+  "title": "Strata FM. Ninety six point five. The motion carries.",
+  "artist": "Connie Towers",
+  "seconds": 3.3
+ },
+ {
+  "station": 2,
+  "kind": "id",
+  "title": "This meeting of the night shift will now come to order.",
+  "artist": "Connie Towers",
+  "seconds": 3.4
+ },
+ {
+  "station": 2,
+  "kind": "id",
+  "title": "Connie Towers, your chair, your neighbor, your DJ.",
+  "artist": "Connie Towers",
+  "seconds": 3.1
+ },
+ {
+  "station": 2,
+  "kind": "id",
+  "title": "You are listening to a permitted recreational activity.",
+  "artist": "Connie Towers",
+  "seconds": 3.4
+ },
+ {
+  "station": 2,
+  "kind": "id",
+  "title": "Ninety six point five. Bass is included in your monthly fees.",
+  "artist": "Connie Towers",
+  "seconds": 3.8
+ },
+ {
+  "station": 2,
+  "kind": "id",
+  "title": "All in favor of a little more volume?",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "The following selection was approved by a show of hands. Please keep them up.",
+  "artist": "Connie Towers",
+  "seconds": 4.8
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "We have a quorum, two turntables and a very long list of grievances.",
+  "artist": "Connie Towers",
+  "seconds": 4.2
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "This record may be played in all common areas except the quiet sauna.",
+  "artist": "Connie Towers",
+  "seconds": 4.3
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "A reminder that dancing in the elevator changes the weight limit.",
+  "artist": "Connie Towers",
+  "seconds": 4.1
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "The committee has reviewed the bassline and elected to retain it indefinitely.",
+  "artist": "Connie Towers",
+  "seconds": 4.9
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "Please return all borrowed rhythm to the front desk before noon.",
+  "artist": "Connie Towers",
+  "seconds": 4.0
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "The minutes from our last meeting were just over six. Here is the extended mix.",
+  "artist": "Connie Towers",
+  "seconds": 4.9
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "Please welcome a local producer whose cat has a higher credit rating than most residents.",
+  "artist": "Connie Towers",
+  "seconds": 5.6
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "We have received reports of unauthorized marine life on a balcony. Whoever owns the orca, please have it wear slippers.",
+  "artist": "Connie Towers",
+  "seconds": 7.4
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "The piano has requested elevator access. We require two references from smaller instruments.",
+  "artist": "Connie Towers",
+  "seconds": 5.8
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "Our last parking space has been occupied by a folding chair. The chair is now vice president.",
+  "artist": "Connie Towers",
+  "seconds": 5.8
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "A resident claiming ownership of the moon has been billed for exterior lighting.",
+  "artist": "Connie Towers",
+  "seconds": 5.0
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "The annual fire drill will be conducted in four four time. Please use the stairs.",
+  "artist": "Connie Towers",
+  "seconds": 5.1
+ },
+ {
+  "station": 2,
+  "kind": "link",
+  "title": "A petition to silence the fountain has been signed by eleven residents and a duck.",
+  "artist": "Connie Towers",
+  "seconds": 5.1
+ },
+ {
+  "station": 2,
+  "kind": "roll",
+  "title": "Eleven noise complaints about one cab. For the record, I am enjoying it.",
+  "artist": "Connie Towers",
+  "seconds": 4.5
+ },
+ {
+  "station": 2,
+  "kind": "roll",
+  "title": "Unanimously approved. Please continue.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "roll",
+  "title": "An extraordinary session of excellent driving.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "roll",
+  "title": "That maneuver will be entered into the minutes.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "fare",
+  "title": "The board awards you the coveted reserved space.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "fare",
+  "title": "That passenger has submitted a glowing review in triplicate.",
+  "artist": "Connie Towers",
+  "seconds": 3.8
+ },
+ {
+  "station": 2,
+  "kind": "fare",
+  "title": "The tip has been added to your reserve fund.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "fare",
+  "title": "A model delivery. I will be circulating a memo.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "wreck",
+  "title": "That will come out of the deposit.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "wreck",
+  "title": "We need to discuss the new entrance you installed.",
+  "artist": "Connie Towers",
+  "seconds": 3.1
+ },
+ {
+  "station": 2,
+  "kind": "wreck",
+  "title": "A repair assessment has been narrowly approved.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 2,
+  "kind": "wreck",
+  "title": "The cone was ornamental, dear.",
+  "artist": "Connie Towers",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "id",
+  "title": "One oh one point three. Velvet. Come sit by me.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "id",
+  "title": "Vancouver, put the kettle on. It's Auntie June.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "id",
+  "title": "Velvet, for the long way home.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "id",
+  "title": "One oh one point three, where the city softens.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "id",
+  "title": "A little soul for a rainy windshield.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "id",
+  "title": "I'm June. You can tell me anything after the song.",
+  "artist": "Auntie June",
+  "seconds": 3.1
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "If they left an umbrella at your place, darling, it might just be raining.",
+  "artist": "Auntie June",
+  "seconds": 4.6
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "Here's a record for the two of you who reached for the same fry.",
+  "artist": "Auntie June",
+  "seconds": 4.0
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "The bass player on this one has excellent manners. I checked.",
+  "artist": "Auntie June",
+  "seconds": 3.8
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "Take that little knot in your shoulders and hand it over to the drummer.",
+  "artist": "Auntie June",
+  "seconds": 4.5
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "Sometimes you need a good cry. Sometimes you just need to adjust the seat.",
+  "artist": "Auntie June",
+  "seconds": 4.6
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "This one's for the person who always puts your favorite mug at the front of the cupboard.",
+  "artist": "Auntie June",
+  "seconds": 5.6
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "Here's a little something for the driver who waits until you get through the door.",
+  "artist": "Auntie June",
+  "seconds": 5.1
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "My first dance was in a laundromat. We had exactly one spin cycle.",
+  "artist": "Auntie June",
+  "seconds": 4.1
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "Tonight's dedication is for the Hotel Aurora orca. Sometimes, sweetheart, you have to take up space.",
+  "artist": "Auntie June",
+  "seconds": 6.2
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "A piano on its own in the back of a cab? Honey, some people need a little help moving on.",
+  "artist": "Auntie June",
+  "seconds": 5.6
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "If someone saves you the last parking space on Burrard, marry them. If it's a folding chair, take it slow.",
+  "artist": "Auntie June",
+  "seconds": 6.6
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "To the gentleman who offered me the moon, I would have settled for a call on Tuesday.",
+  "artist": "Auntie June",
+  "seconds": 5.3
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "There's a new dessert at the Orbit Diner. Two spoons, one slice, no promises.",
+  "artist": "Auntie June",
+  "seconds": 4.8
+ },
+ {
+  "station": 3,
+  "kind": "link",
+  "title": "Our caller says her date arrived in a tow truck. Well, that's somebody with a plan.",
+  "artist": "Auntie June",
+  "seconds": 5.2
+ },
+ {
+  "station": 3,
+  "kind": "roll",
+  "title": "Look at you, finding your rhythm.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "roll",
+  "title": "Oh, the whole street is dancing with you.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "roll",
+  "title": "Smooth as the good tablecloth.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "roll",
+  "title": "You've got this city wrapped around your finger.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "fare",
+  "title": "You just made somebody's whole evening.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "fare",
+  "title": "Now that is how you bring somebody home.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "fare",
+  "title": "Darling, keep that tip for a rainy day.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "fare",
+  "title": "Five stars and a little heart beside them.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "wreck",
+  "title": "Take a breath, sugar. The street can wait.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "wreck",
+  "title": "That sounded expensive on both sides.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "wreck",
+  "title": "You and that curb need a little time apart.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 3,
+  "kind": "wreck",
+  "title": "A fresh coat of paint and a fresh start, honey.",
+  "artist": "Auntie June",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "id",
+  "title": "Last Ferry, one oh seven point seven. We're almost there.",
+  "artist": "Skip Transit",
+  "seconds": 3.6
+ },
+ {
+  "station": 4,
+  "kind": "id",
+  "title": "Skip Transit with traffic as I remember it.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "id",
+  "title": "One oh seven point seven. All routes subject to imagination.",
+  "artist": "Skip Transit",
+  "seconds": 3.8
+ },
+ {
+  "station": 4,
+  "kind": "id",
+  "title": "From the bridge to the bay, this is Last Ferry.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "id",
+  "title": "Your estimated arrival time is now a feeling.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "id",
+  "title": "Vancouver, we have movement. Stand by.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "Here's a faster route through the next few minutes.",
+  "artist": "Skip Transit",
+  "seconds": 3.2
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "All departures are delayed by one extremely good bassline.",
+  "artist": "Skip Transit",
+  "seconds": 3.6
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "This next break was recorded at a speed I am unable to recommend.",
+  "artist": "Skip Transit",
+  "seconds": 4.1
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "If you're heading east, this one's for you. West, I'm doing my best.",
+  "artist": "Skip Transit",
+  "seconds": 4.2
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "We have a clear run from here to the second chorus.",
+  "artist": "Skip Transit",
+  "seconds": 3.2
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "Track conditions are excellent. Road conditions remain a mystery.",
+  "artist": "Skip Transit",
+  "seconds": 4.1
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "This is a limited stop service. We only stop for the drummer.",
+  "artist": "Skip Transit",
+  "seconds": 3.8
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "Get comfortable. The next connection is already underneath us.",
+  "artist": "Skip Transit",
+  "seconds": 3.9
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "A forty foot whale is eastbound on the Ringway. Marine traffic is being diverted through the mall.",
+  "artist": "Skip Transit",
+  "seconds": 6.1
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "A piano in a yellow taxi has reached the bridge. Reports say it is making excellent time in the key of G.",
+  "artist": "Skip Transit",
+  "seconds": 6.6
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "There is one free space on Burrard. Correction, a folding chair has just pulled in.",
+  "artist": "Skip Transit",
+  "seconds": 5.2
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "The moon is stationary over the harbor. Witnesses describe the driver as a man on a ladder.",
+  "artist": "Skip Transit",
+  "seconds": 5.7
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "The replacement bus for the replacement bus has become a small but thriving community.",
+  "artist": "Skip Transit",
+  "seconds": 5.4
+ },
+ {
+  "station": 4,
+  "kind": "link",
+  "title": "An overturned truck full of clocks has been cleared. There are still delays of several hours on the shoulder.",
+  "artist": "Skip Transit",
+  "seconds": 6.8
+ },
+ {
+  "station": 4,
+  "kind": "roll",
+  "title": "That cab is ahead of schedule for the first time in recorded history.",
+  "artist": "Skip Transit",
+  "seconds": 4.3
+ },
+ {
+  "station": 4,
+  "kind": "roll",
+  "title": "Green lights all the way to the horizon.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "roll",
+  "title": "We've lost visual. You're too quick.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "roll",
+  "title": "That's a new personal best for the traffic helicopter trying to keep up.",
+  "artist": "Skip Transit",
+  "seconds": 4.5
+ },
+ {
+  "station": 4,
+  "kind": "fare",
+  "title": "Passenger delivered before I could finish the forecast.",
+  "artist": "Skip Transit",
+  "seconds": 3.4
+ },
+ {
+  "station": 4,
+  "kind": "fare",
+  "title": "An express service with actual service.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "fare",
+  "title": "Right on time and right on the money.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "fare",
+  "title": "That connection was absolutely seamless.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "wreck",
+  "title": "Expect delays in the immediate vicinity of your bumper.",
+  "artist": "Skip Transit",
+  "seconds": 3.4
+ },
+ {
+  "station": 4,
+  "kind": "wreck",
+  "title": "That was an unscheduled stop.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": 4,
+  "kind": "wreck",
+  "title": "Traffic is backed up as far as your rear windshield.",
+  "artist": "Skip Transit",
+  "seconds": 3.2
+ },
+ {
+  "station": 4,
+  "kind": "wreck",
+  "title": "Well, we found the end of that road.",
+  "artist": "Skip Transit",
+  "seconds": 3
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Introducing our new extra large coffee. It's two medium coffees in a bigger cup, but somehow costs more than three. Night Owl Coffee. Tomorrow's problems, today.",
+  "artist": "Night Owl Coffee",
+  "seconds": 10.1
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Every room at Hotel Aurora features a breathtaking ocean view. Simply turn on channel twelve. Please don't adjust the aspect ratio. It makes the whales look enormous.",
+  "artist": "Hotel Aurora",
+  "seconds": 10.4
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "We asked a hundred Vancouver drivers what they'd do with an extra four hundred dollars a month. Thanks to our new rates, we'll never know. Surge and Sons Insurance.",
+  "artist": "Surge and Sons",
+  "seconds": 10.2
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Experience the most realistic driving simulator yet at Plaza Arcade. Insert two dollars and sit completely still for forty five minutes. Now featuring authentic downtown traffic.",
+  "artist": "Plaza Arcade",
+  "seconds": 11.1
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "At Neon Harbor Whale Watching, we guarantee a whale sighting on every tour. Our next departure is from parking space twelve behind Hotel Aurora. Bring binoculars and an extension cord.",
+  "artist": "Neon Harbor Whale Watching",
+  "seconds": 11.5
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "That mysterious sound under the hood? For just nineteen ninety five, Probably Fine Auto will teach you the name of it. Now you can worry about something specific.",
+  "artist": "Probably Fine Auto",
+  "seconds": 10.1
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Downtown living is within reach. Literally. At Closet and Coast, reach the kitchen, bathroom and front door without getting out of bed. Showings by appointment, one shoulder at a time.",
+  "artist": "Closet and Coast",
+  "seconds": 11.5
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Eventually Fitness introduces the membership that runs itself. Every month your payment takes a little jog from your bank account to ours. Feel that burn without leaving the house.",
+  "artist": "Eventually Fitness",
+  "seconds": 11.2
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Second Tow believes every driver deserves another chance. That's why we tow your car from the scene directly to a loading zone. Keep our number handy. You'll be calling again.",
+  "artist": "Second Tow",
+  "seconds": 10.9
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "At Almost Afloat Ferries, our new express ticket gets you to the front of the line for the boat you just missed. Book today and start looking forward to tomorrow.",
+  "artist": "Almost Afloat",
+  "seconds": 10.1
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "At Chef B Seven, our chef puts a little bit of himself into every sandwich. Specifically, his phone number. Please call if the sandwich gets stuck. Third floor by the laundry.",
+  "artist": "Chef B Seven",
+  "seconds": 10.9
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Introducing Park Royalty Plus. For a modest monthly fee our app shows you exactly where the parking spaces used to be. Upgrade to premium and we'll tell you who took them.",
+  "artist": "Park Royalty",
+  "seconds": 10.7
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "At Night Owl, we care about the planet. That's why our reusable mugs are too hot to put down. You'll never leave one behind again. Night Owl Coffee, the handle costs extra.",
+  "artist": "Night Owl Coffee",
+  "seconds": 10.8
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Hotel Aurora regrets to announce that our rooftop orca has left to spend more time with its family. If you are that family, please stop ignoring our calls. A reward of two continental breakfasts awaits.",
+  "artist": "Hotel Aurora",
+  "seconds": 12.6
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "At Surge and Sons we've made filing a claim as easy as A B C. Attach your birth certificate. Bring the original cloud that caused the rain. Call us next Tuesday. Surge and Sons. We're behind you somewhere.",
+  "artist": "Surge and Sons",
+  "seconds": 12.8
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "This weekend at Plaza Arcade, bring a friend, win a prize. Collect just nine thousand tickets and take home a plastic whistle. For another thousand we'll put the little ball in it.",
+  "artist": "Plaza Arcade",
+  "seconds": 11.2
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Due to the recent migration of our signature orca, Neon Harbor Whale Watching is going mobile. Climb aboard our new double decker bus and keep an eye on those power lines.",
+  "artist": "Neon Harbor Whale Watching",
+  "seconds": 10.7
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "At Probably Fine Auto we use only original parts. Your original parts. We take them out, look at them for a bit and put them right back. Book your second opinion today. It'll be the same as the first.",
+  "artist": "Probably Fine Auto",
+  "seconds": 12.5
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Closet and Coast presents our first waterfront micro loft. The sink is right beside your pillow. Come see how big a little can feel when all the furniture is painted on.",
+  "artist": "Closet and Coast",
+  "seconds": 10.6
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Ready to quit Eventually Fitness? Visit the cancellation desk on the seventy third floor. The elevator is for joining only. Eventually Fitness. You will get that workout.",
+  "artist": "Eventually Fitness",
+  "seconds": 10.6
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Is your car parked legally? Don't panic. The sign changes at six and Second Tow has somebody on the way already. Second Tow. We're thinking ahead so you don't have to.",
+  "artist": "Second Tow",
+  "seconds": 10.4
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Our new sunset cruise includes a guaranteed sunset. In the event of clouds, our deckhand Jeremy will slowly lower an orange into the water. Almost Afloat. Small touches, big memories.",
+  "artist": "Almost Afloat",
+  "seconds": 11.4
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "Experience fine dining behind glass at Chef B Seven. Select the tasting menu by pressing two buttons at once. If three things fall out, congratulations. You just won brunch.",
+  "artist": "Chef B Seven",
+  "seconds": 10.8
+ },
+ {
+  "station": -1,
+  "kind": "ad",
+  "title": "This month Park Royalty is offering a family plan. Four separate drivers. One reserved space. A shared calendar and free access to our conflict resolution podcast. Join the waiting list today.",
+  "artist": "Park Royalty",
+  "seconds": 12.0
+ }
+]

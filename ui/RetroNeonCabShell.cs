@@ -313,6 +313,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         _speech?.Dispose();
         if (Instance == this)
         {
+            if (AudioManager.Instance is { } audio) audio.PassengerSpeaking = false;
             Instance = null;
         }
 
@@ -369,6 +370,13 @@ public partial class RetroNeonCabShell : CanvasLayer
             return;
         }
 
+        if (_currentScreen == ShellScreen.Gameplay &&
+            (@event.IsActionPressed("radio_prev") || @event.IsActionPressed("radio_next")))
+        {
+            StepStation(@event.IsActionPressed("radio_prev") ? -1 : 1);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
 
         if (@event.IsActionPressed("ui_cancel"))
         {
@@ -397,6 +405,7 @@ public partial class RetroNeonCabShell : CanvasLayer
 
     public override void _Process(double delta)
     {
+        UpdateNowPlaying((float)delta);
         if (RunRecordManager.HasPendingReward)
         {
             if (_saveWarning == null)
@@ -1065,6 +1074,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         _mainMenuScreen = BuildMainMenuScreen();
         _multiplayerScreen = BuildMultiplayerScreen();
         _gameplayScreen = BuildGameplayScreen();
+        BuildNowPlaying();
         _pauseScreen = BuildPauseScreen();
         _settingsScreen = BuildSettingsScreen();
         _creditsScreen = BuildCreditsScreen();
@@ -1833,7 +1843,11 @@ public partial class RetroNeonCabShell : CanvasLayer
 
         HBoxContainer controlsHeader = new();
         controlsHeader.AddChild(MakeLabel("CONTROLS", _fontBody, 24, Hex("efeff5"), HorizontalAlignment.Left));
-        columns.AddChild(WrapDarkBox("ControlsBox", MakeSettingStack(controlsHeader, BuildControlsSection())));
+        var right = new VBoxContainer();
+        right.AddThemeConstantOverride("separation", 10);
+        right.AddChild(BuildTuner());
+        right.AddChild(WrapDarkBox("ControlsBox", MakeSettingStack(controlsHeader, BuildControlsSection())));
+        columns.AddChild(right);
 
         Button save = MakePixelButton("SAVE AND APPLY", true, 430.0f, 52.0f);
         save.Name = "SaveApplyButton";
@@ -2460,6 +2474,7 @@ public partial class RetroNeonCabShell : CanvasLayer
     {
         var config = new ConfigFile();
         bool hasSavedSettings = config.Load(ResolvedSettingsPath) == Error.Ok;
+        LoadRadio(config);
         if (hasSavedSettings)
         {
             _pixelationFactor = Mathf.Clamp(config.GetValue("video", "pixelation", DefaultPixelation).AsInt32(), 1, 16);
@@ -2633,6 +2648,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         config.SetValue("video", "scanlines", _scanlinesEnabled);
         config.SetValue("video", "crt", _crtEnabled);
         config.SetValue("accessibility", "reduced_motion", _reducedMotion);
+        SaveRadio(config);
         config.SetValue("audio", "master_volume", _masterVolume);
         config.SetValue("audio", "voice_mode", (int)_voiceMode);
         config.SetValue("audio", "speaker", _fixedSpeaker);

@@ -52,6 +52,17 @@ public partial class DistantSkyline : Node3D
         PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
         _facade = GD.Load<Shader>("res://assets/shader/night_facade.gdshader");
         _camera = GetViewport().GetCamera3D();
+        var horizon = new MeshInstance3D
+        {
+            Name = "RadioHorizon", Mesh = new QuadMesh { Size = Vector2.One * 2 },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, IgnoreOcclusionCulling = true,
+            ExtraCullMargin = 16384,
+            MaterialOverride = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://assets/shader/radio_horizon.gdshader"), RenderPriority = -100
+            }
+        };
+        AddChild(horizon);
 
         _farBand = new Node3D { Name = "FarSkyline" };
         _midBand = new Node3D { Name = "MidSkyline" };
@@ -479,12 +490,13 @@ public partial class DistantSkyline : Node3D
         if (BeaconPulseSpeed <= 0f)
             return;
         float t = _elapsed * BeaconPulseSpeed;
+        var bands = AudioManager.Instance?.LightBands ?? Vector4.Zero;
         if (IsInstanceValid(_farBand) && _farCrownMat != null)
-            _farCrownMat.EmissionEnergyMultiplier = _farCrownBase * (0.86f + 0.14f * Mathf.Sin(t));
+            _farCrownMat.EmissionEnergyMultiplier = _farCrownBase * (0.86f + 0.14f * Mathf.Sin(t) + .48f * bands.Y);
         if (IsInstanceValid(_midBand) && _midCrownMat != null)
-            _midCrownMat.EmissionEnergyMultiplier = _midCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 1.13f + 2.1f));
+            _midCrownMat.EmissionEnergyMultiplier = _midCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 1.13f + 2.1f) + .35f * bands.X);
         if (IsInstanceValid(_nearBand) && _nearCrownMat != null)
-            _nearCrownMat.EmissionEnergyMultiplier = _nearCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 0.87f + 4.2f));
+            _nearCrownMat.EmissionEnergyMultiplier = _nearCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 0.87f + 4.2f) + .32f * bands.W);
     }
 
     private void BuildHoverTraffic()

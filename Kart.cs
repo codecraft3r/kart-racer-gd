@@ -705,6 +705,8 @@ public partial class Kart : RigidBody3D
     {
         LastFarePayout = breakdown;
         LastFarePayoutMs = Time.GetTicksMsec();
+        if (IsLocalPlayer && !IsAI)
+            AudioManager.Instance?.FareMoment(breakdown.CleanDrivingBonus > 0, breakdown.Golden);
     }
 
     public void EnsureLocalPlayerFeatures()

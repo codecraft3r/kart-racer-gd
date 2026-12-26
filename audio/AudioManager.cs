@@ -79,8 +79,8 @@ public partial class AudioManager : Node
     private bool _gameplayMix;
     internal bool GameplayMix => _gameplayMix;
     internal event Action GameplayEnded;
-    // Follow the actual playing file, including the automatic handoff after Flagfall.
-    internal bool PlayingRushHour => _currentMusicPath == RushHourPath;
+    internal RadioDial Radio { get; private set; }
+    internal RadioClip CurrentClip => Cruising ? _marina.Clip : Radio?.Files.GetValueOrDefault(_currentMusicPath);
     private const string RushHourPath = "res://assets/audio/music/game/PTX_04_RushHourRiot_B.ogg";
     private bool _loadingRushHour;
     private AudioStream _rushHour;
@@ -111,6 +111,7 @@ public partial class AudioManager : Node
         BuildLocalPlayerPool();
         StartAmbience();
         BuildMusicPlayers();
+        BuildRadio();
         SetMusicContext(MusicContext.Menu);
     }
 
@@ -122,6 +123,7 @@ public partial class AudioManager : Node
     {
         if (_audioReleased) return;
         _audioReleased = true;
+        CloseRadio();
         if (Instance == this) Instance = null;
         SetProcess(false);
         if (_loadingRushHour) ResourceLoader.LoadThreadedGet(RushHourPath);
@@ -155,14 +157,18 @@ public partial class AudioManager : Node
         _hoverCooldown = Mathf.Max(0.0f, _hoverCooldown - (float)delta);
         UpdateAmbienceMix((float)delta);
         UpdateMatchCues();
+        UpdateRadio((float)delta);
     }
 
     public void SetGameplayMix(bool gameplay)
     {
         if (_gameplayMix == gameplay) return;
         _gameplayMix = gameplay;
+        Radio.Reset();
         if (!gameplay)
         {
+            StopRadioVoice();
+            ResetLights();
             _meterTickCooldown = 0f;
             _curbLatchAt = 0f;
             _hailAt = 0f;
@@ -183,6 +189,11 @@ public partial class AudioManager : Node
                 PlayMusic("res://assets/audio/music/game/PTX_02_DispatchAfterDark_A.ogg", true);
                 break;
             case MusicContext.Gameplay:
+                if (Radio.Selected == RadioDial.Off || Radio.Live != null)
+                {
+                    Tune();
+                    break;
+                }
                 // Flagfall finishes during active play. Start reading its 3.8 MB
                 // follow-up now instead of opening it in the Finished callback.
                 if (_rushHour == null && !_loadingRushHour)
@@ -190,7 +201,7 @@ public partial class AudioManager : Node
                 PlayMusic(
                     "res://assets/audio/music/game/PTX_03_FlagfallFever_B.ogg",
                     false,
-                    RushHourPath);
+                    RushHourPath, restart: true);
                 break;
             case MusicContext.RadioExactChange:
                 PlayMusic("res://assets/audio/music/game/PTX_RADIO_15_ExactChange_A.ogg", true);
@@ -224,6 +235,7 @@ public partial class AudioManager : Node
 
     public void PlayLocal(Cue cue, float volumeDb = 0.0f, float pitchScale = 1.0f)
     {
+        if (cue is Cue.Warning or Cue.CountdownGo or Cue.Destroyed) PriorityFor(.9f);
         if (!_cues.TryGetValue(cue, out CueDefinition definition))
             return;
 
@@ -398,10 +410,10 @@ public partial class AudioManager : Node
         return player;
     }
 
-    private void PlayMusic(string path, bool loop, string nextPath = "", float crossfadeSeconds = 1.2f)
+    private void PlayMusic(string path, bool loop, string nextPath = "", float crossfadeSeconds = 1.2f, float offset = 0, AudioStream prepared = null, bool restart = false)
     {
         using var perf = PerfProbe.Measure(PerfHotspot.MusicChange);
-        if (_activeMusic != null && _currentMusicPath == path && _activeMusic.Playing)
+        if (!restart && _activeMusic != null && _currentMusicPath == path && _activeMusic.Playing)
             return;
 
         if (path == RushHourPath && _loadingRushHour)
@@ -409,38 +421,49 @@ public partial class AudioManager : Node
             _rushHour = ResourceLoader.LoadThreadedGet(path) as AudioStream;
             _loadingRushHour = false;
         }
-        AudioStream stream = path == RushHourPath && _rushHour != null ? _rushHour : GD.Load<AudioStream>(path);
+        AudioStream stream = prepared ?? (path == RushHourPath && _rushHour != null ? _rushHour : GD.Load<AudioStream>(path));
         if (stream == null)
         {
             GD.PushWarning($"AudioManager could not load music track: {path}");
             return;
         }
 
-        if (stream is AudioStreamOggVorbis ogg)
-            ogg.Loop = loop;
+        // Loop flags are resource-wide. Keep a radio cut separate from a looping menu copy.
+        if (stream is AudioStreamOggVorbis menu && loop) menu.Loop = true;
+        else if (stream is AudioStreamOggVorbis ogg && ogg.Loop)
+        {
+            var copy = (AudioStreamOggVorbis)ogg.Duplicate();
+            copy.Loop = loop;
+            stream = copy;
+        }
         else if (stream is AudioStreamWav wav)
             wav.LoopMode = loop ? AudioStreamWav.LoopModeEnum.Forward : AudioStreamWav.LoopModeEnum.Disabled;
 
         AudioStreamPlayer incoming = _activeMusic == _musicA ? _musicB : _musicA;
         AudioStreamPlayer outgoing = _activeMusic;
 
+        _musicFade?.Kill();
         incoming.Stop();
+        incoming.StreamPaused = false;
         incoming.Stream = stream;
         incoming.VolumeDb = -50.0f;
-        incoming.Play();
+        incoming.Play(offset);
+        incoming.StreamPaused = _gameplayMix && _wasPaused;
+        _lastHeard = offset;
         _musicNextTracks[incoming] = nextPath ?? string.Empty;
 
+        bool liveTransition = Cruising || path == MarinaScore.Path;
         _activeMusic = incoming;
         _currentMusicPath = path;
 
-        Tween tween = CreateTween().SetParallel(true);
-        tween.TweenProperty(incoming, "volume_db", 0.0f, crossfadeSeconds)
+        Tween tween = _musicFade = CreateTween().SetParallel(true);
+        tween.TweenProperty(incoming, liveTransition ? "volume_linear" : "volume_db", liveTransition ? 1f : 0f, crossfadeSeconds)
             .SetTrans(Tween.TransitionType.Sine)
             .SetEase(Tween.EaseType.Out);
         if (IsInstanceValid(outgoing) && outgoing.Playing)
         {
             _musicNextTracks[outgoing] = string.Empty;
-            tween.TweenProperty(outgoing, "volume_db", -50.0f, crossfadeSeconds)
+            tween.TweenProperty(outgoing, liveTransition ? "volume_linear" : "volume_db", liveTransition ? .001f : -50f, crossfadeSeconds)
                 .SetTrans(Tween.TransitionType.Sine)
                 .SetEase(Tween.EaseType.In);
             tween.Chain().TweenCallback(Callable.From(outgoing.Stop));
@@ -597,6 +620,7 @@ public partial class AudioManager : Node
     private static void EnsureAudioBuses()
     {
         EnsureBus("Music", -4.0f);
+        EnsureBus("RadioTalk", -4.0f);
         EnsureBus("Ambience", -3.0f);
         EnsureBus("Vehicles", -2.0f);
         EnsureBus("Weapons", -1.0f);

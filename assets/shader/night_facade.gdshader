@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://assets/shader/radio.gdshaderinc"
 render_mode unshaded;
 
 uniform vec3 base_tint;
@@ -123,6 +124,7 @@ vec3 building(vec2 uv) {
 	float trim = top * .91 + edge * (.22 + .47 * facade.y) + belt * .79
 		+ crown_split * .42 + (.63 * fins * facade.y + floors * facade.x) * detail * shading.y;
 	vec3 lights = lamp * windows * .94 + tubing * trim;
+	lights += ptx_tint.rgb * (windows * .30 * ptx_music.x + trim * (.24 * ptx_music.y + .3 * ptx_wave.z));
 	return mix(plaster + lights, window_light * .94 + vec3(.08,.02,.08), facade.z);
 }
 
