@@ -192,7 +192,7 @@ internal sealed class OpenCitiesVancouver
         ? new Vector3(values[0], values[1], values[2])
         : Vector3.Zero;
 
-    private static float[] ReadFloats(string relativeFile)
+    private static ReadOnlySpan<float> ReadFloatSpan(string relativeFile)
     {
         if (string.IsNullOrEmpty(relativeFile) || relativeFile.Contains("..") || relativeFile.Contains("/") || relativeFile.Contains("\\"))
             throw new InvalidDataException($"Invalid OpenCities data file name: {relativeFile}");
@@ -206,7 +206,8 @@ internal sealed class OpenCitiesVancouver
         }
         if (bytes.Length % 4 != 0)
             throw new InvalidDataException($"OpenCities data is not float32 aligned: {path}");
-        return MemoryMarshal.Cast<byte, float>(bytes.AsSpan()).ToArray();
+        // The span keeps the managed buffer alive while synchronous mesh builders read it.
+        return MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
     }
 
     internal List<BuildingBatch> BuildBuildingMeshes()
@@ -214,7 +215,7 @@ internal sealed class OpenCitiesVancouver
         var result = new List<BuildingBatch>(_batches.Length);
         foreach (IGrouping<string, BatchDto> group in _batches.GroupBy(batch => batch.File, StringComparer.OrdinalIgnoreCase))
         {
-            float[] data = ReadFloats(group.Key);
+            ReadOnlySpan<float> data = ReadFloatSpan(group.Key);
             foreach (BatchDto batch in group)
             {
                 int startFloat = checked((int)(batch.OffsetBytes / 4));
@@ -239,7 +240,7 @@ internal sealed class OpenCitiesVancouver
         return result;
     }
 
-    private static ArrayMesh BuildBuildingMesh(string name, float[] data, int startFloat, int count)
+    private static ArrayMesh BuildBuildingMesh(string name, ReadOnlySpan<float> data, int startFloat, int count)
     {
         var vertices = new Vector3[count];
         var normals = new Vector3[count];
@@ -276,7 +277,7 @@ internal sealed class OpenCitiesVancouver
     {
         if (layer == null)
             throw new InvalidDataException($"Missing OpenCities layer for {resourceName}.");
-        float[] data = ReadFloats(layer.File);
+        ReadOnlySpan<float> data = ReadFloatSpan(layer.File);
         int startFloat = checked((int)(layer.OffsetBytes / 4));
         int floatCount = layer.VertexCount * 3;
         if (layer.OffsetBytes % 4 != 0 || floatCount <= 0 || startFloat + floatCount > data.Length)
@@ -301,7 +302,7 @@ internal sealed class OpenCitiesVancouver
         LayerInfo layer = RoadsLayer;
         if (layer == null || string.IsNullOrEmpty(layer.File))
             return null;
-        float[] data = ReadFloats(layer.File);
+        ReadOnlySpan<float> data = ReadFloatSpan(layer.File);
         int startFloat = checked((int)(layer.OffsetBytes / 4));
         if (layer.OffsetBytes % 4 != 0 || data.Length < startFloat + RoadStrideFloats || (data.Length - startFloat) % RoadStrideFloats != 0)
             throw new InvalidDataException($"OpenCities roads layer is misaligned: {layer.File}");
@@ -336,7 +337,7 @@ internal sealed class OpenCitiesVancouver
     {
         if (_trees == null || string.IsNullOrEmpty(_trees.File))
             return Array.Empty<TreeRecord>();
-        float[] data = ReadFloats(_trees.File);
+        ReadOnlySpan<float> data = ReadFloatSpan(_trees.File);
         int startFloat = checked((int)(_trees.OffsetBytes / 4));
         if (_trees.OffsetBytes % 4 != 0 || startFloat < 0 || startFloat > data.Length || (data.Length - startFloat) % 4 != 0)
             throw new InvalidDataException("OpenCities trees layer is misaligned.");
