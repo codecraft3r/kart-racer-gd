@@ -313,7 +313,6 @@ public partial class RetroNeonCabShell : CanvasLayer
         _speech?.Dispose();
         if (Instance == this)
         {
-            if (AudioManager.Instance is { } audio) audio.PassengerSpeaking = false;
             Instance = null;
         }
 

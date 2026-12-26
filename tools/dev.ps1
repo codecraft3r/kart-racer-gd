@@ -13,7 +13,8 @@ param(
     [ValidateSet("", "fixture", "journey")][string]$SetupMode = "",
     [switch]$SkipBuild,
     [switch]$Headless,
-    [switch]$SkipWorldGenerationSmoke
+    [switch]$SkipWorldGenerationSmoke,
+    [ValidateNotNullOrEmpty()][string]$Smoke
 )
 
 $ErrorActionPreference = "Stop"
@@ -145,6 +146,10 @@ function ConvertTo-ProjectResourcePath {
     return "res://" + $relativePath.Replace("\", "/")
 }
 
+if ($Smoke -and ($Command -ne 'test' -or $SkipWorldGenerationSmoke)) {
+    throw '-Smoke requires test and cannot be combined with -SkipWorldGenerationSmoke.'
+}
+
 $script:Godot = Resolve-HarnessGodotExecutable -RequestedPath $GodotPath
 
 switch ($Command) {
@@ -158,17 +163,29 @@ switch ($Command) {
     }
     "test" {
         Assert-ToolchainConfiguration
+        $tests = @(Get-ChildItem (Join-Path $ProjectRoot "tests") -File -Filter "*smoke_test.gd" | Sort-Object Name)
+        if ($Smoke) {
+            # Resolve the entire selection before launching the editor. Never accept a partial match.
+            $selected = foreach ($name in $Smoke.Split(',')) {
+                $fileName = $name.Trim() + '_smoke_test.gd'
+                if ($fileName -notin $tests.Name) { throw "Unknown smoke test '$name'. Expected tests/$fileName." }
+                $fileName
+            }
+            $tests = @($tests | Where-Object { $_.Name -in $selected })
+            Write-Host "Focused run only ($($tests.Count) scenarios). Full suite and boot check omitted."
+        }
         # A fresh CI checkout needs enough editor frames to finish every
         # asynchronous texture, model, and audio import before smoke tests
         # resolve resources from .godot/imported.
         Invoke-GodotChecked -Name "Godot import" -Arguments @("--headless", "--path", $ProjectRoot, "--import") -CheckDiagnostics
-        foreach ($test in Get-ChildItem (Join-Path $ProjectRoot "tests") -Filter "*smoke_test.gd" | Sort-Object Name) {
+        foreach ($test in $tests) {
             if ($SkipWorldGenerationSmoke -and $test.Name -eq "road_generation_smoke_test.gd") {
                 Write-Host "Skipping known world-generation regression until #7 lands."
                 continue
             }
             Invoke-GodotChecked -Name $test.Name -Arguments @("--headless", "--path", $ProjectRoot, "--script", "res://tests/$($test.Name)") -CheckDiagnostics
         }
+        if ($Smoke) { return }
         # This is a process boot check only. Godot's direct --quit-after path does not
         # run a scene-owned teardown script for autoloads, so leak diagnostics belong to
         # the explicit smoke scenarios above and the rendered harness capture below.

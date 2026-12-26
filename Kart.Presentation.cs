@@ -108,15 +108,6 @@ public partial class Kart
             GetViewport().GetCamera3D() is TrackCamera camera)
             camera.AddTrauma(1.0f);
 
-        if (IsLocalPlayer && !IsAI)
-        {
-            if (cue is AudioManager.Cue.PassengerBailout or AudioManager.Cue.Destroyed)
-                manager.DriveEvent("wreck");
-            if (cue == AudioManager.Cue.CollisionHeavy) manager.DriveEvent("crash");
-            if (cue == AudioManager.Cue.FareComplete && !Multiplayer.IsServer())
-                manager.FareMoment(PanicMeter < 25, ActivePassenger?.IsGolden == true);
-        }
-
         switch (cue)
         {
             case AudioManager.Cue.FareComplete:

@@ -108,12 +108,10 @@ public partial class VehicleAudioController : Node3D
     private void OnDriftReleased()
     {
         _motor?.ReleaseDrift();
-        if (_kart.UseLocalInput && !_kart.IsAI) AudioManager.Instance?.DriveEvent("drift");
     }
     private void OnNitrousFired()
     {
         _motor?.FireNitrous();
-        if (_kart.UseLocalInput && !_kart.IsAI) AudioManager.Instance?.DriveEvent("boost");
     }
 
     private void UpdateMotor(float speedRatio, AudioManager audio)
@@ -143,12 +141,11 @@ public partial class VehicleAudioController : Node3D
 
         bool boosting = EndlessRoadMode.Instance is { State: EndlessRoadMode.RunState.Running, IsBoosting: true };
         float steer = _kart.VisualSteeringInput;
-        var clip = audio.CurrentClip;
         var input = new MeterMotor.Input(
             _kart.ControlsEnabled ? Mathf.Min(1f, speedRatio) : 0f,
             _kart.Throttle, _kart.DriftAmount,
             Mathf.Clamp(_kart.DriftCharge / Mathf.Max(0.01f, _kart.DriftMaxChargeTime), 0f, 1f),
-            float.IsFinite(steer) ? steer : 0f, boosting, clip?.Root ?? 43.65353f, clip?.Bpm ?? 150);
+            float.IsFinite(steer) ? steer : 0f, boosting, 43.65353f, 150);
         // A large mixer callback can consume over 90 ms at once. Prime the ring, then
         // keep one observed pull plus 30 ms in reserve, with a 50 ms floor for frame jitter.
         // Decay slowly because the game can sample the queue partway through a callback.

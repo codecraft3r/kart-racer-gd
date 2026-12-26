@@ -29,3 +29,11 @@ out/
 *.userosenv
 *.suo
 *.userprefs
+
+# Local agent runs and capture output. Tracked reference shots remain tracked.
+/work/cmdc/**/runs/
+/work/overnight/
+/work/swarm/
+/timelapse/**/*.png
+/timelapse/**/*.mp4
+/timelapse/**/*.import

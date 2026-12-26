@@ -479,13 +479,12 @@ public partial class DistantSkyline : Node3D
         if (BeaconPulseSpeed <= 0f)
             return;
         float t = _elapsed * BeaconPulseSpeed;
-        var bands = AudioManager.Instance?.LightBands ?? Vector4.Zero;
         if (IsInstanceValid(_farBand) && _farCrownMat != null)
-            _farCrownMat.EmissionEnergyMultiplier = _farCrownBase * (0.86f + 0.14f * Mathf.Sin(t) + .48f * bands.Y);
+            _farCrownMat.EmissionEnergyMultiplier = _farCrownBase * (0.86f + 0.14f * Mathf.Sin(t));
         if (IsInstanceValid(_midBand) && _midCrownMat != null)
-            _midCrownMat.EmissionEnergyMultiplier = _midCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 1.13f + 2.1f) + .35f * bands.X);
+            _midCrownMat.EmissionEnergyMultiplier = _midCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 1.13f + 2.1f));
         if (IsInstanceValid(_nearBand) && _nearCrownMat != null)
-            _nearCrownMat.EmissionEnergyMultiplier = _nearCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 0.87f + 4.2f) + .32f * bands.W);
+            _nearCrownMat.EmissionEnergyMultiplier = _nearCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 0.87f + 4.2f));
     }
 
     private void BuildHoverTraffic()
