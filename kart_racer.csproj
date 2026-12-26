@@ -2,6 +2,9 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <TargetFramework Condition=" '$(GodotTargetPlatform)' == 'android' ">net9.0</TargetFramework>
+    <!-- Prune output and vendor trees before the SDK walks default item globs.
+         Keep game sources and embedded resources outside these directories. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;work/**;timelapse/**;captures/**;scratch/**;tools/godot-mcp-runtime/node_modules/**;tools/blender-mcp/**;web/node_modules/**;experimental/**;tests/fixtures/**</DefaultItemExcludes>
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
   <!-- Off-spec experimental work kept out of the shipping build (see experimental/README.md). -->
