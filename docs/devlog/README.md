@@ -1,4 +1,4 @@
-# PAIN TAXI Â· Visual dev log
+# PAIN TAXI · Visual dev log
 
 ![Crescendo FM playing live bossa as the cab heads down the expressway at sunset](2026-12-26/expressway.webp)
 

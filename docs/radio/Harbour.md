@@ -1,8 +1,8 @@
-# Harbour Centre â€¢ PAIN TAXI radio review
+# Harbour Centre • PAIN TAXI radio review
 
-26 December 2026 Â· Godot 4.6.3 Mono Â· Windows Â· [Capture and verification steps](Cruise.md#full-shift-capture)
+26 December 2026 · Godot 4.6.3 Mono · Windows · [Capture and verification steps](Cruise.md#full-shift-capture)
 
-![The handbrake turn during the passengerâ€™s last line](harbour/turn.jpg)
+![The handbrake turn during the passenger’s last line](harbour/turn.jpg)
 
 The screenshots, audio review and benchmark results below document the development checkout. The merge keeps the existing master branch materials for pavement, building surfaces and water, so the final background shading can differ.
 
@@ -12,9 +12,9 @@ The 50.07-second movie follows the Burrard launch to Harbour Centre. The script 
 
 | Movie time | Picture and sound | What worked and what to watch |
 | --- | --- | --- |
-| 0â€“10 s | Two bars at the curb, then the approach. | Bass, soft percussion and clipped guitar leave room for the engine. The empty lane keeps the radio easy to hear, though it makes downtown feel unusually quiet. |
+| 0–10 s | Two bars at the curb, then the approach. | Bass, soft percussion and clipped guitar leave room for the engine. The empty lane keeps the radio easy to hear, though it makes downtown feel unusually quiet. |
 | [12.50 s](harbour/boarding.jpg) | Boarding at 0.30 m/s. The orchestra enters at 12.60 s. | The ticks and door sound make the transition legible. The band hands off on its next eighth note. The crossfade lasts one eighth at 96 BPM. |
-| [16.9â€“18.5 s](harbour/turn.jpg) | A real drift coincides with the last passenger line. | The voice stays intelligible. Music dips 6.5 dB and the presence cut peaks at 2.5 dB, then releases. The inside tree briefly blocks part of the chase view. Camera occluder fading would help here. |
+| [16.9–18.5 s](harbour/turn.jpg) | A real drift coincides with the last passenger line. | The voice stays intelligible. Music dips 6.5 dB and the presence cut peaks at 2.5 dB, then releases. The inside tree briefly blocks part of the chase view. Camera occluder fading would help here. |
 | 23 s | Midrange makes the shops respond while taller windows take the upper register. | The amber shops give the blue road a warmer edge. The pavement reflections read more clearly than the sky between towers. |
 | [43.57 s](harbour/payment.jpg) | $220 base and $40 for the coffee request. The seat empties at 0.29 m/s. | The payout chime marks the downbeat. Bass and shaker return before the guitar. The city keeps its earned momentum as the sound settles. |
 
@@ -30,7 +30,7 @@ A flat light layer initially obscured the shelf shadows. The final shader masks 
 
 ## Sync and music
 
-MovieWriter recorded the full game mix and picture together at 1280 Ã— 720 and 30 fps using the Dummy driver. The local player starts muted. No microphone, speaker capture or replacement soundtrack was used.
+MovieWriter recorded the full game mix and picture together at 1280 × 720 and 30 fps using the Dummy driver. The local player starts muted. No microphone, speaker capture or replacement soundtrack was used.
 
 The trace has 1,502 frames and zero reported generator skips. The verifier compares a second of the encoded mix in each third of the fare with the source waveform at the playback position used by the shaders. It avoids speech, fades and deep ducking. Positive offsets mean the audio in the movie trails the logged clock. These measurements do not include physical display or output latency, or the intentional smoothing of light envelopes.
 
@@ -48,7 +48,7 @@ The shared C# build completed with zero warnings and errors. The focused radio, 
 
 ## Rendered performance
 
-Intel Iris Xe, GL Compatibility, Windows Debug, 1280 Ã— 720, VSync disabled, Dummy audio. Both scenarios use seed 1337 with six seconds of warm-up and twenty measured seconds per pass. Times are elapsed milliseconds per frame. The highway uses the six-rival driving workload. The downtown workload exercises repeated pickup and payment transitions. These figures are independent of the fixed-rate movie.
+Intel Iris Xe, GL Compatibility, Windows Debug, 1280 × 720, VSync disabled, Dummy audio. Both scenarios use seed 1337 with six seconds of warm-up and twenty measured seconds per pass. Times are elapsed milliseconds per frame. The highway uses the six-rival driving workload. The downtown workload exercises repeated pickup and payment transitions. These figures are independent of the fixed-rate movie.
 
 | Scenario | Pass | Active rivals (min) | Frames | FPS | p95 | p99 | Worst | Over 16.67 ms |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
