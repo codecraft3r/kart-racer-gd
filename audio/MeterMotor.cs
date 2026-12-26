@@ -7,13 +7,13 @@ internal sealed class MeterMotor
     public const int Rate = 24000;
     private const float Step = 1f / Rate;
     private const float F1 = 43.65353f;
-    private const float Ab1 = 51.91309f;
+
     private static readonly int[] Scale = { 0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24 };
     private static readonly int[] BoostNotes = { 0, 3, 7, 10, 12 };
     private static readonly int[] ReleaseNotes = { 7, 12 };
 
     internal readonly record struct Input(float Speed, float Gas, float Drift, float Charge,
-        float Steering, bool Boost, bool RushHour);
+        float Steering, bool Boost, float RootHz, float Bpm);
 
     private int _gear, _driftStep;
     private float _hz = F1, _phase, _flutter, _gas, _speed, _slide, _pan, _boost, _fade;
@@ -21,9 +21,12 @@ internal sealed class MeterMotor
     private bool _boosting;
     private uint _random = 314159;
     private int _nitrousSamples;
+    private float _pass;
+    public void PassBy(bool right) => _pass = right ? 1f : -1f;
 
     // Short FM meter strikes, with a single stereo echo line shared by the exhaust and tires.
-    private readonly Vector2[] _echo = new Vector2[Rate / 3];
+    // Three sixteenths at the slowest supported tempo (50 BPM) need 900 ms.
+    private readonly Vector2[] _echo = new Vector2[Rate];
     private int _cursor, _noteIndex, _untilNote;
     private int[] _phrase;
     private float _bellPhase, _bellHz, _strike, _ring;
@@ -79,8 +82,9 @@ internal sealed class MeterMotor
 
     public void Render(Span<Vector2> frames, Input input)
     {
-        float root = input.RushHour ? Ab1 : F1;
-        int sixteenth = (int)MathF.Round(Rate * 15f / (input.RushHour ? 153f : 150f));
+        float root = input.RootHz is >= 25 and <= 75 ? input.RootHz : F1;
+        float bpm = input.Bpm is >= 50 and <= 220 ? input.Bpm : 150;
+        int sixteenth = (int)MathF.Round(Rate * 15f / bpm);
         bool boosting = input.Boost || _nitrousSamples > 0;
         _nitrousSamples = Math.Max(0, _nitrousSamples - frames.Length);
         if (boosting && !_boosting)
@@ -88,8 +92,8 @@ internal sealed class MeterMotor
         if ((!boosting && _boosting) || (_gas > 0.7f && input.Gas < 0.15f && input.Speed > 0.25f))
             _vent = 1f;
         _boosting = boosting;
-        float target = root * Ratio(TargetPitch(input.Speed, input.Gas, input.Drift, boosting));
-        bool cruising = input.Speed > 0.87f && input.Drift < 0.1f && !boosting;
+        float target = root * Ratio(TargetPitch(_speed, _gas, _slide, boosting));
+        bool cruising = _speed > 0.87f && _slide < 0.1f && !boosting;
         int driftStep = input.Charge switch { >= 0.85f => 3, >= 0.52f => 2, >= 0.23f => 1, _ => 0 };
         if (driftStep > _driftStep && input.Drift > 0.2f && !boosting && _phrase == null)
         {
@@ -145,6 +149,12 @@ internal sealed class MeterMotor
             Vector2 wet = new Vector2(halo - side, halo + side) + tail * 0.36f;
             _echo[_cursor] = new Vector2(wet.Y, wet.X);
             _cursor = (_cursor + 1) % _echo.Length;
+            // A short stereo rush on the side the rival passed.
+            float rush = (_intake - _wind) * .24f * _pass;
+            _pass *= 1f - 12f * Step;
+            if (MathF.Abs(_pass) < .001f) _pass = 0f;
+            wet.X += (_pass < 0 ? -rush : rush * .18f);
+            wet.Y += _pass > 0 ? rush : -rush * .18f;
             float dry = motor + air;
             frames[i] = new Vector2(Soften(dry + wet.X), Soften(dry + wet.Y)) * _fade;
         }

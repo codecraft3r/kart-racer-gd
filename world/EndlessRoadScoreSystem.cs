@@ -17,6 +17,7 @@ public partial class EndlessRoadScoreSystem : Node
         public Node3D Body;
         public float Gap;
         public bool Crossed;
+        public bool PassedOnRight;
         public ulong Seen;
     }
 
@@ -184,18 +185,19 @@ public partial class EndlessRoadScoreSystem : Node
             {
                 float side = Mathf.Abs(offset.X);
                 // Reject discontinuities from recovery or chunk recycling.
+                pass.PassedOnRight = offset.Dot(_kart.GlobalBasis.X) < 0;
                 pass.Crossed = side >= 1.4f && side <= 2.2f && pass.Gap - offset.Z < 2.5f;
             }
             pass.Gap = offset.Z;
             if (offset.Z > -3.25f) continue;
-            if (pass.Crossed) AwardNearMiss(mode);
+            if (pass.Crossed) AwardNearMiss(mode, pass.PassedOnRight);
             pass = default;
         }
         foreach (ref Pass pass in _passes.AsSpan())
             if (pass.Seen != tick) pass = default;
     }
 
-    private void AwardNearMiss(EndlessRoadMode mode)
+    private void AwardNearMiss(EndlessRoadMode mode, bool right)
     {
         int before = mode.Score;
         mode.AddScore(95);
@@ -203,7 +205,8 @@ public partial class EndlessRoadScoreSystem : Node
         mode.RecordNearMiss();
         if (_kart.VehicleOption == 3)
             _kart.TriggerSlipstreamPhase();
-        AudioManager.Instance?.PlayLocal(AudioManager.Cue.CollisionLight, -8.0f, 1.35f);
+        _kart.GetNodeOrNull<VehicleAudioController>("VehicleAudio")?.PassBy(right);
+        RetroNeonCabShell.Instance?.PassBy(right);
         RetroNeonCabShell.Instance?.TriggerFloatingCash($"+{mode.Score - before} NEAR MISS! +BOOST", new Color(0.0f, 0.94f, 1.0f));
         RetroNeonCabShell.Instance?.TriggerPassengerSpeech("CLOSE ONE!", new Color(1.0f, 0.9f, 0.2f));
     }

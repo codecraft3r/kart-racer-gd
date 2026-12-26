@@ -4,8 +4,37 @@ using System;
 /// <summary>Deterministic drive for the audio smoke test and optional listening preview.</summary>
 public partial class MeterMotorProbe : Node
 {
+    // Compare identical seeded drives. Subtract the dry take to isolate the rush.
+    private static bool CheckPassBy()
+    {
+        var dry = new MeterMotor();
+        var left = new MeterMotor();
+        var right = new MeterMotor();
+        var input = new MeterMotor.Input(.5f, .6f, 0, 0, 0, false, 43.65353f, 150);
+        var a = new Vector2[MeterMotor.Rate];
+        var b = new Vector2[a.Length];
+        var c = new Vector2[a.Length];
+        left.PassBy(false);
+        right.PassBy(true);
+        dry.Render(a, input);
+        left.Render(b, input);
+        right.Render(c, input);
+        double near = 0, far = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            Vector2 l = b[i] - a[i], r = c[i] - a[i];
+            near += l.X * l.X + r.Y * r.Y;
+            far += l.Y * l.Y + r.X * r.X;
+            if (i > a.Length * .75f && (l.LengthSquared() + r.LengthSquared()) > .000001f)
+                return false;
+        }
+        GD.Print($"Pass-by energy: near {near:F3}, far {far:F3}");
+        return near > .0001 && near > 4 * far;
+    }
+
     public bool CheckMotor(bool preview)
     {
+        if (!CheckPassBy()) return false;
         const int rate = MeterMotor.Rate;
         var motor = new MeterMotor();
         var frames = new Vector2[rate / 100];
@@ -33,7 +62,7 @@ public partial class MeterMotorProbe : Node
             if (tick == 1010) motor.FireNitrous();
             float charge = tick < 480 ? Math.Clamp((t - 3.15f) / 1.8f, 0f, 1f) : 0f;
             motor.Render(frames, new MeterMotor.Input(speed, gas, drift, charge, -1f,
-                t is >= 5.6f and < 6.5f, t >= 8f));
+                t is >= 5.6f and < 6.5f, t >= 8f ? 51.91309f : 43.65353f, t >= 8f ? 153 : 150));
 
             float expected = tick switch { 50 => 43.65f, 640 => 174.61f, 690 => 130.81f, 1080 => 207.65f, _ => 0f };
             if (expected > 0f && Math.Abs(motor.Frequency - expected) > 0.5f)

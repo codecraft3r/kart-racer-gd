@@ -22,10 +22,11 @@ void fragment() {
 	vec2 q = abs(local);
 	vec2 delta = max(q - vec2(.54,1.18), vec2(0.));
 	float radius = length(delta);
-	float shadow = 1. - smoothstep(.04, .55, radius);
+	float shadow = 1. - smoothstep(.02, .62, radius);
+	float tread = (1. - smoothstep(.0, .18, radius)) * (smoothstep(.34, .54, q.x) * (1. - smoothstep(.13, .35, abs(q.y - .89))));
 	vec3 rough = texture(road_grain, asphalt * vec2(.095, .26)).rgb;
 	float wet = clamp(.36 + rough.r + (rough.g - .5) * .92, .20, 1.);
-	float ground = (1. - smoothstep(.16, .75, radius)) * smoothstep(.04, .28, radius);
+	float ground = (1. - smoothstep(.14, .78, radius)) * smoothstep(.03, .24, radius);
 	// Two broken columns trail the lenses. Under braking they extend towards the camera.
 	float rear = -local.y - 1.35;
 	float dx = (q.x - .65 + (rough.r - .5) * .085);
@@ -34,8 +35,8 @@ void fragment() {
 	float pool = wet * ground * tube.a * (.62 + .18 * lamps.z);
 	float red = tail * stripe * wet * (.60 + .74 * lamps.x);
 	float jet = lamps.y * tail * (1. - smoothstep(.04, .42, q.x)) * wet;
-	float opacity = clamp(shadow * .985 + pool + red + jet, .0, .98);
+	float opacity = clamp(shadow * 1.08 + tread * .34 + pool + red + jet, .0, .99);
 	vec3 light = tube.rgb * pool + vec3(1.36,.020,.10) * red + vec3(.22,.74,1.05) * jet;
-	ALBEDO = (vec3(.006,.005,.028) * shadow + light) / max(.01,opacity);
+	ALBEDO = (vec3(.004,.004,.018) * (shadow + tread * .55) + light) / max(.01,opacity);
 	ALPHA = opacity * contact;
 }

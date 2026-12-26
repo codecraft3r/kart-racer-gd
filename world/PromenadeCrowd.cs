@@ -62,6 +62,7 @@ internal static class PromenadeCrowd
     /// <summary>Reduced-motion hook; safe to call before the material exists.</summary>
     internal static void SetMotion(bool reduced)
     {
+        CrowdBody.SetMotion(reduced);
         _motionSet = true;
         _reducedMotion = reduced;
         _material?.SetShaderParameter("motion", reduced ? 0f : 1f);

@@ -52,6 +52,19 @@ public partial class RecordRecoveryProbe : RefCounted
                 && damaged.CabUpgrades[2] == 0, "current save normalizes ranks and currency without dropping valid upgrades");
             Check(damaged.DailyCityBestBySeed != null && damaged.EquippedCosmeticsByCab != null,
                 "missing maps in a current save are initialized");
+            string blocked = file + "." + System.Environment.ProcessId + ".tmp";
+            Directory.CreateDirectory(blocked);
+            Check(!RunRecordManager.AwardProgression(12, 7, 0, 0, out var result)
+                && result.Equals(default(ProgressionRules.RunProgressionSummary)), "failed reward is not announced");
+            Check(RunRecordManager.HasPendingReward, "unsaved progress is retained");
+            var rejected = RunRecordManager.Load();
+            rejected.Scrap = 999;
+            Check(!RunRecordManager.TrySave(rejected), "unsaved shop change rejected");
+            Directory.Delete(blocked);
+            RunRecordManager.RetryPendingReward();
+            RunRecordManager.RetryPendingReward();
+            Check(!RunRecordManager.HasPendingReward && RunRecordManager.Load().Scrap == 7,
+                "retry persists the original reward exactly once without rejected changes");
             Check(Directory.GetFiles(HarnessProfile.DirectoryPath, "*.tmp").Length == 0, "no save scratch files remain");
         }
         catch (Exception ex)

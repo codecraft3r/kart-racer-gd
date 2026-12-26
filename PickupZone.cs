@@ -19,6 +19,7 @@ public partial class PickupZone : Area3D
     private readonly Dictionary<int, float> _boardingTimers = new();
     private CollisionShape3D _collisionShape;
     private Node3D _visual;
+    private int _appearance;
     private readonly List<PassengerActor> _passengers = new();
     private readonly List<StandardMaterial3D> _markerMaterials = new();
     private OmniLight3D _markerLight;
@@ -98,14 +99,14 @@ public partial class PickupZone : Area3D
             GameManager.CustomerDistance.Moderate => "MID",
             _ => "NEAR"
         };
-        string archetypeBadge = IsGolden ? "★ GOLDEN FARE" : IsRescuedFare
-            ? "★ RESCUED FARE"
+        string archetypeBadge = IsGolden ? "★ GOLDEN PICKUP" : IsRescuedFare
+            ? "★ RESCUED PICKUP"
             : Archetype switch
             {
-                GameManager.CustomerArchetype.VIP => "★ VIP",
-                GameManager.CustomerArchetype.ThrillSeeker => "⚡ THRILL",
-                GameManager.CustomerArchetype.Commuter => $"👥 GROUP ({GroupSize})",
-                _ => "FARE"
+                GameManager.CustomerArchetype.VIP => "★ VIP PICKUP",
+                GameManager.CustomerArchetype.ThrillSeeker => "⚡ THRILL PICKUP",
+                GameManager.CustomerArchetype.Commuter => $"👥 GROUP PICKUP ({GroupSize})",
+                _ => "PICKUP"
             };
         string subBadge = IsGolden ? $"2x CASH • {distanceBadge}" : IsRescuedFare ? $"{wealthSymbols} • 1.25x" : $"{wealthSymbols} • {distanceBadge}";
         // A permit improves earnings. It does not block pickup.
@@ -115,22 +116,23 @@ public partial class PickupZone : Area3D
             Text = $"{archetypeBadge}\n{subBadge}",
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             NoDepthTest = true,
-            FontSize = 32,
-            PixelSize = 0.020f,
+            FontSize = 34,
+            PixelSize = 0.021f,
             Modulate = _markerColor,
-            OutlineModulate = Colors.Black,
-            OutlineSize = 8,
+            OutlineModulate = new Color(0.05f, 0.02f, 0.06f, 0.95f),
+            OutlineSize = 10,
             Position = new Vector3(0.0f, 5.2f, 0.0f)
         };
         _visual.AddChild(_fareLabel);
 
         // Visible customers turn the abstract pickup ring into a readable curbside scene.
+        _appearance = (Mathf.RoundToInt(Position.X * 193 + Position.Z * 317 + LoadTime * 1000) & 0x7fffff) + 1;
         for (int index = 0; index < GroupSize; index++)
         {
             float angle = Mathf.Pi * 0.25f + index * 0.72f;
             var passenger = new PassengerActor { Name = $"WaitingPassenger{index}", Position = new Vector3(Mathf.Cos(angle) * 3.1f, 0.05f, Mathf.Sin(angle) * 3.1f) };
             AddChild(passenger);
-            passenger.Build(zoneColor, index == 0 ? "HAIL" : "", index * 0.8f);
+            passenger.Build(zoneColor, index == 0 ? "HAIL" : "", index * 0.8f, _appearance + index);
             _passengers.Add(passenger);
         }
 
@@ -303,6 +305,7 @@ public partial class PickupZone : Area3D
         QueueFree();
         var data = new GameManager.CustomerData
         {
+            Appearance = _appearance,
             Distance = Distance,
             Wealth = Wealth,
             Archetype = Archetype,

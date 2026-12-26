@@ -56,6 +56,15 @@ func _run() -> void:
 		return
 
 	_check(shell.find_child("ChopShopButton", true, false) != null, "ChopShopButton present")
+	# A directory at the atomic temp path reliably simulates a denied write.
+	var blocked := records_file_path + "." + str(OS.get_process_id()) + ".tmp"
+	var before := FileAccess.get_file_as_string(records_file_path)
+	_check(DirAccess.make_dir_absolute(blocked) == OK, "block temp write")
+	_check(not bool(shell.call("TryCraftWeapon", "oil_slick")), "denied write rejects crafting")
+	_check(FileAccess.get_file_as_string(records_file_path) == before, "failed craft leaves balance untouched")
+	var feedback := shell.find_child("ChopShopFeedbackLabel", true, false) as Label
+	_check(feedback != null and feedback.visible, "failed craft shows feedback")
+	_check(DirAccess.remove_absolute(blocked) == OK, "unblock temp write")
 	_check(bool(shell.call("TryCraftWeapon", "oil_slick")), "Craft oil_slick Mk.I")
 	_check(bool(shell.call("TryCraftWeapon", "emp_horn")), "Craft emp_horn Mk.I")
 	_check(bool(shell.call("TryCraftWeapon", "side_flak")), "Craft side_flak Mk.I")

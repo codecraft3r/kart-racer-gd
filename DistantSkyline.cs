@@ -18,6 +18,7 @@ public partial class DistantSkyline : Node3D
     [Export] public int HoverTrafficCount { get; set; } = 24;
 
     private Camera3D _camera;
+    private bool _cityFraming;
     private Node3D _farBand;
     private Node3D _midBand;
     private Node3D _nearBand;
@@ -283,10 +284,22 @@ public partial class DistantSkyline : Node3D
         }
         else if (Position != Vector3.Zero)
             Position = Vector3.Zero;
-        _farBand.Position = cameraPlanar * FarParallax;
-        _midBand.Position = cameraPlanar * MidParallax;
-        _nearBand.Position = cameraPlanar * NearParallax;
-        _trafficBand.Position = cameraPlanar * MidParallax;
+        // Vancouver extends far beyond the old 158 m tower ring. Limit
+        // relative travel so a decorative tower cannot enter the street.
+        bool city = TrackBuilder.Instance?.VancouverRoadsMap != null && _highway?.Visible != true;
+        if (city != _cityFraming)
+        {
+            // Frame the sunset along Burrard. Restore the original gap on the expressway.
+            _cityFraming = city;
+            _farBand.Rotation = _midBand.Rotation = _nearBand.Rotation =
+                Vector3.Up * (city ? -.60f : 0f);
+        }
+        Vector3 offset = city ? cameraPlanar.LimitLength(56f) : cameraPlanar;
+        Vector3 anchor = cameraPlanar - offset;
+        _farBand.Position = anchor + offset * FarParallax;
+        _midBand.Position = anchor + offset * MidParallax;
+        _nearBand.Position = anchor + offset * NearParallax;
+        _trafficBand.Position = _midBand.Position;
         PulseCrowns();
         DriftTraffic((float)delta);
     }
@@ -466,12 +479,13 @@ public partial class DistantSkyline : Node3D
         if (BeaconPulseSpeed <= 0f)
             return;
         float t = _elapsed * BeaconPulseSpeed;
+        var bands = AudioManager.Instance?.LightBands ?? Vector4.Zero;
         if (IsInstanceValid(_farBand) && _farCrownMat != null)
-            _farCrownMat.EmissionEnergyMultiplier = _farCrownBase * (0.86f + 0.14f * Mathf.Sin(t));
+            _farCrownMat.EmissionEnergyMultiplier = _farCrownBase * (0.86f + 0.14f * Mathf.Sin(t) + .48f * bands.Y);
         if (IsInstanceValid(_midBand) && _midCrownMat != null)
-            _midCrownMat.EmissionEnergyMultiplier = _midCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 1.13f + 2.1f));
+            _midCrownMat.EmissionEnergyMultiplier = _midCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 1.13f + 2.1f) + .35f * bands.X);
         if (IsInstanceValid(_nearBand) && _nearCrownMat != null)
-            _nearCrownMat.EmissionEnergyMultiplier = _nearCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 0.87f + 4.2f));
+            _nearCrownMat.EmissionEnergyMultiplier = _nearCrownBase * (0.86f + 0.14f * Mathf.Sin(t * 0.87f + 4.2f) + .32f * bands.W);
     }
 
     private void BuildHoverTraffic()

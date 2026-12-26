@@ -102,16 +102,21 @@ void fragment() {
 	vec3 sky = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
 	float fresnel = 1. - clamp(dot(NORMAL,VIEW), 0., 1.);
 	float edge = fresnel*fresnel*fresnel;
+	float rim = edge * edge;
 	float sun = clamp(dot(N,vec3(-.41,.77,.48)),0.,1.);
 	float up = clamp(.5 + .5*N.y,0.,1.);
 	float lamp = smoothstep(.89,.99,abs(dot(sky,vec3(.34,.81,.47))));
 	float line = 1.-smoothstep(.02,.093,abs(sky.y-.27+sky.x*.09));
-	vec3 ground = vec3(.09,.065,.18);
-	vec3 dusk = mix(vec3(.88,.31,.25),vec3(.21,.39,.72),smoothstep(.04,.63,sky.y));
-	vec3 env = mix(ground,dusk,smoothstep(-.13,.065,sky.y));
+	vec3 ground = vec3(.085,.058,.16);
+	vec3 haze = mix(vec3(1.05,.48,.28), vec3(.72,.34,.42), smoothstep(-.02,.18,sky.y));
+	vec3 dusk = mix(haze, vec3(.16,.34,.78), smoothstep(.10,.72,sky.y));
+	vec3 zenith = mix(dusk, vec3(.08,.16,.46), smoothstep(.55,1.0,sky.y));
+	vec3 env = mix(ground, zenith, smoothstep(-.16,.06,sky.y));
 	vec3 ribbon = line*vec3(.88,.86,1.) + lamp*vec3(.80,.96,1.);
 	float fill = .42 + .34*up + .26*sun;
 	float ao = .72 + .28*smoothstep(-.18,.24,pos.y);
+	float rail = 1. - .14 * (1.-wheel) * (1.-smoothstep(.14,.26,abs(abs(pos.x)-.30))) * smoothstep(-.14,.02,pos.y) * (1.-smoothstep(.02,.30,pos.y));
+	ao *= rail;
 	// Warm sunset key over a cool sky fill. Kept near neutral so every
 	// custom coach colour still reads as itself at chase distance.
 	vec3 key = mix(vec3(.95,.98,1.03), vec3(1.03,.99,.94), sun*.6);
@@ -119,11 +124,11 @@ void fragment() {
 	// Enamel clearcoat stays restrained; the horizon streak keeps the
 	// paint glossy instead of chalky when the car is small on screen.
 	float horizon = 1. - smoothstep(.012,.12,abs(sky.y - .035));
-	col += surface.x * (env*(.105+.42*edge) + ribbon*.22 + vec3(.030,.052,.105)*edge
-		+ vec3(.34,.14,.055)*horizon*(.22+.24*edge));
+	col += surface.x * (env*(.12+.52*edge) + ribbon*.24 + vec3(.042,.068,.135)*edge
+		+ vec3(.18,.22,.32)*rim + vec3(.34,.14,.055)*horizon*(.24+.30*edge));
 	// Chrome swings darker to brighter than enamel so the two materials
 	// separate by contrast, not just by hue.
-	vec3 chrome = base * (.22 + .85*env + ribbon*.50) + env*.15;
+	vec3 chrome = base * (.22 + .85*env + ribbon*.50) + env*.15 + vec3(.10,.12,.16)*rim;
 	col = mix(col, chrome, surface.z);
 	vec3 glass = vec3(.022,.050,.120) + env*(.25+.40*edge) + ribbon*.23;
 	// Reflected sunset band plus a cool roof wash keep the windows legible

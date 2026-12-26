@@ -20,13 +20,15 @@ internal partial class MenuCab : TextureRect
     private float _orbit;
     private List<Vector3> _framePoints;
     private bool _inspectDamage;
+    private Tween _turnTween;
 
     public override void _GuiInput(InputEvent input)
     {
         if (!CloseUp || _viewport == null) return;
         if (input is InputEventMouseMotion motion && motion.ButtonMask.HasFlag(MouseButtonMask.Left))
         {
-            Turn(-motion.Relative.X * .009f);
+            _turnTween?.Kill();
+            SetOrbit(_orbit - motion.Relative.X * .009f);
             AcceptEvent();
         }
     }
@@ -34,7 +36,17 @@ internal partial class MenuCab : TextureRect
     public void Turn(float angle)
     {
         if (_framePoints == null || _viewport == null) return;
-        _orbit = Mathf.PosMod(_orbit + angle, Mathf.Tau);
+        float target = _orbit + angle;
+        _turnTween?.Kill();
+        if (AccessibilitySettings.ReducedMotion) { SetOrbit(target); return; }
+        _turnTween = CreateTween();
+        _turnTween.TweenMethod(Callable.From<float>(SetOrbit), _orbit, target, 0.12f).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
+    }
+
+    private void SetOrbit(float value)
+    {
+        if (_viewport == null || _framePoints == null) return;
+        _orbit = Mathf.PosMod(value, Mathf.Tau);
         FrameVehicle(_framePoints);
         _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
@@ -58,6 +70,8 @@ internal partial class MenuCab : TextureRect
     public void ReleasePreview()
     {
         if (_viewport == null) return;
+        _turnTween?.Kill();
+        _turnTween = null;
         Texture = null;
         _viewport.QueueFree();
         _viewport = null;
@@ -114,9 +128,13 @@ internal partial class MenuCab : TextureRect
         _paint = kart.CrownPaintIndex;
         _sign = kart.CrownRoofSignVisible;
         _framePoints = bounds;
+        _turnTween?.Kill();
+        _orbit = AccessibilitySettings.ReducedMotion || !CloseUp ? 0f : -0.18f;
         FrameVehicle(bounds);
         Texture = _viewport.GetTexture();
-        _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        if (!CloseUp || AccessibilitySettings.ReducedMotion) { _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once; return; }
+        _turnTween = CreateTween();
+        _turnTween.TweenMethod(Callable.From<float>(SetOrbit), _orbit, 0f, 0.22f).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
     }
 
     private void BuildStage()

@@ -3,12 +3,15 @@ using System;
 
 /// <summary>
 /// Animated, multi-layered loading screen using optimized PAIN TAXI key-art layers
-/// and real asynchronous scene loading into <c>res://default_3d.tscn</c>.
+/// and real asynchronous scene loading into <c>res://downtown_vancouver.tscn</c>.
 /// </summary>
 public partial class LoadingScreen : Control
 {
-    private const string TargetScenePath = "res://downtown_vancouver.tscn";
+    private const string DefaultTargetScenePath = "res://downtown_vancouver.tscn";
     private const string SettingsPath = "user://pain_taxi_settings.cfg";
+
+    /// <summary>Scene to load after the loading screen. Exposed for deterministic tests.</summary>
+    public string TargetScenePath { get; set; } = DefaultTargetScenePath;
     private const float LogicalWidth = 1920.0f;
     private const float LogicalHeight = 1080.0f;
     private const float MinDisplaySeconds = 1.65f;
@@ -67,6 +70,13 @@ public partial class LoadingScreen : Control
     private int _lastStageIndex = -1;
     private PackedScene _loadedScene;
 
+    private PanelContainer _errorPanel;
+    private Label _errorLabel;
+    private Button _retryButton;
+    private Button _quitButton;
+    private bool _terminalError;
+    private string _terminalErrorMessage = string.Empty;
+
     public override void _Ready()
     {
         ProcessMode = ProcessModeEnum.Always;
@@ -101,7 +111,7 @@ public partial class LoadingScreen : Control
 
     public override void _Input(InputEvent @event)
     {
-        if (!_allowSkip || _transitioning || !_sceneReady)
+        if (_terminalError || !_allowSkip || _transitioning || !_sceneReady)
             return;
 
         bool skipPressed = @event is InputEventKey key && key.Pressed && !key.Echo
@@ -115,9 +125,24 @@ public partial class LoadingScreen : Control
     public override void _Process(double delta)
     {
         float dt = (float)Math.Clamp(delta, 0.0, 0.1);
+
+        if (_terminalError)
+        {
+            if (!_isHeadless)
+                UpdateAnimations(dt);
+            return;
+        }
+
         _elapsed += dt;
 
         PollThreadedLoad();
+
+        if (_terminalError)
+        {
+            if (!_isHeadless)
+                UpdateAnimations(dt);
+            return;
+        }
 
         float minWaitSatisfied = _isHeadless ? 1.0f : Mathf.Clamp(_elapsed / MinDisplaySeconds, 0.0f, 1.0f);
         float desiredProgress = _sceneReady
@@ -128,6 +153,21 @@ public partial class LoadingScreen : Control
         _displayProgress = _isHeadless && _sceneReady
             ? 1.0f
             : Mathf.Lerp(_displayProgress, Math.Max(_displayProgress, desiredProgress), 1.0f - Mathf.Exp(-lerpRate * dt));
+
+        // A command-line client may connect before the host seed arrives.
+        // Only MultiplayerManager can select the scene in that interval.
+        if (MultiplayerManager.Instance?.State is MultiplayerManager.ConnectionState.Connecting
+            or MultiplayerManager.ConnectionState.InMatch or MultiplayerManager.ConnectionState.Hosting)
+        {
+            _allowSkip = false;
+            if (_elapsed > 25f)
+            {
+                MultiplayerManager.Instance.Disconnect();
+                ShowTerminalError("Connection timed out. Retry to open the solo menu.",
+                    "LoadingScreen: multiplayer scene handoff timed out.");
+            }
+            return;
+        }
 
         if (_sceneReady && (_isHeadless || (_elapsed >= MinDisplaySeconds && _displayProgress >= 0.992f)))
         {
@@ -164,6 +204,12 @@ public partial class LoadingScreen : Control
 
     private void BeginSceneLoad()
     {
+        if (!ResourceLoader.Exists(TargetScenePath))
+        {
+            ShowTerminalError("Couldn't load the city. Check the game files and retry.",
+                $"LoadingScreen: missing scene {TargetScenePath}.");
+            return;
+        }
         Error err = ResourceLoader.LoadThreadedRequest(TargetScenePath, string.Empty, false);
         _threadedRequested = err == Error.Ok;
         if (!_threadedRequested)
@@ -172,6 +218,10 @@ public partial class LoadingScreen : Control
             _loadedScene = ResourceLoader.Load<PackedScene>(TargetScenePath);
             _sceneReady = _loadedScene != null;
             _targetProgress = _sceneReady ? 1.0f : 0.0f;
+            if (!_sceneReady)
+                ShowTerminalError(
+                    $"Couldn't load \"{TargetScenePath}\".\nThe game files may be missing or damaged.",
+                    $"LoadingScreen: direct load fallback failed for '{TargetScenePath}' after threaded request error {err}.");
         }
     }
 
@@ -196,7 +246,11 @@ public partial class LoadingScreen : Control
             _threadedRequested = false;
             _loadedScene = ResourceLoader.LoadThreadedGet(TargetScenePath) as PackedScene;
             _sceneReady = _loadedScene != null;
-            _targetProgress = 1.0f;
+            _targetProgress = _sceneReady ? 1.0f : 0.0f;
+            if (!_sceneReady)
+                ShowTerminalError(
+                    $"Couldn't load \"{TargetScenePath}\".\nThe loaded resource was not a usable scene.",
+                    $"LoadingScreen: threaded load completed but resource was not a PackedScene: '{TargetScenePath}'.");
         }
         else if (status == ResourceLoader.ThreadLoadStatus.Failed || status == ResourceLoader.ThreadLoadStatus.InvalidResource)
         {
@@ -205,12 +259,27 @@ public partial class LoadingScreen : Control
             _loadedScene = ResourceLoader.Load<PackedScene>(TargetScenePath);
             _sceneReady = _loadedScene != null;
             _targetProgress = _sceneReady ? 1.0f : 0.0f;
+            if (!_sceneReady)
+                ShowTerminalError(
+                    $"Couldn't load \"{TargetScenePath}\".\nThe game files may be missing or damaged.",
+                    $"LoadingScreen: threaded load {status} and direct fallback failed for '{TargetScenePath}'.");
+        }
+        else
+        {
+            // Unexpected status (e.g. Unloaded after request). Treat as terminal to avoid an invisible hang.
+            _threadedRequested = false;
+            _loadedScene = null;
+            _sceneReady = false;
+            _targetProgress = 0.0f;
+            ShowTerminalError(
+                $"Couldn't load \"{TargetScenePath}\".\nAn unexpected loading error occurred.",
+                $"LoadingScreen: unexpected threaded load status {status} for '{TargetScenePath}'.");
         }
     }
 
     private void BeginTransition()
     {
-        if (_transitioning || _loadedScene == null)
+        if (_terminalError || _transitioning || _loadedScene == null)
             return;
 
         _transitioning = true;
@@ -224,10 +293,19 @@ public partial class LoadingScreen : Control
             return;
 
         PackedScene next = _loadedScene;
-        _loadedScene = null;
         Error err = GetTree().ChangeSceneToPacked(next);
         if (err != Error.Ok)
-            GD.PushError($"LoadingScreen: failed to switch to {TargetScenePath}: {err}");
+        {
+            // Keep _loadedScene so Retry can re-attempt the transition without reloading.
+            _transitioning = false;
+            _fadeElapsed = 0.0f;
+            ShowTerminalError(
+                $"Couldn't start \"{TargetScenePath}\".\nThe scene loaded but could not be opened.",
+                $"LoadingScreen: failed to switch to '{TargetScenePath}': {err}");
+            return;
+        }
+
+        _loadedScene = null;
     }
 
     private void BuildSceneTree()
@@ -303,7 +381,6 @@ void fragment() {
 
         // Cracked amber TAXI roof sign hovering lower-left with faulty-wiring amber glow.
         _signHalo = MakeRadialGlow("SignHalo", new Vector2(420, 680), new Vector2(480, 290), new Color(1.0f, 0.596f, 0.094f, 0.30f));
-        _signHalo.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         _stage.AddChild(_signHalo);
 
         Texture2D signTex = LoadTex("res://assets/loading/taxi_sign.webp");
@@ -313,7 +390,6 @@ void fragment() {
 
         // Warm backing glow + riveted flaming metallic 3D PAIN TAXI logo (upper-left).
         _logoHalo = MakeRadialGlow("LogoHalo", new Vector2(455, 325), new Vector2(820, 500), new Color(1.0f, 0.38f, 0.07f, 0.24f));
-        _logoHalo.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         _stage.AddChild(_logoHalo);
 
         Texture2D logoTex = LoadTex("res://assets/loading/logo.webp");
@@ -335,7 +411,7 @@ void fragment() {
         _frameRect.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_frameRect);
 
-        // Smooth fade-out curtain into default_3d.tscn.
+        // Smooth fade-out curtain into downtown_vancouver.tscn.
         _fadeOverlay = new ColorRect
         {
             Name = "FadeOverlay",
@@ -344,6 +420,95 @@ void fragment() {
         };
         _fadeOverlay.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_fadeOverlay);
+
+        BuildErrorUi();
+    }
+
+    private void BuildErrorUi()
+    {
+        _errorPanel = new PanelContainer
+        {
+            Name = "ErrorPanel",
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Stop,
+            ProcessMode = ProcessModeEnum.Always
+        };
+        _errorPanel.SetAnchorsPreset(LayoutPreset.Center);
+        _errorPanel.GrowHorizontal = GrowDirection.Both;
+        _errorPanel.GrowVertical = GrowDirection.Both;
+        _errorPanel.CustomMinimumSize = new Vector2(760, 0);
+
+        var style = new StyleBoxFlat
+        {
+            BgColor = new Color(0.07f, 0.04f, 0.08f, 0.96f),
+            BorderColor = new Color(1.0f, 0.35f, 0.2f, 0.95f),
+            CornerRadiusTopLeft = 8,
+            CornerRadiusTopRight = 8,
+            CornerRadiusBottomLeft = 8,
+            CornerRadiusBottomRight = 8,
+            ContentMarginLeft = 28,
+            ContentMarginRight = 28,
+            ContentMarginTop = 24,
+            ContentMarginBottom = 24
+        };
+        style.BorderWidthLeft = 3;
+        style.BorderWidthTop = 3;
+        style.BorderWidthRight = 3;
+        style.BorderWidthBottom = 3;
+        _errorPanel.AddThemeStyleboxOverride("panel", style);
+
+        var vbox = new VBoxContainer { Name = "ErrorVBox" };
+        vbox.AddThemeConstantOverride("separation", 16);
+        _errorPanel.AddChild(vbox);
+
+        var title = MakeLabel("LOAD ERROR", _fontOrbitron, 34, new Color("ff6a4d"), HorizontalAlignment.Center);
+        title.Name = "ErrorTitle";
+        title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        vbox.AddChild(title);
+
+        _errorLabel = MakeLabel(string.Empty, _fontBody, 30, new Color(0.96f, 0.92f, 0.86f, 1.0f), HorizontalAlignment.Center);
+        _errorLabel.Name = "ErrorMessage";
+        _errorLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _errorLabel.CustomMinimumSize = new Vector2(700, 0);
+        _errorLabel.AccessibilityName = "Loading error message";
+        _errorLabel.AccessibilityLive = DisplayServer.AccessibilityLiveMode.Assertive;
+        vbox.AddChild(_errorLabel);
+
+        var buttonRow = new HBoxContainer { Name = "ErrorActions", Alignment = BoxContainer.AlignmentMode.Center };
+        buttonRow.AddThemeConstantOverride("separation", 18);
+        vbox.AddChild(buttonRow);
+
+        _retryButton = MakeErrorButton("RetryButton", "RETRY");
+        _retryButton.Pressed += OnRetryPressed;
+        buttonRow.AddChild(_retryButton);
+
+        _quitButton = MakeErrorButton("QuitButton", "QUIT");
+        _quitButton.Pressed += OnQuitPressed;
+        buttonRow.AddChild(_quitButton);
+
+        AddChild(_errorPanel);
+    }
+
+    private Button MakeErrorButton(string name, string text)
+    {
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            CustomMinimumSize = new Vector2(180, 52),
+            FocusMode = FocusModeEnum.All,
+            MouseFilter = MouseFilterEnum.Stop,
+            ProcessMode = ProcessModeEnum.Always
+        };
+        if (_fontOrbitron != null)
+            button.AddThemeFontOverride("font", _fontOrbitron);
+        button.AddThemeFontSizeOverride("font_size", 24);
+        button.AddThemeColorOverride("font_color", new Color("fff2d0"));
+        button.AddThemeColorOverride("font_focus_color", new Color("fff2d0"));
+        button.AddThemeColorOverride("font_hover_color", new Color("fff2d0"));
+        button.AddThemeColorOverride("font_pressed_color", new Color("1a1208"));
+        button.AccessibilityName = text;
+        return button;
     }
 
     private void BuildLoadingBar()
@@ -369,7 +534,7 @@ void fragment() {
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             Size = new Vector2(BarWidth, BarHeight),
-            Modulate = new Color(0.32f, 0.31f, 0.35f, 1.0f),
+            Modulate = new Color("443659"),
             MouseFilter = MouseFilterEnum.Ignore
         };
         _barContainer.AddChild(dimTrack);
@@ -397,7 +562,6 @@ void fragment() {
 
         // Glowing amber plasma seam gliding across the leading edge of the reveal.
         _barEdgeFlare = MakeRadialGlow("BarEdgeFlare", new Vector2(0, BarHeight * 0.5f), new Vector2(64, BarHeight * 0.92f), new Color(1.0f, 0.80f, 0.24f, 0.85f));
-        _barEdgeFlare.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         _barContainer.AddChild(_barEdgeFlare);
 
         // Crisp dispatch status & percentage strip neatly above the checkered metal bar.
@@ -407,13 +571,13 @@ void fragment() {
         _statusLabel.Size = new Vector2(640.0f, 36.0f);
         _stage.AddChild(_statusLabel);
 
-        _percentLabel = MakeLabel("0%", _fontOrbitron, 24, new Color("fff6d6"), HorizontalAlignment.Right);
+        _percentLabel = MakeLabel("0%", _fontOrbitron, 24, new Color("79f5fa"), HorizontalAlignment.Right);
         _percentLabel.Name = "PercentLabel";
         _percentLabel.Position = new Vector2(barLeft + BarWidth - 204.0f, barTop - 32.0f);
         _percentLabel.Size = new Vector2(160.0f, 36.0f);
         _stage.AddChild(_percentLabel);
 
-        _hintLabel = MakeLabel("ARMORED NIGHT DISPATCH", _fontBody, 24, new Color(0.86f, 0.80f, 0.68f, 0.72f), HorizontalAlignment.Center);
+        _hintLabel = MakeLabel("ARMORED NIGHT DISPATCH", _fontBody, 24, new Color("f2efff"), HorizontalAlignment.Center);
         _hintLabel.Name = "HintLabel";
         _hintLabel.Position = new Vector2(barLeft, barTop + BarHeight - 8.0f);
         _hintLabel.Size = new Vector2(BarWidth, 32.0f);
@@ -588,12 +752,8 @@ void fragment() {
 
     private static FontFile LoadDynamicFont(string path)
     {
-        if (!ResourceLoader.Exists(path))
-            return null;
-
-        FontFile font = new();
-        Error err = font.LoadDynamicFont(path);
-        return err == Error.Ok ? font : null;
+        // The PCK stores imported font resources, not the source TTF bytes.
+        return ResourceLoader.Load<FontFile>(path);
     }
 
     private static Texture2D LoadTex(string path)
@@ -642,7 +802,7 @@ uniform vec4 glow_color : source_color = vec4(1.0, 0.5, 0.1, 0.5);
 void fragment() {
     float d = length((UV - vec2(0.5)) * 2.0);
     float a = pow(clamp(1.0 - d, 0.0, 1.0), 2.1);
-    COLOR = vec4(glow_color.rgb, glow_color.a * a);
+    COLOR *= vec4(glow_color.rgb, glow_color.a * a);
 }"
             }
         };
@@ -677,6 +837,94 @@ void fragment() {
         label.AddThemeColorOverride("font_outline_color", new Color("090713"));
         label.AddThemeConstantOverride("outline_size", 5);
         return label;
+    }
+
+    private void ShowTerminalError(string userMessage, string logDetail)
+    {
+        if (_terminalError && _terminalErrorMessage == userMessage)
+            return;
+
+        _terminalError = true;
+        _terminalErrorMessage = userMessage;
+        _transitioning = false;
+        _allowSkip = false;
+
+        GD.PushWarning(logDetail);
+
+        if (_statusLabel != null)
+            _statusLabel.Text = "DISPATCH FAILED";
+        if (_percentLabel != null)
+            _percentLabel.Text = $"{Mathf.Clamp(Mathf.RoundToInt(_displayProgress * 100.0f), 0, 100)}%";
+        if (_hintLabel != null)
+            _hintLabel.Text = "SELECT RETRY OR QUIT";
+
+        if (_errorLabel != null)
+            _errorLabel.Text = userMessage;
+        if (_errorPanel != null)
+            _errorPanel.Visible = true;
+
+        // Fade back to transparent so the error is readable if a transition fade was in progress.
+        if (_fadeOverlay != null)
+            _fadeOverlay.Color = new Color(0.027f, 0.020f, 0.055f, 0.0f);
+
+        // Make the actionable control the default focus for keyboard/gamepad/screen-reader users.
+        _retryButton?.GrabFocus();
+    }
+
+    private void ClearTerminalError()
+    {
+        _terminalError = false;
+        _terminalErrorMessage = string.Empty;
+        if (_errorPanel != null)
+            _errorPanel.Visible = false;
+        if (_hintLabel != null)
+            _hintLabel.Text = "ARMORED NIGHT DISPATCH";
+    }
+
+    private void OnRetryPressed()
+    {
+        if (!_terminalError)
+            return;
+
+        // If a packed scene was already loaded, retry the transition directly.
+        if (_loadedScene != null)
+        {
+            ClearTerminalError();
+            _transitioning = false;
+            _fadeElapsed = 0.0f;
+            _allowSkip = true;
+            _displayProgress = 1.0f;
+            UpdateProgressVisuals();
+            BeginTransition();
+            return;
+        }
+
+        RetryLoad();
+    }
+
+    private void RetryLoad()
+    {
+        ClearTerminalError();
+        _threadedRequested = false;
+        _sceneReady = false;
+        _transitioning = false;
+        _allowSkip = false;
+        _elapsed = 0.0f;
+        _fadeElapsed = 0.0f;
+        _targetProgress = 0.0f;
+        _displayProgress = 0.0f;
+        _lastPercent = -1;
+        _lastStageIndex = -1;
+        _loadedScene = null;
+        _loadProgress.Clear();
+        UpdateProgressVisuals();
+        BeginSceneLoad();
+    }
+
+    private void OnQuitPressed()
+    {
+        GD.Print("LoadingScreen: user requested quit from terminal error.");
+        GetTree()?.Quit(1);
     }
 
     private static bool ReadReducedMotionSetting()

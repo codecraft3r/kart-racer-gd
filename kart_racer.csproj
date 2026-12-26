@@ -4,8 +4,15 @@
     <TargetFramework Condition=" '$(GodotTargetPlatform)' == 'android' ">net9.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
+  <!-- Precompile the Windows release to reduce first-use managed compilation during driving. -->
+  <PropertyGroup Condition=" '$(Configuration)' == 'ExportRelease' and '$(RuntimeIdentifier)' == 'win-x64' ">
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
   <!-- Off-spec experimental work kept out of the shipping build (see experimental/README.md). -->
   <ItemGroup>
+    <Compile Remove="tools/FareVoice/**/*.cs" />
+    <ProjectReference Include="tools/FareVoice/FareVoice.csproj" ReferenceOutputAssembly="false"
+                      Condition="'$(OS)' == 'Windows_NT' and ('$(GodotTargetPlatform)' == '' or '$(GodotTargetPlatform)' == 'windows')" />
     <Compile Remove="work/**/*.cs" />
     <GodotSdkRootFiles Remove="work/**/*" />
     <Compile Remove="experimental/**/*.cs" />

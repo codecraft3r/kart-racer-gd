@@ -120,7 +120,6 @@ public partial class TrackCamera : Camera3D
         float dt = (float)delta;
         float followBlend = 1.0f - Mathf.Exp(-FollowSpeed * dt);
         float lookBlend = 1.0f - Mathf.Exp(-LookAtSpeed * dt);
-        float fovBlend = 1.0f - Mathf.Exp(-FovLerpSpeed * dt);
         Vector3 planarVelocity = _targetBody?.LinearVelocity ?? Vector3.Zero;
         planarVelocity.Y = 0.0f;
         float speed = planarVelocity.Length();
@@ -222,7 +221,7 @@ public partial class TrackCamera : Camera3D
         }
         else
         {
-            _trauma = Mathf.Max(0.0f, _trauma - ShakeDecay * dt);
+            _trauma = Mathf.Max(0.0f, _trauma - ShakeDecay * dt * (0.55f + _trauma));
             _boostFov *= Mathf.Exp(-BoostFovDecay * dt);
             if (_boostFov < 0.001f)
                 _boostFov = 0.0f;
@@ -255,7 +254,9 @@ public partial class TrackCamera : Camera3D
 
         float targetFov = Mathf.Lerp(MinFov, MaxFov, speedT) + BoostFovKick * _boostFov;
         targetFov = Mathf.Clamp(targetFov, MinFov, MaxFov + BoostFovKick);
-        Fov = _hasSnapped ? Mathf.Lerp(Fov, targetFov, fovBlend) : targetFov;
+        float fovResponse = targetFov > Fov ? Mathf.Max(FovLerpSpeed, 9.0f) : FovLerpSpeed;
+        float fovStep = _hasSnapped ? 1.0f - Mathf.Exp(-fovResponse * dt) : 1.0f;
+        Fov = Mathf.Lerp(Fov, targetFov, fovStep);
         _hasSnapped = true;
     }
 

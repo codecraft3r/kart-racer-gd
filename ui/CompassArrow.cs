@@ -20,12 +20,12 @@ public partial class CompassArrow : Node3D
         using var shape = new SurfaceTool();
         shape.Begin(Mesh.PrimitiveType.Triangles);
         // Slightly slimmer silhouette keeps the destination readable with less center occlusion.
-        var points = new Vector2[] { new(0,.34f), new(.33f,.00f), new(.14f,.00f),
-            new(.14f,-.31f), new(-.14f,-.31f), new(-.14f,0), new(-.33f,0) };
-        Color faceCenter = new(0.78f, 0.98f, 0.78f);
+        var points = new Vector2[] { new(0,.34f), new(.36f,-.09f), new(.27f,-.18f),
+            new(0,.085f), new(-.27f,-.18f), new(-.36f,-.09f) };
+        Color faceCenter = new(0.92f, 0.87f, 1f);
         Color faceEdge = Colors.White;
-        Color sideFront = new(0.30f, 0.56f, 0.26f);
-        Color sideBack = new(0.14f, 0.30f, 0.12f);
+        Color sideFront = new(0.5f, 0.4f, 0.65f);
+        Color sideBack = new(0.12f, 0.10f, 0.23f);
         var back = new Vector3(0, -0.062f, -0.064f);
         for (int i = 0; i < points.Length; ++i)
         {
@@ -34,7 +34,7 @@ public partial class CompassArrow : Node3D
             Vector3 b = new(points[j].X, points[j].Y, 0);
             // Front face: bright rim with a softer center gives shape without losing loudness.
             shape.SetColor(faceCenter);
-            shape.AddVertex(Vector3.Zero);
+            shape.AddVertex(new Vector3(0, .16f, 0));
             shape.SetColor(faceEdge);
             shape.AddVertex(a);
             shape.SetColor(faceEdge);
@@ -125,11 +125,11 @@ public partial class CompassArrow : Node3D
         float angle = Mathf.Atan2(-heading.Dot(right), heading.Dot(Vector3.Up.Cross(right)));
         float t = Mathf.SmoothStep(HideWithinMeters, FullOpacityMeters, distance);
         _meshInstance.GlobalBasis = basis * new Basis(Vector3.Back, angle)
-            * Basis.FromScale(Vector3.One * Mathf.Lerp(.42f, .80f, t));
+            * Basis.FromScale(Vector3.One * Mathf.Lerp(.32f, .58f, t));
         if (_objectiveColor != arrowColor)
         {
             _objectiveColor = arrowColor;
-            _arrowMaterial.AlbedoColor = arrowColor.Lerp(new Color("58ff35"), .70f);
+            _arrowMaterial.AlbedoColor = arrowColor;
         }
     }
 }

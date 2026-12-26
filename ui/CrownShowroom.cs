@@ -12,6 +12,7 @@ public partial class CrownShowroom : SubViewportContainer
     private bool _sign = true;
     private int _view;
     private bool _stageInitialized;
+    private Tween _viewTween;
 
     public override void _Ready()
     {
@@ -51,7 +52,7 @@ public partial class CrownShowroom : SubViewportContainer
         if (_appearance == null) return;
         _appearance.SetPaint(_paint);
         _appearance.SetRoofSignVisible(_sign);
-        RequestRender();
+        SettleView(1.2f);
     }
 
     /// <summary>Sets 0 to front quarter, 1 to side, or 2 to rear quarter.</summary>
@@ -59,7 +60,26 @@ public partial class CrownShowroom : SubViewportContainer
     {
         _view = Mathf.Clamp(view, 0, 2);
         if (_camera == null) return;
+        SettleView(2f);
+    }
+
+    private void SettleView(float extra)
+    {
+        if (_camera == null) return;
+        _viewTween?.Kill();
+        _camera.Fov = 25f;
         UpdateCamera();
+        RequestRender();
+        if (AccessibilitySettings.ReducedMotion || !IsVisibleInTree()) return;
+        _viewTween = CreateTween();
+        _viewTween.TweenMethod(Callable.From<float>(SettleFov), 25f + extra, 25f, .18f)
+            .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
+    }
+
+    private void SettleFov(float fov)
+    {
+        if (!IsInstanceValid(_camera)) return;
+        _camera.Fov = fov;
         RequestRender();
     }
 
