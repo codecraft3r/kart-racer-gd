@@ -20,7 +20,6 @@ public partial class RetroNeonCabShell
     private ulong _nextBeat, _voiceDeadline;
     private FareSpeech _speech;
     private AudioStreamPlayer _reader;
-    internal bool PassengerSpeaking => IsInstanceValid(_reader) && _reader.Playing;
     private Task<byte[]> _line;
     private CancellationTokenSource _ride;
     private static readonly string[] PanicLines = { "That's a big, big mistake!", "We just ate!", "Watch the curb!", "My suit!" };

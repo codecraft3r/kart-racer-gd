@@ -185,6 +185,9 @@ public static class RunRecordManager
         data.LifetimeEndlessTakedowns = Math.Max(0, data.LifetimeEndlessTakedowns);
         data.TotalSkillDraftsBought = Math.Max(0, data.TotalSkillDraftsBought);
         data.LifetimeInterceptorsWrecked = Math.Max(0, data.LifetimeInterceptorsWrecked);
+        data.AceRivalsWrecked = Math.Max(0, data.AceRivalsWrecked);
+        data.BossShiftsCleared = Math.Max(0, data.BossShiftsCleared);
+        data.CoopRaidsCleared = Math.Max(0, data.CoopRaidsCleared);
         data.NeonCells = Math.Max(0, data.NeonCells);
         data.ContrabandTech = Math.Max(0, data.ContrabandTech);
         data.CabMasteryXp = NormalizeIntArray(data.CabMasteryXp, CabPerkRules.VehicleCount);
@@ -480,6 +483,64 @@ public static class RunRecordManager
         return outcome;
     }
 
+    private static int AddReward(int value, int delta) =>
+        (int)Math.Min(int.MaxValue, (long)Math.Max(0, value) + Math.Max(0, delta));
+
+    /// <summary>Call once on the victory transition. A failed write retries the entire reward snapshot.</summary>
+    public static LootRollRules.DropOutcome RecordRaidClear(int seed)
+    {
+        var data = Load();
+        data.CoopRaidsCleared = AddReward(data.CoopRaidsCleared, 1);
+        data.ContrabandTech = AddReward(data.ContrabandTech, 150);
+        data.DispatchXp = AddReward(data.DispatchXp, 500);
+        const string badge = "badge_syndicate_slayer";
+        if (!data.UnlockedCosmetics.Contains(badge))
+            data.UnlockedCosmetics.Add(badge);
+
+        // Exhaust the exclusive pool before salvaging duplicates. Normal drop pity is independent.
+        var pool = CosmeticCatalog.DropPool("raid");
+        var unowned = Array.FindAll(pool, item => !data.UnlockedCosmetics.Contains(item.Id));
+        bool duplicate = unowned.Length == 0;
+        var choices = duplicate ? pool : unowned;
+        var random = new Random(unchecked(seed * 397 ^ data.CoopRaidsCleared));
+        string id = choices[random.Next(choices.Length)].Id;
+        int scrap = duplicate ? LootRollRules.DuplicateScrap : 0;
+        int xp = duplicate ? LootRollRules.DuplicateXp : 0;
+        if (!duplicate) data.UnlockedCosmetics.Add(id);
+        data.Scrap = AddReward(data.Scrap, scrap);
+        data.DispatchXp = AddReward(data.DispatchXp, xp);
+        SaveReward(data);
+        return new LootRollRules.DropOutcome(duplicate ? "duplicate" : "cosmetic", id, scrap, 0, xp, data.CosmeticPityCounter);
+    }
+
+    public static LootRollRules.DropOutcome RecordBossClear(int seed, bool grantCosmetic = true, int tech = 0)
+    {
+        var data = Load();
+        data.BossShiftsCleared = AddReward(data.BossShiftsCleared, 1);
+        data.ContrabandTech = AddReward(data.ContrabandTech, tech);
+        var drop = grantCosmetic ? ApplyCosmeticDrop(data, seed, guaranteeCosmetic: true) : default;
+        SaveReward(data);
+        return drop;
+    }
+
+    public static LootRollRules.DropOutcome RecordBossWreck(int seed)
+    {
+        var data = Load();
+        data.ContrabandTech = AddReward(data.ContrabandTech, 100);
+        var drop = ApplyCosmeticDrop(data, seed, guaranteeCosmetic: true);
+        SaveReward(data);
+        return drop;
+    }
+
+    public static LootRollRules.DropOutcome RecordAceWreck(int seed)
+    {
+        var data = Load();
+        data.AceRivalsWrecked = AddReward(data.AceRivalsWrecked, 1);
+        var drop = ApplyCosmeticDrop(data, seed);
+        SaveReward(data);
+        return drop;
+    }
+
     internal static LootRollRules.DropOutcome ApplyGoldenDelivery(RunRecordData data, int seed)
     {
         data.GoldenFaresDelivered++;
@@ -516,9 +577,9 @@ public static class RunRecordManager
         current.CosmeticPityCounter = outcome.NewPityCounter;
         if (outcome.Kind == "cosmetic" && !string.IsNullOrEmpty(outcome.CosmeticId) && !current.UnlockedCosmetics.Contains(outcome.CosmeticId))
             current.UnlockedCosmetics.Add(outcome.CosmeticId);
-        current.Scrap += Math.Max(0, outcome.ScrapBonus);
-        current.NeonCells += Math.Max(0, outcome.NeonBonus);
-        current.DispatchXp += Math.Max(0, outcome.XpBonus);
+        current.Scrap = AddReward(current.Scrap, outcome.ScrapBonus);
+        current.NeonCells = AddReward(current.NeonCells, outcome.NeonBonus);
+        current.DispatchXp = AddReward(current.DispatchXp, outcome.XpBonus);
         return outcome;
     }
 
@@ -694,11 +755,25 @@ public static class RunRecordManager
     public static bool CheckAndRecordRun(int shiftNumber, int totalCash, int singleFare, int faresCount, int styleTips, out List<string> newRecords)
         => TryCheckAndRecordRun(shiftNumber, totalCash, singleFare, faresCount, styleTips, out newRecords, out bool isNew) && isNew;
 
-    public static bool TryCheckAndRecordRun(int shiftNumber, int totalCash, int singleFare, int faresCount, int styleTips, out List<string> newRecords, out bool isNewRecord)
+    public static int GetDailyCityBest(int seed) =>
+        Math.Max(0, Load().DailyCityBestBySeed.GetValueOrDefault(seed.ToString(CultureInfo.InvariantCulture)));
+
+    public static bool TryCheckAndRecordRun(int shiftNumber, int totalCash, int singleFare, int faresCount, int styleTips, out List<string> newRecords, out bool isNewRecord, int? dailyCitySeed = null)
     {
         newRecords = new List<string>();
         RunRecordData current = Load();
         isNewRecord = false;
+
+        if (dailyCitySeed.HasValue && totalCash > 0)
+        {
+            string key = dailyCitySeed.Value.ToString(CultureInfo.InvariantCulture);
+            if (totalCash > current.DailyCityBestBySeed.GetValueOrDefault(key))
+            {
+                current.DailyCityBestBySeed[key] = totalCash;
+                newRecords.Add($"DAILY CITY BEST: ${totalCash:N0}");
+                isNewRecord = true;
+            }
+        }
 
         if (shiftNumber > current.BestShiftNumber)
         {

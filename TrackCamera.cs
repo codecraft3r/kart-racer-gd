@@ -42,6 +42,16 @@ public partial class TrackCamera : Camera3D
     [Export] public float MaxShakeOffset = 0.22f;
     [Export] public float MaxShakeRollDegrees = 2.2f;
 
+    [ExportGroup("Combat View")]
+    [Export] public float CombatBlendSpeed = 12.0f;
+    [Export] public float CombatShoulderOffset = 0.9f;
+    [Export] public float CombatHeightDrop = 0.15f;
+    [Export] public float CombatFovPull = 5.0f;
+    [Export] public float CombatLookAheadDistance = 32.0f;
+    [Export] public float RecoilDecay = 10.0f;
+    [Export] public float MaxRecoilOffset = 0.12f;
+    [Export] public float MaxRecoilPitchDegrees = 1.4f;
+
     // The 1.7, 2.3 and 1.3 shake terms all complete whole cycles over 10*Tau,
     // so wrapping the phase there is seamless and keeps the value bounded.
     private const float ShakePhasePeriod = Mathf.Tau * 10.0f;
@@ -60,9 +70,21 @@ public partial class TrackCamera : Camera3D
     private float _smoothedSlip;
     private float _lastPlanarSpeed;
     private float _smoothedAccelerationLag;
+    private bool _combatViewActive;
+    private bool _combatStreetStance;
+    private Vector3 _combatAimDirection = Vector3.Forward;
+    private Vector3 _combatAnchor;
+    private float _combatBlend;
+    private float _recoil;
 
     public Node3D TargetVehicle => _targetVehicle;
     public float BoostKickStrength => _boostFov;
+    /// <summary>Exposed for headless probes: current smoothed combat blend (0..1).</summary>
+    public float CombatBlend => _combatBlend;
+    /// <summary>Exposed for headless probes: current recoil impulse (0..1).</summary>
+    public float RecoilAmount => _recoil;
+    public bool CombatViewActive => _combatViewActive;
+    public bool CombatStreetStance => _combatStreetStance;
 
     public override void _Ready()
     {
@@ -113,6 +135,22 @@ public partial class TrackCamera : Camera3D
             GD.PushWarning("TrackCamera expects the target vehicle to contain a VisualContainer child.");
     }
 
+    /// <summary>
+    /// Blends the chase camera toward the active weapon view. Gun-Out pivots the
+    /// chase around the cab; Street Stance follows the driver anchor from a
+    /// shoulder offset. The parent supplies the already-solved world aim direction
+    /// and anchor, so the reticle and camera share one aim contract.
+    /// </summary>
+    public void SetCombatView(bool active, Vector3 aimDirection, Vector3 anchor, bool streetStance)
+    {
+        _combatViewActive = active;
+        _combatStreetStance = streetStance;
+        if (active && aimDirection.IsFinite() && aimDirection.LengthSquared() > 0.0001f)
+            _combatAimDirection = aimDirection.Normalized();
+        if (active && anchor.IsFinite())
+            _combatAnchor = anchor;
+    }
+
     public override void _Process(double delta)
     {
         if (HasValidTarget() == false) return;
@@ -120,6 +158,15 @@ public partial class TrackCamera : Camera3D
         float dt = (float)delta;
         float followBlend = 1.0f - Mathf.Exp(-FollowSpeed * dt);
         float lookBlend = 1.0f - Mathf.Exp(-LookAtSpeed * dt);
+        float fovSpeed = (_combatViewActive || _combatBlend > 0.001f) ? Mathf.Max(FovLerpSpeed, CombatBlendSpeed) : FovLerpSpeed;
+        float combatTarget = _combatViewActive ? 1.0f : 0.0f;
+        _combatBlend = Mathf.Lerp(_combatBlend, combatTarget, 1.0f - Mathf.Exp(-CombatBlendSpeed * dt));
+        _combatBlend = Mathf.Clamp(_combatBlend, 0.0f, 1.0f);
+        if (!_combatViewActive && _combatBlend < 0.0005f)
+            _combatBlend = 0.0f;
+        if (_combatViewActive && _combatBlend > 0.9995f)
+            _combatBlend = 1.0f;
+        float combatBlend = _combatBlend;
         Vector3 planarVelocity = _targetBody?.LinearVelocity ?? Vector3.Zero;
         planarVelocity.Y = 0.0f;
         float speed = planarVelocity.Length();
@@ -138,6 +185,7 @@ public partial class TrackCamera : Camera3D
             _hasSnapped = false;
             _trauma = 0f;
             _boostFov = 0f;
+            _recoil = 0f;
             _smoothedSlip = 0f;
             _smoothedAccelerationLag = 0f;
         }
@@ -182,6 +230,36 @@ public partial class TrackCamera : Camera3D
         float height = BaseHeight + SpeedLift * speedT;
         Vector3 targetPosition = vehiclePose.Origin + Vector3.Up * height - chaseForward * distance - right * _smoothedSlip * DriftCameraOffset;
         Vector3 obstructionAnchor = vehiclePose.Origin + Vector3.Up * (height * 0.7f);
+        Vector3 lookTarget = vehiclePose.Origin + Vector3.Up * LookHeight + chaseForward * LookAheadDistance * Mathf.Lerp(0.35f, 1.0f, speedT);
+        if (combatBlend > 0.0001f)
+        {
+            Vector3 aimDirection = _combatAimDirection.LengthSquared() > 0.0001f ? _combatAimDirection : chaseForward;
+            Vector3 aimRight = Vector3.Up.Cross(aimDirection);
+            aimRight = aimRight.LengthSquared() > 0.0001f ? aimRight.Normalized() : right;
+            Vector3 combatAnchor;
+            Vector3 combatPosition;
+            Vector3 combatLookTarget;
+            if (_combatStreetStance)
+            {
+                // Street Stance: camera sits behind the driver's shoulder so the cab frames
+                // the right foreground while the driver/target read left-of-center.
+                combatAnchor = _combatAnchor;
+                combatPosition = combatAnchor - aimDirection * 2.8f + aimRight * CombatShoulderOffset + Vector3.Up * 0.10f;
+                combatLookTarget = combatAnchor + aimDirection * CombatLookAheadDistance;
+            }
+            else
+            {
+                // Gun-Out: shoulder-offset chase that keeps the driver/muzzle low-left and
+                // the target center-right with clean negative space behind the gun.
+                combatAnchor = vehiclePose.Origin + Vector3.Up * 1.15f;
+                float combatHeight = (BaseHeight + 0.15f) - CombatHeightDrop;
+                combatPosition = vehiclePose.Origin + Vector3.Up * combatHeight - aimDirection * (BaseDistance + 0.15f) + aimRight * CombatShoulderOffset;
+                combatLookTarget = vehiclePose.Origin + Vector3.Up * 1.05f + aimDirection * CombatLookAheadDistance;
+            }
+            targetPosition = targetPosition.Lerp(combatPosition, combatBlend);
+            lookTarget = lookTarget.Lerp(combatLookTarget, combatBlend);
+            obstructionAnchor = obstructionAnchor.Lerp(combatAnchor, combatBlend);
+        }
         Vector3 toTarget = targetPosition - obstructionAnchor;
         float desiredDistance = toTarget.Length();
         Vector3 rayDirection = desiredDistance > 0.0001f ? toTarget / desiredDistance : Vector3.Back;
@@ -205,19 +283,19 @@ public partial class TrackCamera : Camera3D
             previous += chaseForward * (Mathf.Max(0, planarVelocity.Dot(chaseForward)) * Mathf.Min(dt, .04f) * .94f);
         Vector3 smoothPosition = _hasSnapped ? previous.Lerp(targetPosition, followBlend) : targetPosition;
 
-        Vector3 lookTarget = vehiclePose.Origin + Vector3.Up * LookHeight + chaseForward * LookAheadDistance * Mathf.Lerp(0.35f, 1.0f, speedT);
         Transform3D targetTransform = new Transform3D(Basis.Identity, smoothPosition).LookingAt(lookTarget, Vector3.Up);
         // Reduced motion keeps the horizon stable: drift lean is a comfort
         // risk even though it is not a trauma shake, so hold roll at zero.
         float rollRadians = AccessibilitySettings.ReducedMotion
             ? 0.0f
-            : Mathf.DegToRad(Mathf.Clamp(-lateralSpeed * RollResponse, -MaxRollDegrees, MaxRollDegrees));
+            : Mathf.DegToRad(Mathf.Clamp(-lateralSpeed * RollResponse, -MaxRollDegrees, MaxRollDegrees)) * (1.0f - combatBlend);
         Basis targetBasis = targetTransform.Basis.Rotated(targetTransform.Basis.Z.Normalized(), rollRadians).Orthonormalized();
 
         if (AccessibilitySettings.ReducedMotion)
         {
             _trauma = 0.0f;
             _boostFov = 0.0f;
+            _recoil = 0.0f;
         }
         else
         {
@@ -225,6 +303,9 @@ public partial class TrackCamera : Camera3D
             _boostFov *= Mathf.Exp(-BoostFovDecay * dt);
             if (_boostFov < 0.001f)
                 _boostFov = 0.0f;
+            _recoil *= Mathf.Exp(-RecoilDecay * dt);
+            if (_recoil < 0.001f)
+                _recoil = 0.0f;
         }
         Vector3 shakeOffset = Vector3.Zero;
         if (_trauma > 0.0f)
@@ -239,9 +320,19 @@ public partial class TrackCamera : Camera3D
             targetBasis = targetBasis.Rotated(targetBasis.Z.Normalized(), shakeRoll).Orthonormalized();
         }
 
+        Vector3 recoilOffset = Vector3.Zero;
+        if (_recoil > 0.0f)
+        {
+            // Recoil kicks back and slightly up; bounded and smoothly decayed.
+            float recoil = _recoil;
+            recoilOffset = targetBasis.Z * (MaxRecoilOffset * recoil) + Vector3.Up * (MaxRecoilOffset * 0.35f * recoil);
+            float recoilPitch = Mathf.DegToRad(MaxRecoilPitchDegrees * recoil);
+            targetBasis = targetBasis.Rotated(targetBasis.X.Normalized(), -recoilPitch).Orthonormalized();
+        }
+
         GlobalTransform = new Transform3D(
             _hasSnapped ? GlobalTransform.Basis.Orthonormalized().Slerp(targetBasis, lookBlend).Orthonormalized() : targetBasis,
-            smoothPosition + shakeOffset
+            smoothPosition + shakeOffset + recoilOffset
         );
 
         // Endless Road keeps its boost state on the mode; mirror the same real
@@ -253,17 +344,19 @@ public partial class TrackCamera : Camera3D
         _wasBoosting = boosting;
 
         float targetFov = Mathf.Lerp(MinFov, MaxFov, speedT) + BoostFovKick * _boostFov;
-        targetFov = Mathf.Clamp(targetFov, MinFov, MaxFov + BoostFovKick);
-        float fovResponse = targetFov > Fov ? Mathf.Max(FovLerpSpeed, 9.0f) : FovLerpSpeed;
+        float combatTargetFov = Mathf.Max(35.0f, MinFov - CombatFovPull);
+        targetFov = Mathf.Lerp(targetFov, combatTargetFov, combatBlend);
+        targetFov = Mathf.Clamp(targetFov, combatTargetFov, MaxFov + BoostFovKick);
+        float fovResponse = targetFov > Fov ? Mathf.Max(fovSpeed, 9.0f) : fovSpeed;
         float fovStep = _hasSnapped ? 1.0f - Mathf.Exp(-fovResponse * dt) : 1.0f;
         Fov = Mathf.Lerp(Fov, targetFov, fovStep);
         _hasSnapped = true;
     }
 
     /// <summary>
-    /// Adds an additive FOV kick (0..1 strength) for boost, nitrous, or drift release. It decays
+    /// Adds an additive FOV kick (0..1 strength) for boost or nitrous. It decays
     /// smoothly over the following frames and is ignored when reduced motion is on.
-    /// The camera wires itself to the target kart's nitrous and drift release events and to Endless
+    /// The camera wires itself to the target kart's nitrous event and to Endless
     /// Road boost; other callers can use this directly.
     /// </summary>
     public void AddBoostFovKick(float strength = 1.0f)
@@ -282,6 +375,19 @@ public partial class TrackCamera : Camera3D
             return;
 
         _trauma = Mathf.Clamp(_trauma + amount, 0.0f, 1.0f);
+    }
+
+    /// <summary>
+    /// Adds a bounded recoil kick (0..1 strength) that decays smoothly. Wire this
+    /// to weapon firing (e.g. from CombatDirector when a shot is emitted) so the
+    /// camera gives a small, readable firing punch. Ignored when reduced motion is on.
+    /// </summary>
+    public void AddRecoil(float strength = 0.35f)
+    {
+        if (AccessibilitySettings.ReducedMotion || strength <= 0.0f)
+            return;
+
+        _recoil = Mathf.Clamp(_recoil + strength, 0.0f, 1.0f);
     }
 
     public override void _ExitTree()
@@ -341,8 +447,11 @@ public partial class TrackCamera : Camera3D
         _hasSnapped = false;
         _trauma = 0.0f;
         _boostFov = 0.0f;
+        _recoil = 0.0f;
         _smoothedSlip = 0.0f;
         _smoothedAccelerationLag = 0.0f;
         _lastPlanarSpeed = 0.0f;
+        _combatBlend = 0.0f;
+        _combatViewActive = false;
     }
 }

@@ -4,8 +4,7 @@ using Godot;
 /// One unshaded, two-sided vertex-color ArrayMesh: a stylish pair of low-poly
 /// adult beach tourists strolling together along local +Z (centered origin, y up).
 /// UV.x tags height and UV.y the pair phase for <see cref="SharedMaterial"/>;
-/// HighwayBeacons.SignalMaterial remains a static colour fallback. No textures
-/// or physics.
+/// HighwayBeacons.SignalMaterial remains a static colour fallback. Alpha tags woven garments.
 /// </summary>
 internal static class PromenadeCrowd
 {
@@ -74,6 +73,7 @@ internal static class PromenadeCrowd
             return _material;
         bool reduced = _motionSet ? _reducedMotion : AccessibilitySettings.ReducedMotion;
         _material = new ShaderMaterial { Shader = GD.Load<Shader>(ShaderPath) };
+        SurfaceDetail.Canvas.Bind(_material);
         _material.SetShaderParameter("motion", reduced ? 0f : 1f);
         return _material;
     }
@@ -276,6 +276,8 @@ internal static class PromenadeCrowd
     {
         // UV tags for the crowd shader: height keeps the feet planted, and the
         // left/right offset gives each half of the pair its own phase.
+        // Preserve skin, leather and accessories in the shared opaque batch.
+        top.A = topDark.A = bottom.A = bottomDark.A = .5f;
         _tagHeight = Mathf.Max(0.5f, height);
         _tagPhase = center.X < 0f ? 0f : 0.5f;
 

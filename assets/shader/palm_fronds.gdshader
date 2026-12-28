@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
+#include "res://assets/shader/daylight.gdshaderinc"
 
 // 0 = reduced motion (frozen), 1 = full wind. DistantSkyline drives this.
 uniform float wind_strength = 1.0;
@@ -30,5 +31,8 @@ void vertex() {
 void fragment() {
 	ALBEDO = COLOR.rgb * vec3(.73, .87, .72);
 	ROUGHNESS = .96;
-	EMISSION = COLOR.rgb * vec3(.058, .045, .037);
+	// A thin-sheet transmission approximation on the underside of a leaf.
+	vec3 n = mat3(INV_VIEW_MATRIX) * NORMAL;
+	float through = max(0., dot(-n, key_direction_world())) * (.42 + .58 * UV.x);
+	EMISSION = COLOR.rgb * (vec3(.058, .045, .037) + sky_light(vec3(0.)) * through * .45);
 }

@@ -63,6 +63,10 @@ jobs:
         timeout-minutes: 10
         run: pwsh -File ./tools/dev.ps1 test -GodotPath "$GODOT"
 
+      - name: Verify two-driver raid and persistent rewards
+        timeout-minutes: 4
+        run: pwsh -File ./tools/test_raid_local.ps1 -Godot "$GODOT" -TimeoutSeconds 180
+
       # Advisory until a few runs show the structural ceiling is stable on this runner.
       # Flip to a blocking step by removing continue-on-error once the numbers are trusted.
       - name: Performance budget (advisory)

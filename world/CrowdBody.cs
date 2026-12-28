@@ -60,6 +60,8 @@ internal static class CrowdBody
         _shader ??= new Shader { Code = """
             shader_type spatial;
             render_mode unshaded;
+            #include "res://assets/shader/surface_detail.gdshaderinc"
+            varying vec2 rest_uv;
             uniform sampler2D poses : filter_nearest, repeat_disable;
             uniform vec3 coat : source_color;
             uniform float complexion;
@@ -69,6 +71,8 @@ internal static class CrowdBody
             uniform bool motion;
             uniform float frame;
             void vertex() {
+                // Project before sampling the pose so threads follow the garment.
+                rest_uv = vec2(VERTEX.x + VERTEX.z, VERTEX.y);
                 float f = frame;
                 float tone = complexion;
                 vec3 cloth = coat;
@@ -101,11 +105,15 @@ internal static class CrowdBody
                 vec3 n = normalize(mat3(MODEL_MATRIX) * NORMAL);
                 float key = max(0.,dot(n,normalize(vec3(.45,.85,.55))));
                 vec3 shade = vec3(.54,.50,.60) + key*vec3(.49,.48,.39);
-                COLOR = vec4(rgb*shade,1.);
+                COLOR = vec4(rgb*shade, float(id == 3.0));
             }
-            void fragment() { ALBEDO = COLOR.rgb; ROUGHNESS = .85; }
+            void fragment() {
+                ALBEDO = COLOR.rgb;
+                if (COLOR.a > .5) ALBEDO *= sample_surface(rest_uv).a;
+            }
             """ };
         var mat = new ShaderMaterial { Shader = _shader };
+        SurfaceDetail.Canvas.Bind(mat);
         mat.SetShaderParameter("poses",body.Frames);
         mat.SetShaderParameter("coat",tint);
         mat.SetShaderParameter("complexion",complexion);

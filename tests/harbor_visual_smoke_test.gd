@@ -46,11 +46,45 @@ func _run() -> void:
 	current_scene = level
 	await process_frame
 	var water := tb.get_node_or_null("HarborWater") as MultiMeshInstance3D
+	var env := (level.get_node("RaceWorldEnvironment") as WorldEnvironment).environment
+	var sun := level.get_node("RaceSun") as DirectionalLight3D
+	var taxi := level.get_node("Modes/TaxiMode")
+	var road := tb.get_node("RoadSurfaceBatch").material_override as ShaderMaterial
+	var detail := road.get_shader_parameter("surface_detail") as Texture2D
+	var cab := level.get_node("Kart").find_child("VehicleOptionVisual", true, false) as MeshInstance3D
+	_ok(cab != null and cab.material_override.get_shader_parameter("surface_detail") == load("res://assets/shader/matsynth/glaze.png"), "cab has its clearcoat map")
+	_ok(env.tonemap_mode == Environment.TONE_MAPPER_ACES and env.fog_enabled and env.glow_enabled, "ACES, glow and haze are active")
+	_ok(sun.shadow_enabled and sun.global_basis.z.dot(Vector3(.225, .202, 1).normalized()) > .9999, "directional shadows match the dusk sun")
+	_ok(detail != null and detail == load("res://assets/shader/matsynth/worn_asphalt.png")
+			and detail == tb.get_node("CityIntersectionBatch").material_override.get_shader_parameter("surface_detail"),
+			"boulevards and intersections share the same asphalt")
+	var surfaces := {"CoralSand": "sand_01", "Boardwalk": "floorboard", "TerrazzoPaving": "concrete", "WatchStations": "canvas"}
+	for batch in surfaces:
+		var mat := tb.get_node(batch).material_override as ShaderMaterial
+		var tile := mat.get_shader_parameter("surface_detail") as Texture2D
+		_ok(tile != null and tile.resource_path == "res://assets/shader/matsynth/%s.png" % surfaces[batch]
+				and mat.get_shader_parameter("surface_scale") > 0., batch + " has a scaled material tile")
+	taxi.call("ApplyShiftAtmosphere", 1)
+	var dusk_haze := env.fog_density
+	var dusk_blur := sun.shadow_blur
+	taxi.call("ApplyShiftAtmosphere", 3)
+	_ok(env.fog_density > dusk_haze and sun.shadow_blur > dusk_blur and road.get_shader_parameter("rainfall") == 1.0, "rain softens shadows and increases haze and surface water")
+	taxi.call("ApplyShiftAtmosphere", 1)
+	_ok(road.get_shader_parameter("rainfall") == 0.0 and is_equal_approx(env.fog_density, dusk_haze), "dusk restores the dry weather settings")
 	_ok(water != null, "HarborWater exists")
 	if water != null:
 		_ok(water.multimesh != null and water.multimesh.mesh != null and water.multimesh.mesh.get_surface_count() == 1,
 			"HarborWater uses one render surface")
 		_ok(water.get_child_count() == 0, "HarborWater is render-only (no children)")
+		if _positions:
+			var mirror := level.get_node("DistantSkyline/WaterReflection") as SubViewport
+			var reflected := mirror.get_node("ReflectedCoast") as Camera3D
+			_ok(water.material_override.get_shader_parameter("planar_map") == mirror.get_texture() and (water.layers & reflected.cull_mask) == 0, "mirror is bound and excludes the water receiver")
+		var shell := level.get_node("RetroNeonCabShell")
+		shell.call("SetReducedMotion", true)
+		for batch in ["HarborWater", "CoralSand", "WatchStations"]:
+			_ok(tb.get_node(batch).material_override.get_shader_parameter("motion") == 0.0, "reduced motion stops " + batch)
+		shell.call("SetReducedMotion", false)
 	var rail := tb.get_node_or_null("HarborRail") as MultiMeshInstance3D
 	_ok(rail != null and rail.multimesh != null and rail.multimesh.instance_count > 0, "HarborRail exists with tiles")
 	var seen := {"n": false, "s": false, "w": false, "e": false}

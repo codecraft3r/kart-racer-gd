@@ -159,7 +159,7 @@ public partial class TaxiMode : Node3D
     }
 
     public bool IsHeatActive()
-        => _shiftNumber >= 3 || (CurrentPlayerDistrict == (int)DistrictRules.DistrictId.Ringway && HasLocalPermitForDistrict(3));
+        => DailyCityRules.Has("interceptor_swarm") || _shiftNumber >= 3 || (CurrentPlayerDistrict == (int)DistrictRules.DistrictId.Ringway && HasLocalPermitForDistrict(3));
 
     public void AddCityHeat(float amount)
     {
@@ -221,6 +221,14 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer())
             return;
 
+        if (RaidWaiting) return;
+        if (RaidPit)
+        {
+            _timeRemaining = Math.Max(0, _timeRemaining - delta);
+            if (_timeRemaining <= 0) BeginRaidWave();
+            else BroadcastMatchStateIfDue(delta);
+            return;
+        }
         if (_phase == MatchPhase.Countdown)
         {
             _countdownRemaining = Math.Max(0.0, _countdownRemaining - delta);
@@ -235,6 +243,7 @@ public partial class TaxiMode : Node3D
             return;
 
         float dt = (float)delta;
+        if (BossPeerId != 0) UpdateConvoyHealth();
         UpdateDistrictAndHeat(dt);
         // Only active, unpaused physics ticks count towards the express fare.
         if (_fareSeconds >= 0) _fareSeconds += delta;
@@ -248,7 +257,8 @@ public partial class TaxiMode : Node3D
         _timeRemaining = Math.Max(0.0, _timeRemaining - delta);
         if (_timeRemaining <= 0.0)
         {
-            if (_endlessRunActive)
+            if (IsRaid) FinishRaid(false);
+            else if (_endlessRunActive)
                 EndEndlessRun();
             else
                 EndMatch(FindLeader());
@@ -276,6 +286,7 @@ public partial class TaxiMode : Node3D
         }
 
         _interceptorCooldown = Mathf.Max(0.0f, _interceptorCooldown - dt);
+        if (DailyCityRules.Has("interceptor_swarm")) CityHeat = 100f;
         bool hasInterceptor = GameManager.Instance?.HasActiveInterceptor ?? false;
         if (CityHeat >= 100.0f && _interceptorCooldown <= 0.0f && !hasInterceptor && IsHeatActive())
             TryTriggerInterceptor();
@@ -313,18 +324,26 @@ public partial class TaxiMode : Node3D
         StartMatch();
     }
 
+    // Keep daily fare draws independent of particles, radio and other global RNG consumers.
+    private System.Random _dailyFares;
+    private int FareRange(int min, int max) => _dailyFares?.Next(min, max + 1) ?? GD.RandRange(min, max);
+    private float FareRoll() => _dailyFares?.NextSingle() ?? GD.Randf();
+
     public void StartMatch()
     {
         if (!Multiplayer.IsServer())
             return;
 
+        if (StartRaidLobby()) return;
         CourtesyShiftSeconds = CourtesyOccupiedSeconds = 0;
         DailySetPaid = false;
         RefreshPermitCache();
         // Spawning on the coast is not a district crossing. Keep the opening
         // pickup visible and use its district rules from the very first tick.
         CurrentPlayerDistrict = DriverDistrict(0);
-        CityHeat = 0.0f;
+        CityHeat = DailyCityRules.Has("interceptor_swarm") ? 100f : 0f;
+        _dailyFares = GameManager.Instance is { IsDailyCity: true } game
+            ? new System.Random(unchecked(game.DailyCitySeed * 397 ^ _shiftNumber)) : null;
         _interceptorCooldown = 0.0f;
         _scores.Clear();
         ClearDropoffAreas();
@@ -341,6 +360,8 @@ public partial class TaxiMode : Node3D
         _phase = _countdownRemaining > 0.0 ? MatchPhase.Countdown : MatchPhase.Active;
 
         ClearWeaponPickups();
+        ConfigureBossShift();
+        ConfigureShiftAces();
         ResetDispatch();
         SpawnPickupZones();
         SpawnWeaponPickups();
@@ -354,12 +375,14 @@ public partial class TaxiMode : Node3D
 
     public void ResetMatch()
     {
+        ResetRaid();
         _matchActive = false;
         _phase = MatchPhase.Idle;
         _winnerPeerId = 0;
         _timeRemaining = MatchDurationSeconds;
         _countdownRemaining = 0.0;
         _endlessRunActive = false;
+        ResetBossShift();
         ResetRelief();
         ClearRainRoute();
         RushPending = false;
@@ -386,6 +409,7 @@ public partial class TaxiMode : Node3D
         _countdownRemaining = 0.0;
         _matchActive = true;
         _phase = MatchPhase.Active;
+        AnnounceBossShift();
         GameManager.Instance?.SetAllKartControlsEnabled(true);
         BroadcastFullState();
     }
@@ -395,9 +419,12 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer())
             return;
 
+        if (IsRaid && peerId <= 0) return;
         if (!_scores.ContainsKey(peerId))
             _scores[peerId] = 0;
-
+        if (RaidWaiting && _scores.Count >= 2) { BeginRaidWave(); return; }
+        if (IsRaid && _phase != MatchPhase.Finished)
+            RaidQuota = RaidRules.RaidQuotaForWave(RaidWave, _scores.Count);
         BroadcastFullState();
     }
 
@@ -406,7 +433,9 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer())
             return;
 
+        if (IsRaid && (peerId <= 0 || _phase == MatchPhase.Finished)) return;
         _scores.Remove(peerId);
+        if (IsRaid && !RaidWaiting && _scores.Count < 2) { FinishRaid(false); return; }
         _playerDestinations.Remove(peerId);
         _settlingDropoffs.Remove(peerId);
         _dropoffSettleSeconds.Remove(peerId);
@@ -438,7 +467,8 @@ public partial class TaxiMode : Node3D
         // Sync active destination if any
         Vector3 dest = _playerDestinations.TryGetValue(peerId, out Vector3 value) ? value : Vector3.Zero;
 
-        RpcId(peerId, nameof(SyncFullStateRpc), _timeRemaining, _matchActive, _winnerPeerId, (int)_phase, _countdownRemaining, dest, peerIds, scores);
+        SendPickupSnapshot(peerId);
+        RpcId(peerId, nameof(SyncFullStateRpc), _timeRemaining, _matchActive, _winnerPeerId, (int)_phase, _countdownRemaining, dest, peerIds, scores, RaidSnapshot());
     }
 
     public IReadOnlyDictionary<int, int> Scores => _scores;
@@ -450,7 +480,7 @@ public partial class TaxiMode : Node3D
     public bool EndlessRunActive => _endlessRunActive;
     public LootRollRules.DropOutcome LastGoldenDrop { get; private set; }
     public int ShiftNumber => _shiftNumber;
-    public int CurrentCashQuota => _endlessRunActive ? _currentCashQuota : WinningCashTarget;
+    public int CurrentCashQuota => IsRaid ? RaidQuota : _endlessRunActive ? _currentCashQuota : WinningCashTarget;
     public int TotalRunCash => _totalRunCash;
     public int LastShiftCash => _lastShiftCash;
 
@@ -495,7 +525,7 @@ public partial class TaxiMode : Node3D
             if (!GodotObject.IsInstanceValid(zone) || zone.IsQueuedForDeletion())
                 continue;
             if (RushPending && peerId == 1 && zone.Offer?.Beat != "rush") continue;
-            if (health < 100 - zone.MaxAcceptableDamage)
+            if (health < DailyCityRules.MinimumHealth(zone.MaxAcceptableDamage))
             {
                 blockedByDamage = true;
                 continue;
@@ -528,7 +558,7 @@ public partial class TaxiMode : Node3D
 
         if (bestZone == null)
         {
-            if (!blockedByDamage)
+            if (!blockedByDamage || DailyCityRules.Has("no_repair_bays"))
                 return false;
             RepairShop nearestShop = TrackBuilder.Instance?.GetNearestRepairShop(kart.GlobalPosition);
             if (nearestShop != null && GodotObject.IsInstanceValid(nearestShop))
@@ -575,14 +605,29 @@ public partial class TaxiMode : Node3D
         {
             if (IsStopOccupied(pos)) continue;
             int district = (int)DistrictRules.Classify(pos.X, pos.Z, TrackBuilder.Instance.MaxHalfX, TrackBuilder.Instance.MaxHalfZ);
-            bool spawnBaseline = pos.Length() > 55.0f && count < 6;
+            bool spawnBaseline = pos.Length() > 55.0f && count < (IsTurfWar ? 12 : 6);
             bool spawnRingwayExtra = !spawnBaseline && ringwayPermit && district == (int)DistrictRules.DistrictId.Ringway && extraRingwayRockets < 2;
             if (spawnBaseline || spawnRingwayExtra)
             {
+                bool offlinePickups = !Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer;
+                string pickupId = spawnRingwayExtra
+                    ? WeaponCatalog.ProblemRpg
+                    : (count % 3) switch
+                    {
+                        0 => WeaponCatalog.ProblemRpg,
+                        1 => WeaponCatalog.RattleMg,
+                        // Pinball needs the new lobbed projectile pool; the legacy
+                        // networked path falls back to the assault behaviour.
+                        _ => offlinePickups ? WeaponCatalog.PinballGl : WeaponCatalog.ProblemRpg
+                    };
+                GameManager.WeaponClass pickupClass = pickupId == WeaponCatalog.ProblemRpg
+                    ? GameManager.WeaponClass.Rocket
+                    : GameManager.WeaponClass.Assault;
                 var weapon = new WeaponPickup
                 {
                     Name = $"WeaponPickup_{count + extraRingwayRockets}",
-                    WeaponType = (spawnRingwayExtra || count % 2 == 0) ? GameManager.WeaponClass.Rocket : GameManager.WeaponClass.Assault,
+                    WeaponType = pickupClass,
+                    WeaponId = pickupId,
                     Position = pos + Vector3.Up * 0.1f
                 };
                 AddChild(weapon);
@@ -677,8 +722,12 @@ public partial class TaxiMode : Node3D
         }
         if (scene?.GetNodeOrNull<Camera3D>("Camera3D")?.GetNodeOrNull<MeshInstance3D>("MeshInstance3D")?.MaterialOverride is ShaderMaterial grade)
             ApplyAtmosphereGrade(grade, atmosphere);
-        var dirLight = FindFirstDirectionalLight(GetTree()?.Root);
+        // Use the race key only. Menu and showroom viewports have their own lights.
+        var dirLight = scene?.GetNodeOrNull<DirectionalLight3D>("RaceSun");
         if (dirLight == null) return;
+        Vector3 key = dirLight.GlobalBasis.Z.Normalized();
+        RenderingServer.GlobalShaderParameterSet("ptx_sky", new Vector4(key.X, key.Y, key.Z, atmosphere));
+        dirLight.ShadowBlur = atmosphere switch { 1 => 1.6f, 2 => 2.0f, _ => 1.45f };
 
         if (shift <= 1)
         {
@@ -702,7 +751,7 @@ public partial class TaxiMode : Node3D
         {
             // Shift 4+: Red Alert Lockdown
             dirLight.LightColor = new Color(1.0f, 0.18f, 0.27f);
-            dirLight.LightEnergy = 0.70f;
+            dirLight.LightEnergy = IsBlackoutShift ? 0.18f : 0.70f;
         }
     }
 
@@ -732,7 +781,10 @@ public partial class TaxiMode : Node3D
         world.TonemapExposure = atmosphere switch { 1 => 0.92f, 2 => 0.90f, 3 => 1.00f, _ => 1.04f };
         world.GlowIntensity = atmosphere switch { 1 => 0.88f, 2 => 0.68f, 3 => 0.96f, _ => 0.76f };
         world.GlowStrength = atmosphere switch { 1 => 0.86f, 2 => 0.78f, 3 => 0.92f, _ => 0.90f };
-        world.GlowBloom = atmosphere switch { 1 => 0.20f, 2 => 0.12f, 3 => 0.22f, _ => 0.16f };
+        // Keep the dark bulk of the frame out of the glow buffer.
+        world.GlowBloom = atmosphere switch { 1 => 0.06f, 2 => 0.035f, 3 => 0.055f, _ => 0.045f };
+        world.GlowHdrThreshold = atmosphere == 0 ? 0.89f : 0.78f;
+        world.FogSunScatter = atmosphere switch { 1 => 0.055f, 2 => 0.025f, 3 => 0.08f, _ => 0.14f };
     }
 
     private static void ApplyAtmosphereGrade(ShaderMaterial grade, int atmosphere)
@@ -761,24 +813,6 @@ public partial class TaxiMode : Node3D
         grade.SetShaderParameter("highlight_rolloff", atmosphere switch { 1 => 0.50f, 2 => 0.44f, 3 => 0.48f, _ => 0.46f });
         grade.SetShaderParameter("highlight_desaturate", atmosphere switch { 1 => 0.24f, 2 => 0.34f, 3 => 0.18f, _ => 0.20f });
         grade.SetShaderParameter("vignette_strength", atmosphere switch { 1 => 0.28f, 2 => 0.30f, 3 => 0.34f, _ => 0.22f });
-    }
-
-    private static DirectionalLight3D FindFirstDirectionalLight(Node node)
-    {
-        if (node == null)
-            return null;
-
-        if (node is DirectionalLight3D light)
-            return light;
-
-        foreach (Node child in node.GetChildren())
-        {
-            DirectionalLight3D found = FindFirstDirectionalLight(child);
-            if (found != null)
-                return found;
-        }
-
-        return null;
     }
 
     private void SpawnPickupZones()
@@ -823,7 +857,7 @@ public partial class TaxiMode : Node3D
         Vector3 openingStart = opening ? TrackBuilder.Instance.GetCoastalStart().Origin : Vector3.Zero;
         if (opening && available.Count > 1)
             available.RemoveAll(p => Mathf.Abs(p.X - openingStart.X) < .1f && p.Z < openingStart.Z);
-        Vector3 spawnPos = available[GD.RandRange(0, available.Count - 1)];
+        Vector3 spawnPos = available[FareRange(0, available.Count - 1)];
         bool isOpeningFare = opening && _activeZones.Count == 0 && TrackBuilder.Instance != null;
         if (isOpeningFare)
         {
@@ -881,7 +915,7 @@ public partial class TaxiMode : Node3D
             if (farther.Count > 0)
             {
                 available = farther;
-                spawnPos = available[GD.RandRange(0, available.Count - 1)];
+                spawnPos = available[FareRange(0, available.Count - 1)];
             }
         }
         int district = TrackBuilder.Instance != null
@@ -893,7 +927,7 @@ public partial class TaxiMode : Node3D
         GameManager.CustomerDistance customerDist;
         GameManager.CustomerWealth customerWealth;
         int maxDmg;
-        int groupSize = GD.RandRange(1, 3);
+        int groupSize = FareRange(1, 3);
         float loadTime = 1.0f + groupSize * 0.5f;
 
         if (dist < 90.0f)
@@ -927,9 +961,9 @@ public partial class TaxiMode : Node3D
         }
 
         GameManager.CustomerArchetype archetype = GameManager.CustomerArchetype.Standard;
-        float archetypeRoll = (float)GD.RandRange(0.0, 1.0);
+        float archetypeRoll = FareRoll();
         float vipThreshold = hasPermit && district == (int)DistrictRules.DistrictId.Harbor ? 0.55f : 0.25f;
-        if (customerWealth == GameManager.CustomerWealth.High || archetypeRoll < vipThreshold)
+        if (ForceVip || customerWealth == GameManager.CustomerWealth.High || archetypeRoll < vipThreshold)
         {
             archetype = GameManager.CustomerArchetype.VIP;
             maxDmg = 25;
@@ -951,9 +985,9 @@ public partial class TaxiMode : Node3D
         var newZone = new PickupZone
         {
             Name = $"PickupZone_{_pickupZoneCounter++}",
-            IsGolden = _endlessRunActive && _shiftNumber >= 2
+            IsGolden = DailyCityRules.Has("golden_rush") ? FareRoll() < .45f : _endlessRunActive && _shiftNumber >= 2
                 && (!Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer)
-                && GD.Randf() < LootRollRules.GoldenFareChance,
+                && FareRoll() < LootRollRules.GoldenFareChance,
             Distance = customerDist,
             Wealth = customerWealth,
             Archetype = archetype,
@@ -1059,6 +1093,7 @@ public partial class TaxiMode : Node3D
             if (!SpawnSinglePickupZone())
                 break;
         }
+        BroadcastPickupSnapshot();
     }
 
     private Vector3 PickRandomDestination(int peerId, GameManager.CustomerDistance distanceType)
@@ -1113,7 +1148,7 @@ public partial class TaxiMode : Node3D
             // A fully occupied custom layout must still let the driver finish.
             return TrackBuilder.Instance.IntersectionPositions.MaxBy(pos => pos.DistanceSquaredTo(currentPos));
         }
-        return candidates[GD.RandRange(0, candidates.Count - 1)];
+        return candidates[FareRange(0, candidates.Count - 1)];
     }
 
     private bool IsStopOccupied(Vector3 position, int? replacingPeer = null)
@@ -1337,6 +1372,7 @@ public partial class TaxiMode : Node3D
         if (!Multiplayer.IsServer() || _phase != MatchPhase.Active || cash <= 0)
             return;
 
+        if (IsRaid) { AddRaidCash(peerId, cash); return; }
         if (!_scores.ContainsKey(peerId))
             _scores[peerId] = 0;
 
@@ -1367,6 +1403,7 @@ public partial class TaxiMode : Node3D
         _winnerPeerId = 1;
         _lastShiftCash = GetScore(1);
         _clearedShiftsRun = Math.Max(_clearedShiftsRun, _shiftNumber);
+        AwardBossShiftClear();
         BankPendingProgression();
         BankRunRecordsDelta(_shiftNumber);
         ClearDropoffAreas();
@@ -1431,6 +1468,7 @@ public partial class TaxiMode : Node3D
 
     private void BroadcastFullState()
     {
+        BroadcastPickupSnapshot();
         int[] peerIds = _scores.Keys.OrderBy(id => id).ToArray();
         int[] scores = peerIds.Select(id => _scores[id]).ToArray();
         
@@ -1439,7 +1477,7 @@ public partial class TaxiMode : Node3D
             if (id == Multiplayer.GetUniqueId())
                 continue;
             Vector3 dest = _playerDestinations.TryGetValue(id, out Vector3 val) ? val : Vector3.Zero;
-            RpcId(id, nameof(SyncFullStateRpc), _timeRemaining, _matchActive, _winnerPeerId, (int)_phase, _countdownRemaining, dest, peerIds, scores);
+            RpcId(id, nameof(SyncFullStateRpc), _timeRemaining, _matchActive, _winnerPeerId, (int)_phase, _countdownRemaining, dest, peerIds, scores, RaidSnapshot());
             PerfProbe.Count(PerfEvent.FullStateRpcSent);
         }
 
@@ -1499,8 +1537,9 @@ public partial class TaxiMode : Node3D
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void SyncFullStateRpc(double timeRemaining, bool matchActive, int winnerPeerId, int phase, double countdownRemaining, Vector3 destination, int[] peerIds, int[] scores)
+    private void SyncFullStateRpc(double timeRemaining, bool matchActive, int winnerPeerId, int phase, double countdownRemaining, Vector3 destination, int[] peerIds, int[] scores, int[] raid)
     {
+        ReadRaidSnapshot(raid);
         _timeRemaining = timeRemaining;
         _matchActive = matchActive;
         _winnerPeerId = winnerPeerId;

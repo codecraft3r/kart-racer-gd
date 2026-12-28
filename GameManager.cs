@@ -12,8 +12,11 @@ public partial class GameManager : Node
 
     public readonly record struct FarePayoutBreakdown(int BaseFare, int CleanDrivingBonus, int StyleTip, int PanicDeduction, int FinalPayout, bool Golden = false, int DriftTip = 0, int ServiceTip = 0);
     public static GameManager Instance { get; private set; }
+    public CombatDirector Combat { get; private set; }
 
     [Export] public int SoloAiCount { get; set; } = 2;
+    public int DailyCitySeed { get; private set; }
+    public bool IsDailyCity => DailyCitySeed > 0;
 
     public event System.Action<int, Vector3> LocalPlayerSpawned;
 
@@ -36,6 +39,7 @@ public partial class GameManager : Node
     private Kart _pendingLocalKart;
     private double _snapshotAccumulator;
     private readonly Dictionary<int, int> _nextSnapshotSequences = new();
+    private int _readyRetryFrames;
     private bool _multiplayerSignalsConnected;
     private readonly List<Kart> _aiKarts = new();
     private readonly RivalLivery[] _rivalLiveries =
@@ -54,6 +58,12 @@ public partial class GameManager : Node
         }
 
         Instance = this;
+        if (CombatDirector.Instance == null)
+        {
+            Combat = new CombatDirector { Name = "CombatDirector" };
+            AddChild(Combat);
+            Combat.Initialize(this);
+        }
         ConnectMultiplayerSignals();
         if (IsMultiplayerSmokeRequested())
             CallDeferred(nameof(StartMultiplayerSmokeProbe));
@@ -61,6 +71,7 @@ public partial class GameManager : Node
         if (HasActiveNetworkPeer())
         {
             PrepareNetworkSession();
+            Combat?.EnsureNetworkBridge();
 
             if (Multiplayer.IsServer())
                 CallDeferred(nameof(StartNetworkSession));
@@ -88,7 +99,7 @@ public partial class GameManager : Node
     }
 
     public const int InterceptorPeerId = 199;
-    public bool HasActiveInterceptor => _playerKarts.ContainsKey(InterceptorPeerId) && GodotObject.IsInstanceValid(_playerKarts[InterceptorPeerId]);
+    public bool HasActiveInterceptor => GetKart(InterceptorPeerId)?.IsAI == true;
 
     public void ContinueSoloSession()
     {
@@ -98,6 +109,9 @@ public partial class GameManager : Node
         DespawnMetroInterceptor();
         int nextShiftNumber = TaxiMode.Instance.ShiftNumber + 1;
         int targetRivalCount = Mathf.Clamp(SoloAiCount + ((nextShiftNumber - 1) / 2), 0, 6);
+        if (RaidRules.IsBossShift(nextShiftNumber) &&
+            RaidRules.SelectBossEvent(IsDailyCity ? DailyCitySeed : TrackBuilder.Instance?.Seed ?? 1337, nextShiftNumber) == RaidRules.BossEventKind.SyndicateConvoy)
+            targetRivalCount = Mathf.Max(3, targetRivalCount);
         while (_aiKarts.Count < targetRivalCount)
             SpawnSoloRival(_aiKarts.Count);
 
@@ -136,11 +150,14 @@ public partial class GameManager : Node
         }
 
         TaxiMode.Instance.ContinueEndlessRun();
+        StartDailyInterceptor();
     }
 
     public void ResetNetworkSession()
     {
+        Combat?.ResetCombatRound();
         TaxiMode.Instance?.ResetMatch();
+        DailyCitySeed = 0;
         Kart sceneKart = GetParent()?.GetNodeOrNull<Kart>("Kart");
 
         foreach (Kart kart in _playerKarts.Values)
@@ -161,20 +178,32 @@ public partial class GameManager : Node
         _pendingLocalKart = null;
         _snapshotAccumulator = 0.0;
         _nextSnapshotSequences.Clear();
+        _raidRivals.Clear();
         _readyPeers.Clear();
+        _readyRetryFrames = 0;
         ApplyBakedKartState(BakedKartState.OfflinePreview);
     }
 
-    public void StartSoloSession()
+    public void StartSoloSession() => StartCitySession(0);
+
+    public void StartDailyCitySession(int seed)
+    {
+        if (seed > 0 && !HasActiveNetworkPeer())
+            StartCitySession(seed);
+    }
+
+    private void StartCitySession(int seed)
     {
         ResetSoloSession();
+        DailyCitySeed = seed;
         ApplyBakedKartState(BakedKartState.SoloActive);
 
         var localKart = GetParent()?.GetNodeOrNull<Kart>("Kart");
         if (localKart != null)
         {
             _playerKarts[1] = localKart;
-            _playerStates[1] = new PlayerState();
+            int hp = DailyCityRules.Has("glass_cannons") ? 50 : 100;
+            _playerStates[1] = new PlayerState { Health = hp, MaxHealth = hp };
             localKart.OwnerPeerId = 1;
             localKart.IsAI = false;
             localKart.IsLocalPlayer = true;
@@ -204,6 +233,33 @@ public partial class GameManager : Node
             SpawnSoloRival(i);
 
         TaxiMode.Instance?.StartEndlessRun();
+        StartDailyInterceptor();
+    }
+
+    private void StartDailyInterceptor()
+    {
+        if (DailyCityRules.Has("interceptor_swarm") && GetKart(1) is { } kart)
+            SpawnMetroInterceptor(kart.GlobalPosition);
+    }
+
+    internal void SetBossHealth(int peerId, int hp)
+    {
+        if (hp <= 0 || !_playerStates.TryGetValue(peerId, out var state)) return;
+        state.MaxHealth = state.Health = hp;
+        SyncPlayerState(peerId, state.Score, state.Money, hp);
+    }
+
+    internal void TuneAce(Kart kart, bool active)
+    {
+        int index = kart.OwnerPeerId - 100;
+        if (index < 0 || index >= _aiKarts.Count) return;
+        int hp = RivalArchetypeRules.Get(kart.RivalArchetype).MaxHp;
+        if (DailyCityRules.Has("glass_cannons")) hp = 50;
+        SetBossHealth(kart.OwnerPeerId, active && !DailyCityRules.Has("glass_cannons") ? Mathf.RoundToInt(hp * 1.25f) : hp);
+        if (active)
+            new RivalLivery("d99921", "fff3ac", "ffdc40").Apply(kart);
+        else
+            _rivalLiveries[index % _rivalLiveries.Length].Apply(kart);
     }
 
     public void ConfigureRivalArchetype(Kart aiKart, int peerId, RivalArchetypeRules.RivalArchetype archetype, bool applyVisual = true)
@@ -220,8 +276,8 @@ public partial class GameManager : Node
 
         if (_playerStates.TryGetValue(peerId, out var state))
         {
-            state.MaxHealth = spec.MaxHp;
-            state.Health = spec.MaxHp;
+            state.MaxHealth = DailyCityRules.Has("glass_cannons") ? 50 : spec.MaxHp;
+            state.Health = state.MaxHealth;
             SyncPlayerState(peerId, state.Score, state.Money, state.Health);
         }
     }
@@ -280,7 +336,8 @@ public partial class GameManager : Node
             _aiKarts.Remove(interceptor);
             if (GodotObject.IsInstanceValid(interceptor))
             {
-                interceptor.GetParent()?.RemoveChild(interceptor);
+                // Wrecks can happen inside a RigidBody collision callback; Godot
+                // defers the CollisionObject removal safely through QueueFree().
                 interceptor.QueueFree();
             }
         }
@@ -310,7 +367,8 @@ public partial class GameManager : Node
         aiKart.ConfigureIdentityGlow(rivalIndex % 2 == 0 ? new Color(1.0f, 0.02f, 0.48f) : new Color(1.0f, 0.68f, 0.08f));
         aiKart.ResetForRun(GetSpawnTransform(rivalIndex + 1));
         _playerKarts[aiId] = aiKart;
-        _playerStates[aiId] = new PlayerState { MaxHealth = 80, Health = 80 };
+        int rivalHp = DailyCityRules.Has("glass_cannons") ? 50 : 80;
+        _playerStates[aiId] = new PlayerState { MaxHealth = rivalHp, Health = rivalHp };
         _aiKarts.Add(aiKart);
 
         int shift = TaxiMode.Instance?.ShiftNumber ?? 1;
@@ -328,7 +386,9 @@ public partial class GameManager : Node
 
     public void ResetSoloSession()
     {
+        Combat?.ResetCombatRound();
         TaxiMode.Instance?.ResetMatch();
+        DailyCitySeed = 0;
         DespawnMetroInterceptor();
 
         foreach (var aiKart in _aiKarts)
@@ -340,6 +400,7 @@ public partial class GameManager : Node
             }
         }
         _aiKarts.Clear();
+        _raidRivals.Clear();
 
         _playerKarts.Clear();
         _playerStates.Clear();
@@ -374,7 +435,7 @@ public partial class GameManager : Node
         return _playerKarts.TryGetValue(id, out Kart kart) && GodotObject.IsInstanceValid(kart) ? kart : null;
     }
 
-    public int GetRegisteredPlayerCount() => _playerKarts.Count;
+    public int GetRegisteredPlayerCount() => _playerKarts.Count - _raidRivals.Count;
     internal IReadOnlyList<Kart> CityRivals => _aiKarts;
 
     public int[] GetRegisteredPlayerIds()
@@ -383,6 +444,20 @@ public partial class GameManager : Node
         _playerKarts.Keys.CopyTo(ids, 0);
         System.Array.Sort(ids);
         return ids;
+    }
+
+    /// <summary>
+    /// Fill-style twin of <see cref="GetRegisteredPlayerIds"/> for per-tick callers.
+    /// The buffer belongs to the caller, so nested iteration cannot corrupt it.
+    /// </summary>
+    public void FillRegisteredPlayerIds(List<int> buffer)
+    {
+        if (buffer == null)
+            return;
+        buffer.Clear();
+        foreach (int id in _playerKarts.Keys)
+            buffer.Add(id);
+        buffer.Sort();
     }
 
     public void SetAllKartControlsEnabled(bool enabled)
@@ -443,6 +518,7 @@ public partial class GameManager : Node
     {
         _readyPeers.Remove((int)id);
         _nextSnapshotSequences.Remove((int)id);
+        Combat?.NetworkBridge?.ForgetPeer((int)id);
         TaxiMode.Instance?.RemovePlayer((int)id);
         if (Multiplayer.IsServer())
             RemovePlayerForPeer((int)id);
@@ -450,8 +526,18 @@ public partial class GameManager : Node
 
     public void NotifyServerReadyForMatch()
     {
-        if (HasActiveNetworkPeer() && !Multiplayer.IsServer())
-            RpcId(1, nameof(ClientReadyForMatchRpc));
+        if (!HasActiveNetworkPeer() || Multiplayer.IsServer())
+            return;
+        // _Ready can run before ENet finishes the handshake; sending then errors and
+        // the match never spawns this peer. Retry on deferred frames for a bounded time.
+        if (Multiplayer.MultiplayerPeer.GetConnectionStatus() != MultiplayerPeer.ConnectionStatus.Connected)
+        {
+            if (_readyRetryFrames++ < 600)
+                CallDeferred(nameof(NotifyServerReadyForMatch));
+            return;
+        }
+        _readyRetryFrames = 0;
+        RpcId(1, nameof(ClientReadyForMatchRpc));
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -468,6 +554,10 @@ public partial class GameManager : Node
         SpawnPlayerForPeer(senderId);
         SendDriverState(senderId, _playerStates[senderId], senderId);
         TaxiMode.Instance?.RegisterPlayer(senderId);
+        // Late join: the bridge sends stance/weapon/driver and sparse break state
+        // after the peer's karts exist on both sides.
+        Combat?.EnsureNetworkBridge();
+        Combat?.NetworkBridge?.SendCombatSnapshotTo(senderId);
     }
 
     private void SpawnPlayerForPeer(int id)
@@ -479,27 +569,32 @@ public partial class GameManager : Node
         {
             RpcId(id, nameof(SpawnPlayerRpc), id, existingKart.GlobalPosition,
                 existingKart.VehicleOption, existingKart.CrownPaintIndex, existingKart.CrownRoofSignVisible,
-                existingKart.GetMissingPanels(), existingKart.GetCabDents());
+                existingKart.GetMissingPanels(), existingKart.GetCabDents(), existingKart.GetLooseDoors());
             return;
         }
 
         Vector3 spawn = PickSpawnPosition();
-        SendToDrivers(this, nameof(SpawnPlayerRpc), id, spawn, 0, 0, true, 0, Vector4.Zero);
-        SpawnPlayerRpc(id, spawn, 0, 0, true, 0, Vector4.Zero);
+        SendToDrivers(this, nameof(SpawnPlayerRpc), id, spawn, 0, 0, true, 0, Vector4.Zero, 0);
+        SpawnPlayerRpc(id, spawn, 0, 0, true, 0, Vector4.Zero, 0);
     }
 
     private void SendExistingPlayersTo(int targetPeerId)
     {
         foreach (KeyValuePair<int, Kart> entry in _playerKarts)
         {
-            RpcId(targetPeerId, nameof(SpawnPlayerRpc), entry.Key, entry.Value.GlobalPosition,
-                entry.Value.VehicleOption, entry.Value.CrownPaintIndex, entry.Value.CrownRoofSignVisible,
-                entry.Value.GetMissingPanels(), entry.Value.GetCabDents());
-            if (entry.Value.HasPassenger())
-                entry.Value.ReplicateFare(targetPeerId);
-            if (_playerStates.TryGetValue(entry.Key, out var state))
-                SendDriverState(entry.Key, state, targetPeerId);
+            if (!IsRaidRival(entry.Key)) SendExistingKart(targetPeerId, entry.Key, entry.Value);
         }
+        SyncRaidRoster(targetPeerId);
+    }
+
+    private void SendExistingKart(int targetPeerId, int id, Kart kart)
+    {
+        RpcId(targetPeerId, nameof(SpawnPlayerRpc), id, kart.GlobalPosition,
+            kart.VehicleOption, kart.CrownPaintIndex, kart.CrownRoofSignVisible,
+            kart.GetMissingPanels(), kart.GetCabDents(), kart.GetLooseDoors());
+        if (kart.HasPassenger()) kart.ReplicateFare(targetPeerId);
+        if (_playerStates.TryGetValue(id, out var state))
+            SendDriverState(id, state, targetPeerId);
     }
 
     private Vector3 PickSpawnPosition()
@@ -532,7 +627,7 @@ public partial class GameManager : Node
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     private void SpawnPlayerRpc(int id, Vector3 position, int vehicleOption, int crownPaint, bool crownRoofSign,
-        int missing, Vector4 dents)
+        int missing, Vector4 dents, int looseDoors)
     {
         using var perf = PerfProbe.Measure(PerfHotspot.KartSceneSpawn);
         if (_playerKarts.ContainsKey(id))
@@ -556,17 +651,20 @@ public partial class GameManager : Node
         kart.IsLocalPlayer = isLocalPlayer;
         // The server owns every rigid body, but the local peer always owns the
         // input stream for its matching spawned kart.
-        kart.UseLocalInput = !hasNetworkPeer || isLocalPlayer;
+        kart.IsAI = IsRaidRival(id);
+        kart.UseLocalInput = !kart.IsAI && (!hasNetworkPeer || isLocalPlayer);
         // The server owns every simulated rigid body. Clients keep replicas frozen,
         // including their local kart; local processing remains active to send input.
         kart.Freeze = hasNetworkPeer && !Multiplayer.IsServer();
 
         AddChild(kart, true);
-        kart.RestoreBodyState(missing, dents);
+        kart.RestoreBodyState(missing, dents, looseDoors);
         kart.ResetNetworkReplicationState();
         _playerKarts[id] = kart;
         if (!_playerStates.ContainsKey(id))
             _playerStates[id] = new PlayerState();
+
+        if (kart.IsAI) InitializeRaidRival(kart);
 
         if (hasNetworkPeer)
             PrepareNetworkSession();
@@ -594,6 +692,7 @@ public partial class GameManager : Node
     {
         if (_playerKarts.TryGetValue(id, out Kart kart))
         {
+            if (_raidRivals.Remove(id)) _aiKarts.Remove(kart);
             kart.QueueFree();
             _playerKarts.Remove(id);
             _playerStates.Remove(id);
@@ -635,6 +734,17 @@ public partial class GameManager : Node
 
     private void StartMultiplayerSmokeProbe()
     {
+        // A client can still be on the loading scene when its first GameManager
+        // becomes ready; the inbound seed then replaces that scene and frees this
+        // probe. Only the GameManager of the match scene starts the runner.
+        string matchPath = MultiplayerManager.Instance?.MatchScenePath;
+        Node currentScene = GetTree()?.CurrentScene;
+        if (!Multiplayer.IsServer() && !string.IsNullOrEmpty(matchPath)
+            && currentScene != null && currentScene.SceneFilePath != matchPath)
+        {
+            return;
+        }
+
         PackedScene probeScene = GD.Load<PackedScene>("res://tests/multiplayer_two_instance_smoke.tscn");
         Node probe = probeScene?.Instantiate<Node>();
         if (probe != null)
@@ -765,7 +875,7 @@ public partial class GameManager : Node
     {
         if (!_playerKarts.TryGetValue(id, out Kart kart)) return;
 
-        int spawnSlot = id >= 100 ? id - 99 : 0;
+        int spawnSlot = IsRaidRival(id) ? -id % 100 + 1 : kart.IsAI && id >= 100 ? id - 99 : 0;
         kart.ResetForRun(GetSpawnTransform(spawnSlot));
 
         if (_playerStates.TryGetValue(id, out var state))
@@ -783,6 +893,11 @@ public partial class GameManager : Node
     public int GetPlayerHealth(int id)
     {
         return _playerStates.TryGetValue(id, out var state) ? state.Health : 100;
+    }
+
+    public int GetPlayerMaxHealth(int id)
+    {
+        return _playerStates.TryGetValue(id, out var state) ? state.MaxHealth : 100;
     }
 
     public int GetPlayerScore(int id)
@@ -828,9 +943,10 @@ public partial class GameManager : Node
 
             targetKart?.BroadcastDestroyedAudio();
 
-            if (id == InterceptorPeerId)
+            bool humanAttacker = creditedPeerId > 0 && GetKart(creditedPeerId)?.IsAI == false;
+            if (id == InterceptorPeerId && targetKart?.IsAI == true)
             {
-                if (creditedPeerId > 0 && creditedPeerId < 100)
+                if (humanAttacker)
                 {
                     _playerKarts.GetValueOrDefault(creditedPeerId)?.RecordBrawlEvent();
                     TaxiMode.Instance?.OnRivalWrecked(id, creditedPeerId, wreckPos, stolenPassenger);
@@ -846,10 +962,10 @@ public partial class GameManager : Node
 
             RespawnAtDepot(id);
 
-            if (id >= 100 && targetKart != null && GodotObject.IsInstanceValid(targetKart))
+            if (GodotObject.IsInstanceValid(targetKart) && targetKart.IsAI)
             {
                 targetKart.ApplyStun(4.0f);
-                if (creditedPeerId > 0 && creditedPeerId < 100)
+                if (humanAttacker)
                 {
                     _playerKarts.GetValueOrDefault(creditedPeerId)?.RecordBrawlEvent();
                     TaxiMode.Instance?.OnRivalWrecked(id, creditedPeerId, wreckPos, stolenPassenger);
@@ -948,6 +1064,8 @@ public partial class GameManager : Node
         }
         int serviceTip = id == 1 && taxi != null ? taxi.SettleService(kart, passenger.Offer) : 0;
         finalPayout += serviceTip;
+        if (id == 1 && IsDailyCity)
+            finalPayout = Mathf.RoundToInt(finalPayout * DailyCityRules.RewardMultiplier);
         FarePayoutBreakdown breakdown = new(scoreYield, cleanDrivingBonus, styleTip, damagePenalty, finalPayout,
             passenger.IsGolden, passenger.IsGolden ? driftTip * 2 : driftTip, serviceTip);
         kart.BroadcastFareCompletedAudio();
@@ -1025,7 +1143,7 @@ public partial class GameManager : Node
         Variant[] values = { id, state.Score, state.Money, state.Health, state.HasArmorPlating,
             state.NitrousCharges, state.HasFareRadar, weapon == null ? -1 : (int)weapon.Class,
             weapon?.Ammo ?? 0, weapon?.WeaponId ?? "", string.Join(",", state.ActiveSkills),
-            weapon?.Tier ?? 1, weapon?.MaxAmmo ?? 0 };
+            weapon?.Tier ?? 1, weapon?.MaxAmmo ?? 0, weapon?.Reserve ?? 0 };
         if (recipient != 0)
             RpcId(recipient, nameof(SyncPlayerStateRpc), values);
         else
@@ -1033,7 +1151,7 @@ public partial class GameManager : Node
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void SyncPlayerStateRpc(int id, int score, int money, int health, bool armor, int nitrous, bool radar, int weaponClass, int weaponAmmo, string weaponId, string activeSkillsCsv, int weaponTier, int maxAmmo)
+    private void SyncPlayerStateRpc(int id, int score, int money, int health, bool armor, int nitrous, bool radar, int weaponClass, int weaponAmmo, string weaponId, string activeSkillsCsv, int weaponTier, int maxAmmo, int weaponReserve = 0)
     {
         if (!_playerStates.ContainsKey(id))
             _playerStates[id] = new PlayerState();
@@ -1054,7 +1172,7 @@ public partial class GameManager : Node
         state.CurrentWeapon = weaponClass < 0 ? null : new Weapon
         {
             Class = (WeaponClass)weaponClass, Ammo = weaponAmmo, WeaponId = weaponId ?? "",
-            Tier = weaponTier, MaxAmmo = maxAmmo
+            Tier = weaponTier, MaxAmmo = maxAmmo, Reserve = Mathf.Max(0, weaponReserve)
         };
     }
 
@@ -1087,11 +1205,12 @@ public partial class GameManager : Node
     {
         public WeaponClass Class;
         public int Ammo;
+        public int Reserve;
         public int MaxAmmo = 6;
         public int Tier = 1;
         public string WeaponId = "";
-        public bool IsDepleted => Ammo <= 0;
-        public string DisplayName => !string.IsNullOrEmpty(WeaponId) && (Class == WeaponClass.Special)
+        public bool IsDepleted => Ammo <= 0 && Reserve <= 0;
+        public string DisplayName => !string.IsNullOrEmpty(WeaponId)
             ? WeaponCatalog.GetShortLabel(WeaponId)
             : Class == WeaponClass.Rocket ? "ROCKET" : Class == WeaponClass.Assault ? "ASSAULT" : "SPECIAL";
     }
@@ -1116,7 +1235,7 @@ public partial class GameManager : Node
     internal bool NeedsRepair(int id)
     {
         if (!_playerStates.TryGetValue(id, out var state)) return false;
-        if (state.Health < 100) return true;
+        if (state.Health < state.MaxHealth) return true;
         var kart = GetKart(id);
         return IsInstanceValid(kart) && (kart.GetMissingPanels() != 0 || kart.GetCabDents() != Vector4.Zero);
     }
@@ -1126,7 +1245,7 @@ public partial class GameManager : Node
         if (cost >= 0 && _playerStates.TryGetValue(id, out var state) && state.Money >= cost && NeedsRepair(id))
         {
             state.Money -= cost;
-            state.Health = 100;
+            state.Health = state.MaxHealth;
             _playerKarts.GetValueOrDefault(id)?.RestoreCab();
             SyncPlayerState(id, state.Score, state.Money, state.Health);
             if (Multiplayer.IsServer() && id == 1)
@@ -1509,10 +1628,12 @@ public partial class GameManager : Node
         if (cost < 0 || !_playerStates.TryGetValue(id, out var state) || state.CurrentWeapon == null || state.Money < cost)
             return false;
         int maxAmmo = Mathf.Max(state.CurrentWeapon.MaxAmmo, state.CurrentWeapon.Ammo);
-        if (state.CurrentWeapon.Ammo >= maxAmmo)
+        int maxReserve = WeaponRules.Resolve(state.CurrentWeapon.WeaponId, state.CurrentWeapon.Tier).ReserveAmmo;
+        if (state.CurrentWeapon.Ammo >= maxAmmo && state.CurrentWeapon.Reserve >= maxReserve)
             return false;
         state.Money -= cost;
         state.CurrentWeapon.Ammo = maxAmmo;
+        state.CurrentWeapon.Reserve = Mathf.Max(state.CurrentWeapon.Reserve, maxReserve);
         SyncWeaponState(id);
         return true;
     }
@@ -1527,16 +1648,45 @@ public partial class GameManager : Node
         if (def == null)
             return false;
         int clampedTier = Mathf.Clamp(tier, 1, 2);
-        int baseAmmo = WeaponCatalog.GetAmmo(def.Value.Id, clampedTier);
-        if (HasSkill(id, "overclocked_ordnance"))
-            baseAmmo = Mathf.CeilToInt(baseAmmo * 1.5f);
+        ResolvedWeaponStats stats = WeaponRules.Resolve(def.Value.Id, clampedTier);
+        int baseAmmo = Mathf.Max(1, stats.MagazineSize);
         state.CurrentWeapon = new Weapon
         {
             Class = WeaponClass.Special,
             WeaponId = def.Value.Id,
             Tier = clampedTier,
             Ammo = baseAmmo,
-            MaxAmmo = baseAmmo
+            MaxAmmo = baseAmmo,
+            Reserve = Mathf.Max(0, stats.ReserveAmmo)
+        };
+        SyncWeaponState(id);
+        return true;
+    }
+
+    /// <summary>
+    /// Generic authority-side equip for pickup/drop/combat tooling. Economy-gated
+    /// crafting keeps using EquipCraftedWeapon; this method only fills the resolved
+    /// magazine/reserve and emits the normal replicated weapon state.
+    /// </summary>
+    public bool EquipWeapon(int id, string weaponId, int tier = 1)
+    {
+        if (!_playerStates.TryGetValue(id, out var state) || !WeaponRules.IsKnown(weaponId))
+            return false;
+        int clampedTier = Mathf.Clamp(tier, 1, 2);
+        ResolvedWeaponStats stats = WeaponRules.Resolve(weaponId, clampedTier);
+        WeaponClass weaponClass = stats.Id == WeaponCatalog.ProblemRpg
+            ? WeaponClass.Rocket
+            : stats.WieldStyle == WeaponWieldStyle.CabGadget
+                ? WeaponClass.Special
+                : WeaponClass.Assault;
+        state.CurrentWeapon = new Weapon
+        {
+            Class = weaponClass,
+            WeaponId = stats.Id,
+            Tier = clampedTier,
+            Ammo = Mathf.Max(1, stats.MagazineSize),
+            MaxAmmo = Mathf.Max(1, stats.MagazineSize),
+            Reserve = Mathf.Max(0, stats.ReserveAmmo)
         };
         SyncWeaponState(id);
         return true;
@@ -1573,14 +1723,17 @@ public partial class GameManager : Node
         if (state.CurrentWeapon != null && !state.CurrentWeapon.IsDepleted)
             return;
 
-        var cls = (id + (TaxiMode.Instance?.ShiftNumber ?? 1)) % 2 == 0
-            ? WeaponClass.Rocket
-            : WeaponClass.Assault;
+        bool preferRpg = (id + (TaxiMode.Instance?.ShiftNumber ?? 1)) % 2 == 0;
+        string weaponId = preferRpg ? WeaponCatalog.ProblemRpg : WeaponCatalog.RattleMg;
+        ResolvedWeaponStats stats = WeaponRules.Resolve(weaponId, 1);
         state.CurrentWeapon = new Weapon
         {
-            Class = cls,
-            WeaponId = cls == WeaponClass.Rocket ? "rocket" : "assault",
-            Ammo = cls == WeaponClass.Rocket ? 2 : 6
+            Class = preferRpg ? WeaponClass.Rocket : WeaponClass.Assault,
+            WeaponId = weaponId,
+            Tier = 1,
+            Ammo = stats.MagazineSize,
+            MaxAmmo = stats.MagazineSize,
+            Reserve = stats.ReserveAmmo
         };
         SyncWeaponState(id);
     }

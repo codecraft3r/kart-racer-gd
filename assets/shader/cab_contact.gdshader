@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, world_vertex_coords, depth_draw_never, cull_disabled;
 
+global uniform float ptx_contact_y;
 uniform vec4 tube : source_color = vec4(.04,.82,1.,1.);
 uniform vec3 lamps = vec3(.0); // brake, boost, speed
 uniform sampler2D road_grain : repeat_enable, filter_linear_mipmap;
@@ -9,13 +10,13 @@ varying vec2 local;
 varying float contact;
 
 void vertex() {
-	// Both tracks use the same horizontal road datum. Project independently
+	// Project onto the active road datum independently
 	// of the animated body roll, so the light stays flush with the tarmac.
 	vec3 offset = VERTEX - MODEL_MATRIX[3].xyz;
 	local = vec2(dot(offset, MODEL_MATRIX[0].xyz), dot(offset, MODEL_MATRIX[2].xyz));
 	contact = 1. - smoothstep(.22, .92, MODEL_MATRIX[3].y);
 	asphalt = VERTEX.xz;
-	VERTEX.y = .043;
+	VERTEX.y = ptx_contact_y;
 }
 
 void fragment() {

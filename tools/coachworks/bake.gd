@@ -16,6 +16,7 @@ func _initialize() -> void:
 		var a: Array = spec.axles
 		mesh.set_meta("axles", Vector4(a[0], a[1], a[2], a[3]))
 		mesh.set_meta("mount", _v3(spec.mount))
+		mesh.set_meta("door_mount", Vector2(spec.door_mount[0], spec.door_mount[1]))
 		for i in spec.parts.size():
 			mesh.set_meta("pivot_%d" % (i + 1), _v3(spec.parts[i][0]))
 			mesh.set_meta("part_%d" % (i + 1), _surface(spec.parts[i][1]))

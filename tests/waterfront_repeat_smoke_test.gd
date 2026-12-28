@@ -24,6 +24,10 @@ func _run() -> void:
 	skyline.call("SetHighway", true)
 	var district := skyline.get_node("ExpresswayDistrict") as Node3D
 	_check(district.get_child_count() == 2, "Expected exactly two expressway scenery batches")
+	var towers := district.get_node("ExpresswayTowers") as MultiMeshInstance3D
+	var trunks := district.get_node("ExpresswayPalms").multimesh.mesh.surface_get_material(0) as ShaderMaterial
+	_check(towers.material_override.get_shader_parameter("surface_detail") == load("res://assets/shader/matsynth/white_stucco.png"), "Tower stucco should follow the moving origin")
+	_check(trunks.get_shader_parameter("surface_detail") == load("res://assets/shader/matsynth/tree_bark_03.png"), "Palm trunks should use the bark tile")
 	for tile in [1, 2, 3]:
 		var previous := {}
 		for side in [-1, 1]:
@@ -43,6 +47,15 @@ func _run() -> void:
 			if not output.is_empty():
 				var path := output.path_join("seam-%d-%s.png" % [tile, "before" if side < 0 else "after"])
 				_check(root.get_texture().get_image().save_png(path) == OK, "Cannot save " + path)
+	if DisplayServer.get_name() != "headless":
+		var palms := (district.get_node("ExpresswayPalms") as MultiMeshInstance3D).multimesh
+		var mesh := palms.mesh as ArrayMesh
+		for surface in 2:
+			_check(mesh.surface_get_array_index_len(surface) > mesh.surface_get_array_len(surface), "Palm vertices should be shared")
+		_check(palms.visible_instance_count > 0 and palms.visible_instance_count < palms.instance_count, "Forward view culls passed palm trees")
+		camera.rotation.y = 0
+		for frame in 3: await process_frame
+		_check(palms.visible_instance_count == palms.instance_count, "Rear view restores all palm trees")
 	skyline.call("SetHighway", false)
 	_check(not district.visible, "Expressway still visible after exit")
 	skyline.free()

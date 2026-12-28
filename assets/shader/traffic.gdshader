@@ -1,14 +1,18 @@
 shader_type spatial;
+#include "res://assets/shader/daylight.gdshaderinc"
+#include "res://assets/shader/surface_detail.gdshaderinc"
 uniform vec4 paint : source_color;
 varying vec3 finish;
 varying vec3 lamps;
 varying float glazing;
+varying vec2 panel_uv;
 varying float glass_height;
 
 void vertex() {
 	// The tint mask leaves chrome, glass, tires and running lights independent.
 	finish = mix(COLOR.rgb, paint.rgb, max(0., UV.x));
 	glazing = max(0., -UV.x);
+	panel_uv = VERTEX.xz + VERTEX.y * vec2(.61, .82);
 	glass_height = VERTEX.y;
 	lamps = COLOR.rgb * UV.y;
 }
@@ -23,10 +27,12 @@ void fragment() {
 	float horizon = glass_height + .23 * reflected.y - .08 * reflected.x;
 	float sunset = 1.0 - smoothstep(.015, .135, abs(horizon - 1.03));
 	vec3 sky = mix(vec3(.09, .009, .08), vec3(.025, .26, .48), smoothstep(.96, 1.43, horizon));
-	sky += vec3(.49, .085, .075) * sunset;
+	sky += sky_light(vec3(0.)) * .4 * sunset;
 	sky += vec3(.18, .23, .27) * (1. - smoothstep(.012, .062, streak));
-	ALBEDO = finish;
+	vec4 enamel = sample_surface(panel_uv);
+	float coat = max(0., UV.x);
+	ALBEDO = finish * mix(1., enamel.a, coat);
 	EMISSION = lamps + finish * 0.14 + vec3(0.042, 0.09, 0.16) * rim * rim + sky * glazing * .68;
-	ROUGHNESS = 0.4;
+	ROUGHNESS = mix(.39 + (enamel.b - .5) * .24 * coat, .13, glazing);
 	METALLIC = 0.16;
 }

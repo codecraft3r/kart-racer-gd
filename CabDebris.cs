@@ -69,7 +69,7 @@ internal partial class CabDebris : Node3D
     /// the piece's pivot, <paramref name="velocity"/> the inherited vehicle
     /// velocity and <paramref name="away"/> a world-space unit direction.
     /// </summary>
-    public void Throw(Mesh mesh, Material material, Transform3D source, Vector3 velocity, Vector3 away, float speed, bool glass)
+    public void Throw(Mesh mesh, Material material, Transform3D source, Vector3 velocity, Vector3 away, float speed, bool glass, Vector3 inheritedSpin = default)
     {
         // Called from _IntegrateForces: never build or free nodes here.
         if (mesh == null || _pieces == null)
@@ -92,6 +92,12 @@ internal partial class CabDebris : Node3D
         piece.Velocity = velocity + launchAway * launchSpeed + Vector3.Up * (glass ? 2.2f : 1.35f) + jitter;
         piece.SpinAxis = axis.LengthSquared() > 0.0001f ? axis.Normalized() : Vector3.Right;
         piece.SpinSpeed = Mathf.Clamp(speed * 0.55f + _random.Randf() * 4.0f, 2.5f, 22.0f) * (glass ? 1.5f : 1.0f);
+        if (inheritedSpin != Vector3.Zero)
+        {
+            Vector3 combined = piece.SpinAxis * piece.SpinSpeed + inheritedSpin;
+            piece.SpinSpeed = combined.Length();
+            if (piece.SpinSpeed > .001f) piece.SpinAxis = combined / piece.SpinSpeed;
+        }
         // Cosmetic fragments only live for two seconds. Keep the local road
         // plane at launch, without per-fragment queries against cars or props.
         piece.GroundY = GlobalPosition.Y - .21f;

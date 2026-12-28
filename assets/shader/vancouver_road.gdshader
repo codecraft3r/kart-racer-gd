@@ -1,7 +1,5 @@
 shader_type spatial;
 #include "res://assets/shader/radio.gdshaderinc"
-render_mode specular_disabled;
-
 #include "res://assets/shader/wet_surface.gdshaderinc"
 
 uniform sampler2D street_light_map : filter_linear_mipmap, repeat_disable;
@@ -56,12 +54,15 @@ void fragment() {
 	lane_line *= road_class <= 2 ? 1.0 : 0.0;
 	vec3 paint_colour = road_class == 1 ? vec3(1.0, .68, .22) : vec3(.82, .86, .95);
 
-	vec3 reflected = wet_surface_vancouver(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish);
+	vec4 finish;
+	vec3 reflected = wet_surface(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish, 1., finish);
 	vec3 paint = (paint_colour * centre_paint * .58 + vec3(.82, .88, 1.0) * lane_line * .32) * top;
 	vec3 street = pools * (.10 + .055 * (1.0 - daylight)) * travel;
 	ALBEDO = vec3(.085, .092, .172) * mix(1.0, .82, wear) * (1.0 - shade * .42);
-	SPECULAR = 0.0;
-	ROUGHNESS = 1.0;
+	NORMAL = ground_normal(NORMAL, mat3(VIEW_MATRIX), finish.xy, .36 * top);
+	ROUGHNESS = finish.z;
+	SPECULAR = mix(.24, .13, finish.z);
+	AO = finish.w;
 	vec3 kerb_glow = neon * kerb * major * accent_gate * (.07 + .055 * (1.0 - daylight)) * (1.0 + .18 * sweep * drive);
 	street += pools * ptx_tint.rgb * (.10 * ptx_music.w + .08 * ptx_music.x) * travel;
 	reflected *= 1. + ptx_tint.rgb * (.18 * ptx_music.z + .11 * ptx_wave.z + sweep * (.08 + .14 * drive));
@@ -73,3 +74,4 @@ void fragment() {
 	vec3 glints = (mix(neon, vec3(.92, .96, 1.0), .45) * .45 + ptx_tint.rgb * .35) * glint * .16;
 	EMISSION = min((reflected + paint + street + kerb_glow + glints) * top, vec3(1.65));
 }
+

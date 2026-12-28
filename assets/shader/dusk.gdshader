@@ -1,7 +1,7 @@
 shader_type sky;
 
 // A low, fixed sun lines up with the opening straight on both routes.
-uniform vec3 sun_direction = vec3(0.225, 0.202, 1.0);
+#include "res://assets/shader/daylight.gdshaderinc"
 uniform sampler2D cloud_field : filter_linear_mipmap, repeat_enable;
 uniform int atmosphere = 0;
 
@@ -12,7 +12,7 @@ float star_field(vec2 p) {
 }
 
 void sky() {
-	vec3 sun = normalize(sun_direction);
+	vec3 sun = key_direction_world();
 	float d = distance(EYEDIR, sun);
 	float h = max(EYEDIR.y, 0.0);
 	float az = atan(EYEDIR.x, EYEDIR.z) / TAU;
@@ -57,7 +57,7 @@ void sky() {
 		// Fine breaks in the lower limb echo the painted taxi livery.
 		float cut = smoothstep(.03, .21, abs(fract(y * 4.6) - .5));
 		disc *= mix(1., cut, 1. - smoothstep(-.9, -.12, y));
-		air = mix(air, solar, disc);
+		air = mix(air, solar * 1.24, disc);
 		banks *= 1. - disc * smoothstep(-.83, .24, y) * .97;
 		cloud += vec3(.18, .09, .03) * exp(-8. * d);
 	} else {

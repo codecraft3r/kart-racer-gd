@@ -56,7 +56,7 @@ public partial class RepairShop : Area3D
     public override void _Ready()
     {
         Monitoring = true;
-        Monitorable = false;
+        SetDeferred(Area3D.PropertyName.Monitorable, false);
         CollisionLayer = 0;
         CollisionMask = 1; // Detect karts (Layer 1, matches PickupZone)
 
@@ -84,7 +84,7 @@ public partial class RepairShop : Area3D
             Emission = new Color(0.06f, 0.48f, 0.62f),
             Roughness = 0.85f
         };
-        var postMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/service_bay.gdshader") };
+        var postMaterial = SurfaceDetail.Rail.Finish("service_bay");
         postMaterial.SetShaderParameter("half_length", DrivewayLength * 0.5f);
         var accentMaterial = new StandardMaterial3D
         {
@@ -314,7 +314,8 @@ public partial class RepairShop : Area3D
         var manager = GameManager.Instance;
         int service = manager.NeedsRepair(peerId) ? ComputeCost(peerId) : 0;
         var weapon = manager.GetPlayerWeapon(peerId);
-        int refill = weapon != null && weapon.Ammo < weapon.MaxAmmo ? WeaponCatalog.AmmoReloadCost : 0;
+        int maxReserve = weapon != null ? WeaponRules.Resolve(weapon.WeaponId, weapon.Tier).ReserveAmmo : 0;
+        int refill = weapon != null && (weapon.Ammo < weapon.MaxAmmo || weapon.Reserve < maxReserve) ? WeaponCatalog.AmmoReloadCost : 0;
         // Do not price a driver out of a needed repair by adding ammunition.
         if (service > 0 && manager.GetPlayerMoney(peerId) < service + refill) refill = 0;
         return (service, refill);
@@ -399,6 +400,12 @@ public partial class RepairShop : Area3D
         if (!IsInstanceValid(this)) return false;
         if (!_overlappingKarts.Contains(localKart)) return false;
 
+        if (DailyCityRules.Has("no_repair_bays"))
+        {
+            text = "DAILY CITY  /  BAY CLOSED";
+            return true;
+        }
+
         // Active repair for the local kart?
         if (_currentRepair.HasValue && _currentRepair.Value.PeerId == 1)
         {
@@ -453,6 +460,8 @@ public partial class RepairShop : Area3D
     public override void _PhysicsProcess(double delta)
     {
         if (!Multiplayer.IsServer()) return;
+
+        if (DailyCityRules.Has("no_repair_bays")) return;
 
         // Already repairing — don't accept new work.
         if (_currentRepair.HasValue) return;

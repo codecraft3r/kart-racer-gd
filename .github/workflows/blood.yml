@@ -1,0 +1,137 @@
+name: Verify Blood browser game
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      bundle_sha: ${{ steps.bundle.outputs.sha }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: blood/package-lock.json
+      - name: Install Blood 0.0.23 and locate LLVM
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'blood.zip'
+          $bin = Join-Path $env:RUNNER_TEMP 'blood023'
+          Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-windows-x86_64.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '5db3eb5c56217271f373b0000e5e6f8943a2eb22bf043af9d9da8aa95a2869dc') {
+            throw 'Blood archive checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $bin
+          $llvm = Join-Path $env:ProgramFiles 'LLVM/bin'
+          foreach ($tool in 'clang.exe','wasm-ld.exe') {
+            if (!(Test-Path (Join-Path $llvm $tool))) { throw "Missing $tool in $llvm" }
+          }
+          "$bin/bin" >> $env:GITHUB_PATH
+          $llvm >> $env:GITHUB_PATH
+      - run: npm ci --no-audit --no-fund
+      - name: Compile simulation and bundle browser game
+        run: npm run build
+      - name: Test the compiled simulation
+        run: npm test
+      # The hosted Windows image includes Chrome. Exercise its default WebGL path.
+      - name: Exercise the production bundle in Chrome
+        env:
+          BROWSER: chrome
+        run: npm run smoke
+      - name: Seal the tested static files
+        id: bundle
+        run: |
+          foreach ($file in 'index.html','taxi.wasm','game/map.glb','game/config.json') {
+            if (!(Test-Path "dist/$file" -PathType Leaf) -or !(Get-Item "dist/$file").Length) {
+              throw "Missing game file $file"
+            }
+          }
+          @{commit=$env:GITHUB_SHA} | ConvertTo-Json -Compress | Set-Content dist/release.json -Encoding utf8NoBOM
+          tar -cf browser.tar -C dist .
+          if ($LASTEXITCODE) { throw 'Cannot archive browser game' }
+          "sha=$((Get-FileHash browser.tar).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PainTaxi-Blood-${{ github.sha }}
+          path: blood/browser.tar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    needs: browser
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'codecraft3r/kart-racer-gd' && vars.PAIN_TAXI_BLOOD_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency: blood-vercel-production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PainTaxi-Blood-${{ github.sha }}
+      - name: Check artifact digest and source revision
+        env:
+          SHA: ${{ needs.browser.outputs.bundle_sha }}
+        run: |
+          echo "$SHA  browser.tar" | sha256sum --check --strict
+          mkdir dist
+          tar -xf browser.tar -C dist
+          jq -e --arg sha "$GITHUB_SHA" '.commit == $sha' dist/release.json
+      - name: Send static files to the private Vercel Git project
+        id: push
+        env:
+          PAIN_TAXI_WEB_KEY: ${{ secrets.PAIN_TAXI_WEB_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${PAIN_TAXI_WEB_KEY:-}" || { echo '::error::Publishing enabled without PAIN_TAXI_WEB_KEY'; exit 1; }
+          head=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/master | cut -f1)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then echo "Superseded by $head"; exit 0; fi
+          tmp=$(mktemp -d)
+          trap 'rm -f "$tmp/key" "$tmp/known_hosts"' EXIT
+          umask 077
+          printf '%s\n' "$PAIN_TAXI_WEB_KEY" > "$tmp/key"
+          unset PAIN_TAXI_WEB_KEY
+          curl -fsSL --retry 3 https://api.github.com/meta | jq -r '.ssh_keys[] | "github.com "+.' > "$tmp/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $tmp/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$tmp/known_hosts"
+          cd dist
+          git init -q -b main
+          git remote add publish git@github.com:H-H-E/pain-taxi-web-builds.git
+          git fetch -q --depth=1 publish refs/heads/main
+          git reset --mixed FETCH_HEAD
+          git add -f --all .
+          if ! git diff --cached --quiet; then
+            git -c user.name=H-H-E -c user.email=59151492+H-H-E@users.noreply.github.com commit -qm "PAIN TAXI $GITHUB_SHA"
+            git push publish HEAD:refs/heads/main
+          fi
+          echo 'verify=true' >> "$GITHUB_OUTPUT"
+      - name: Confirm the deployed revision
+        if: steps.push.outputs.verify == 'true'
+        run: |
+          for retry in {1..48}; do
+            if curl -fsSL --max-time 10 "https://pain-taxi.vercel.app/release.json?build=$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo '::error::Vercel did not serve the expected revision'
+          exit 1

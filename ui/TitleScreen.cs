@@ -86,6 +86,9 @@ void fragment(){
         actions.AddChild(RunButton("EndlessRoadButton", "ENDLESS ROAD", StartEndlessRoad));
         _dailyRunButton = RunButton("DailyRunButton", "DAILY ROAD", StartDailyRun);
         actions.AddChild(_dailyRunButton);
+        _dailyCityButton = RunButton("DailyCityButton", "DAILY CITY", StartDailyCityRun, true);
+        _dailyCityButton.CustomMinimumSize = new Vector2(0, 94);
+        actions.AddChild(_dailyCityButton);
         actions.AddChild(RunButton("MultiplayerButton", "MULTIPLAYER", () => ShowScreen(ShellScreen.Multiplayer)));
         var utility = new HBoxContainer();
         utility.AddThemeConstantOverride("separation", 12);

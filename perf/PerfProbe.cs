@@ -22,7 +22,13 @@ public enum PerfHotspot
     EndlessRivalProcess,
     MusicChange,
     EndlessHazardSpawn,
-    EndlessRivalSpawn
+    EndlessRivalSpawn,
+    CombatTick,
+    AimSolve,
+    DamageApply,
+    BlastResolve,
+    DestructionTick,
+    DebrisTick
 }
 
 public enum PerfEvent

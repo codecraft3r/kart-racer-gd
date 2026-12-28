@@ -6,7 +6,8 @@ uniform vec4 service_lanes[3];
 #endif
 #include "res://assets/shader/radio.gdshaderinc"
 uniform int atmosphere = 0;
-uniform vec3 sun_direction = vec3(0.28, 0.78, 0.56);
+#include "res://assets/shader/daylight.gdshaderinc"
+#include "res://assets/shader/surface_detail.gdshaderinc"
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -87,7 +88,7 @@ void fragment() {
 	vec3 ambient = atmosphere == 0 ? vec3(0.55, 0.54, 0.70) :
 		(atmosphere == 1 ? vec3(0.24, 0.27, 0.52) :
 		(atmosphere == 2 ? vec3(0.25, 0.31, 0.47) : vec3(0.43, 0.22, 0.34)));
-	float sun = max(dot(n, normalize(sun_direction)), 0.0);
+	float sun = max(dot(n, key_direction_world()), 0.0);
 	vec3 light = ambient * (0.82 + 0.18 * n.y) + sun_colour * sun * (0.54 * daylight + 0.10);
 
 	vec3 paint = paint_color;
@@ -288,6 +289,17 @@ void fragment() {
 		glow_glass = glass;
 	}
 
+	vec2 wall_axis = abs(n.x) > abs(n.z) ? world_pos.zy : world_pos.xy;
+	vec4 detail_map = sample_surface(roof ? world_pos.xz : wall_axis);
+	vec2 slope = (detail_map.rg - .5) * .36;
+	vec3 bump = roof ? vec3(slope.x, 0., slope.y) :
+		(abs(n.x) > abs(n.z) ? vec3(0., slope.y, slope.x) : vec3(slope, 0.));
+	float relief = dot(bump, key_direction_world()) * daylight * .52;
+	float footing = roof ? 0. : .19 * (1. - smoothstep(.05, .88, wall_uv.y));
+	paint *= (1. + relief - footing) * mix(1., detail_map.a, .78);
+	vec3 reflection = reflect(-eye, n);
+	float edge_light = .04 + .48 * grazing(abs(dot(n, eye)));
+	glow_glass += sky_light(reflection) * edge_light * (.82 - .25 * detail_map.b) * (0.78 + 0.22 * (1.0 - pane));
 	vec3 lit = mix(paint * light, glow_glass * (ambient * 0.58 + light * 0.42), pane);
 	lit *= mix(0.58, 1.0, smoothstep(0.0, 17.0, max(wall_uv.y, 0.0)));
 	// Restrained cyan/magenta bounce from the wet street grounds the facade

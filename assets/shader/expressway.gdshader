@@ -1,6 +1,6 @@
 shader_type spatial;
 #include "res://assets/shader/radio.gdshaderinc"
-render_mode world_vertex_coords, specular_disabled;
+render_mode world_vertex_coords;
 
 #include "res://assets/shader/wet_surface.gdshaderinc"
 
@@ -30,7 +30,8 @@ void fragment() {
 	float polish = clamp(1.0 - wear, .72, 1.0);
 
 	vec3 bounce = neon * glow * (.82 + .10 * sweep * drive) + vec3(1., .38, .06) * lamp * glow * .30 * lamp_pulse;
-	vec3 reflected = wet_surface(road, road - CAMERA_POSITION_WORLD, bounce, 0., polish);
+	vec4 finish;
+	vec3 reflected = wet_surface(road, road - CAMERA_POSITION_WORLD, bounce, 0., polish, 0., finish);
 	vec3 markings = neon * (stripe * .72 + glow * .085);
 	vec3 base = vec3(.041, .053, .106);
 	base *= mix(1.0, .86, wear);
@@ -45,6 +46,8 @@ void fragment() {
 	reflected *= 1. + ptx_tint.rgb * (.21 * ptx_music.z + .35 * ptx_wave.z + sweep * (.10 + .18 * drive));
 	EMISSION = min(reflected + markings + glints, vec3(2.0));
 	ALBEDO = base;
-	SPECULAR = 0.;
-	ROUGHNESS = 1.;
+	NORMAL = ground_normal(NORMAL, mat3(VIEW_MATRIX), finish.xy, .36 * smoothstep(.5, .9, (mat3(INV_VIEW_MATRIX) * NORMAL).y));
+	ROUGHNESS = finish.z;
+	SPECULAR = mix(.24, .13, finish.z);
+	AO = finish.w;
 }

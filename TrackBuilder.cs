@@ -84,6 +84,11 @@ public partial class TrackBuilder : Node3D
     private readonly List<Footprint> _repairShopFootprints = new();
     private readonly List<Footprint> _occupiedCurbs = new();
     private bool _buildingCapacityWarningEmitted;
+    private CityBlockDestruction _cityBlockDestruction;
+    private LandmarkDestruction _landmarkDestruction;
+    private const int CityStagePrewarmPerTick = 2;
+    private const int LandmarkStagePrewarmPerTick = 1;
+    private bool _stagePrewarmPending;
 
     private readonly struct SceneMeshTransform
     {
@@ -179,6 +184,8 @@ public partial class TrackBuilder : Node3D
     public Vector3[] GetIntersectionPositionsArray() => _intersectionPositions.ToArray();
     internal IReadOnlyList<VancouverMap.Road> VancouverRoadsMap => _vancouverMap?.Roads;
     public IReadOnlyList<RepairShop> RepairShops => _repairShops;
+    public CityBlockDestruction CityBlockDestruction => _cityBlockDestruction;
+    public LandmarkDestruction LandmarkDestruction => _landmarkDestruction;
     public float MaxHalfX { get; private set; } = 120.0f;
     public float MaxHalfZ { get; private set; } = 80.0f;
 
@@ -191,8 +198,11 @@ public partial class TrackBuilder : Node3D
     {
         // The highway has its own road and barriers. Hiding only the depot
         // left the city's south collision wall across the highway at ~94 m.
+        // The city intersections peak at 8.75 cm. The expressway is at zero.
+        RenderingServer.GlobalShaderParameterSet("ptx_contact_y", active ? .008f : .092f);
         Visible = !active;
         ProcessMode = active ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+        _landmarkDestruction?.SetEndlessPresentation(active);
         if (GetNodeOrNull<CsgBox3D>("../Ground") is { } ground)
         {
             ground.Visible = !active;
@@ -204,6 +214,20 @@ public partial class TrackBuilder : Node3D
 
     public override void _ExitTree()
     {
+        if (_cityBlockDestruction != null && GodotObject.IsInstanceValid(_cityBlockDestruction))
+        {
+            _cityBlockDestruction.QueueFree();
+            _cityBlockDestruction = null;
+        }
+        if (_landmarkDestruction != null && GodotObject.IsInstanceValid(_landmarkDestruction))
+        {
+            _landmarkDestruction.QueueFree();
+            _landmarkDestruction = null;
+        }
+        _stagePrewarmPending = false;
+        SetPhysicsProcess(false);
+        CityBlockStageKit.ReleaseCaches();
+        LandmarkStageKit.ReleaseCaches();
         foreach (MultiMeshInstance3D batchNode in _instancedBatchNodes)
         {
             if (!GodotObject.IsInstanceValid(batchNode))
@@ -232,6 +256,7 @@ public partial class TrackBuilder : Node3D
     public override void _Ready()
     {
         Instance = this;
+        RenderingServer.GlobalShaderParameterSet("ptx_contact_y", .092f);
         bool isNetworked = Multiplayer.HasMultiplayerPeer() && Multiplayer.MultiplayerPeer is not OfflineMultiplayerPeer;
         if (isNetworked && MultiplayerManager.Instance != null)
         {
@@ -278,6 +303,7 @@ public partial class TrackBuilder : Node3D
         lighting.Finish(this, _roadMaterial, _intersectionMaterial);
         GenerateCornerBeacons();
         GenerateTaxiStands();
+        ForegroundFraming.AddDefaultCity(this, _intersectionPositions, CityMinX(), CityMaxX(), CityMinZ(), CityMaxZ(), TrackWidth);
         FlushInstancedBatches();
         FlushSceneMeshBatches();
         GenerateNeonLandmarks();
@@ -287,13 +313,47 @@ public partial class TrackBuilder : Node3D
     {
         // Original PAIN TAXI block and rooftop kit; one material for every piece
         // so the MultiMesh batches stay at a single draw each.
-        _facadeFinish ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/facade_finish.gdshader") };
+        _facadeFinish ??= SurfaceDetail.Stucco.Finish("facade_finish");
         _buildingMeshes = new ArrayMesh[CityBlockKit.VariantCount];
         for (int i = 0; i < _buildingMeshes.Length; ++i)
             _buildingMeshes[i] = CityBlockKit.Build(i);
         _decorationMeshes = new ArrayMesh[CityRooftopKit.VariantCount];
         for (int i = 0; i < _decorationMeshes.Length; ++i)
             _decorationMeshes[i] = CityRooftopKit.Build(i);
+    }
+
+    /// <summary>
+    /// Builds the staged destruction mesh cache a little at a time during initial
+    /// scene setup/countdown so the first real blast does not pay the full ~8 ms
+    /// one-time generation cost inside gameplay. Only cache entries are warmed;
+    /// MultiMesh stage batches and nodes stay lazy.
+    /// </summary>
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!_stagePrewarmPending)
+        {
+            SetPhysicsProcess(false);
+            ProcessMode = ProcessModeEnum.Inherit;
+            return;
+        }
+
+        bool cityDone = _cityBlockDestruction == null || !GodotObject.IsInstanceValid(_cityBlockDestruction)
+            || _cityBlockDestruction.IsStageMeshCacheWarmed();
+        bool landmarkDone = _landmarkDestruction == null || !GodotObject.IsInstanceValid(_landmarkDestruction)
+            || _landmarkDestruction.IsStageMeshCacheWarmed();
+
+        if (!cityDone)
+            _cityBlockDestruction.PrewarmStageMeshes(CityStagePrewarmPerTick);
+        if (!landmarkDone)
+            _landmarkDestruction.PrewarmStageMeshes(LandmarkStagePrewarmPerTick);
+
+        if ((cityDone || _cityBlockDestruction.IsStageMeshCacheWarmed())
+            && (landmarkDone || _landmarkDestruction.IsStageMeshCacheWarmed()))
+        {
+            _stagePrewarmPending = false;
+            SetPhysicsProcess(false);
+            ProcessMode = ProcessModeEnum.Inherit;
+        }
     }
 
     private Node3D CreateKitInstance(ArrayMesh mesh)
@@ -310,6 +370,7 @@ public partial class TrackBuilder : Node3D
         Shader boulevard = GD.Load<Shader>("res://assets/shader/boulevard.gdshader");
         _roadMaterial = new ShaderMaterial { Shader = boulevard };
         var grain = GD.Load<Texture2D>("res://assets/shader/road_grain.res");
+        SurfaceDetail.Boulevard.Bind(_roadMaterial);
         _roadMaterial.SetShaderParameter("road_grain", grain);
 
         _laneMarkerMaterial = new StandardMaterial3D
@@ -359,6 +420,7 @@ public partial class TrackBuilder : Node3D
         };
 
         _intersectionMaterial = new ShaderMaterial { Shader = boulevard };
+        SurfaceDetail.Boulevard.Bind(_intersectionMaterial);
         _intersectionMaterial.SetShaderParameter("road_grain", grain);
         _intersectionMaterial.SetShaderParameter("intersection_surface", 1.0f);
 
@@ -941,7 +1003,7 @@ public partial class TrackBuilder : Node3D
         Bank(new Vector3(CityMinX() - 4, 0, centerZ), depth - wallThickness, -Mathf.Pi / 2);
         Bank(new Vector3(CityMaxX() + 4, 0, centerZ), depth - wallThickness, Mathf.Pi / 2);
         AddInstancedBatch("HarborRail", sections, HighwayBeacons.SignalMaterial, Seawall.Build(), false);
-        DistantSkyline.AddCityHarbor(this, new Vector3(centerX, 0, centerZ),
+        WaterMaterial = DistantSkyline.AddCityHarbor(this, new Vector3(centerX, 0, centerZ),
             width - wallThickness + .2f, depth - wallThickness + .2f);
     }
 
@@ -1022,7 +1084,7 @@ public partial class TrackBuilder : Node3D
         float z = CityCenterZ();
         paving.Add(new Transform3D(Basis.FromScale(new Vector3(3.9f, 1f, CityDepth())),
             new Vector3(CityMaxX() + 1.95f, .071f, z)));
-        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/sidewalk.gdshader") };
+        var material = SurfaceDetail.Sidewalk.Finish("sidewalk");
         _sidewalkMaterial = material;
         AddInstancedBatch("TerrazzoPaving", paving, material, new PlaneMesh { Size = Vector2.One }, false);
     }
@@ -1120,6 +1182,8 @@ public partial class TrackBuilder : Node3D
                 ? GeometryInstance3D.ShadowCastingSetting.Off
                 : GeometryInstance3D.ShadowCastingSetting.On
         };
+        if (material == _facadeFinish || name is "WatchStations" or "PierLamp" or "BeachKiosks" or "Sunbeds" or "HarborRail")
+            batchNode.Layers |= WaterReflection.Layer;
         AddChild(batchNode);
         _instancedBatchNodes.Add(batchNode);
     }
@@ -1183,6 +1247,8 @@ public partial class TrackBuilder : Node3D
             Multimesh = multimesh,
             MaterialOverride = drawMaterial
         };
+        if (drawMaterial == _facadeFinish)
+            batchNode.Layers |= WaterReflection.Layer;
         AddChild(batchNode);
         _instancedBatchNodes.Add(batchNode);
     }
@@ -1521,7 +1587,29 @@ public partial class TrackBuilder : Node3D
 
     private ShaderMaterial _facadeFinish;
     private ShaderMaterial _sidewalkMaterial;
-    private ShaderMaterial _foreshore;
+    internal ShaderMaterial Foreshore { get; private set; }
+    internal ShaderMaterial WaterMaterial { get; private set; }
+    private ShaderMaterial _watchStation;
+
+    internal bool NearHarbor(Camera3D camera)
+    {
+        Transform3D pose = camera.GetCameraTransform();
+        Vector3 eye = pose.Origin;
+        if (eye.Y > 8f) return true;
+        // Only nearby water gets a mirror. Sample the camera footprint so
+        // driving parallel to the promenade keeps the cheaper sky reflection.
+        Vector3 ahead = eye - pose.Basis.Z * 21f, side = pose.Basis.X * 18f;
+        return NearWater(eye) || NearWater(ahead - side) || NearWater(ahead + side);
+    }
+
+    private bool NearWater(Vector3 point)
+    {
+        if (UseVancouverMap)
+            return _waterCells.Contains(WaterCell(new Vector2(point.X, point.Z)));
+        return point.X < CityMinX() - 3f || point.X > CityMaxX() + 19f ||
+               point.Z < CityMinZ() - 3f || point.Z > CityMaxZ() + 3f;
+    }
+
     private ShaderMaterial _gullMotion;
     private VancouverMap _vancouverMap;
     private OpenCitiesVancouver _openCities;
@@ -1530,7 +1618,6 @@ public partial class TrackBuilder : Node3D
     private ShaderMaterial _openCitiesTreeMaterial;
     private readonly List<ShaderMaterial> _openCitiesGroundMaterials = new();
     private ShaderMaterial _vancouverRoadMaterial;
-    private ShaderMaterial _vancouverWaterMaterial;
     private MeshInstance3D _vancouverWater;
     private StandardMaterial3D _landmarkMaterial;
     private ShaderMaterial _vancouverStreetDetailMaterial;
@@ -1538,12 +1625,14 @@ public partial class TrackBuilder : Node3D
     internal void SetForeshoreMotion(bool reduced)
     {
         float motion = reduced ? 0f : 1f;
-        _foreshore?.SetShaderParameter("motion", motion);
+        Foreshore?.SetShaderParameter("motion", motion);
+        _watchStation?.SetShaderParameter("motion", motion);
+        GetNodeOrNull<DistantSkyline>("../DistantSkyline")?.SetWaterMotion(motion);
         _gullMotion?.SetShaderParameter("motion", motion);
         PromenadeCrowd.SetMotion(reduced);
         BayAirship.SetMotion(reduced);
         DistantSkyline.SetPalmMotion(reduced);
-        _vancouverWaterMaterial?.SetShaderParameter("motion", motion);
+        WaterMaterial?.SetShaderParameter("motion", motion);
     }
 
     internal void SetFacadeAtmosphere(int atmosphere)
@@ -1564,8 +1653,6 @@ public partial class TrackBuilder : Node3D
         _vancouverRoadMaterial?.SetShaderParameter("daylight", daylight);
         _vancouverRoadMaterial?.SetShaderParameter("rainfall", rain);
         VancouverStreetDetail.ApplyAtmosphere(_vancouverStreetDetailMaterial, atmosphere);
-        float waterAtmosphere = atmosphere == 0 ? 0f : atmosphere == 2 ? 0.62f : 1f;
-        _vancouverWaterMaterial?.SetShaderParameter("atmosphere", waterAtmosphere);
     }
 
     private readonly List<Transform3D>[] _hotelLots = { new(), new(), new(), new(), new() };
@@ -1624,7 +1711,7 @@ public partial class TrackBuilder : Node3D
             RotationDegrees = new Vector3(0, 18, -9),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
-        _facadeFinish ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/facade_finish.gdshader") };
+        _facadeFinish ??= SurfaceDetail.Stucco.Finish("facade_finish");
         for (int i = 0; i < _hotelLots.Length; ++i)
         {
             if (_hotelLots[i].Count == 0) continue;
@@ -1695,18 +1782,19 @@ public partial class TrackBuilder : Node3D
         }
         deck.Add(CreateScaledUnitBoxTransform(new Vector3(19f, 1f, length), new Vector3(x + 9.5f, .23f, CityCenterZ())));
         boardwalk.Add(CreateScaledUnitBoxTransform(new Vector3(4.5f, .07f, length), new Vector3(x + 2.25f, .255f, CityCenterZ())));
-        _foreshore = new ShaderMaterial { Shader = GD.Load<Shader>("res://assets/shader/foreshore.gdshader") };
+        Foreshore = SurfaceDetail.Sand.Finish("foreshore");
+        _watchStation = SurfaceDetail.Canvas.Finish("watch_station");
         SetForeshoreMotion(AccessibilitySettings.ReducedMotion);
-        AddInstancedBatch("CoralSand", deck, _foreshore,
-            new PlaneMesh { Size = Vector2.One, SubdivideWidth = 9 }, false);
-        AddInstancedBatch("Boardwalk", boardwalk, new StandardMaterial3D { AlbedoColor = new Color("dbabbd") }, shadows:false);
+        AddInstancedBatch("CoralSand", deck, Foreshore,
+            new PlaneMesh { Size = Vector2.One, SubdivideWidth = 19, SubdivideDepth = 63 }, false);
+        AddInstancedBatch("Boardwalk", boardwalk, SurfaceDetail.Deck.Paving(new Color("dbabbd"), .68f), shadows:false);
         AddInstancedBatch("IslandPlanter", flowers, paint, IslandPlanter.Build(), false);
         AddInstancedBatch("BoardHire", boardhire, paint, BoardHire.Build(), false);
         AddInstancedBatch("PromenadeBikes", bikeRacks, paint, PromenadeRack.Build(), false);
         AddInstancedBatch("PierLamp", pierpole, paint, PierLamp.Build(), false);
-        AddInstancedBatch("BeachKiosks", kiosks, paint, JuiceHut.Build(), false);
+        AddInstancedBatch("BeachKiosks", kiosks, paint, JuiceHut.Build(), true);
         AddInstancedBatch("Sunbeds", chairs, paint, BeachClub.Build(), false);
-        AddInstancedBatch("WatchStations", stands, paint, LifeguardTower.Build(), false);
+        AddInstancedBatch("WatchStations", stands, _watchStation, LifeguardTower.Build(), true);
         for (int i = 0; i < people.Length; i++)
             AddInstancedBatch(i == 0 ? "Promenade" : $"Promenade{i}", people[i], PromenadeCrowd.SharedMaterial,
                 PromenadeCrowd.BuildVariant(i), false);

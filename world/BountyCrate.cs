@@ -25,8 +25,11 @@ public partial class BountyCrate : Area3D
 
     public override void _Ready()
     {
+        // Rival wrecks spawn a bounty inside a RigidBody body_entered signal;
+        // Area3D rejects immediate monitorable changes during an in/out signal.
+        // Monitoring defaults to true, but defer the monitorable flip safely.
         Monitoring = true;
-        Monitorable = false;
+        SetDeferred(Area3D.PropertyName.Monitorable, false);
         CollisionLayer = 0;
         CollisionMask = 1;
 
@@ -120,10 +123,8 @@ public partial class BountyCrate : Area3D
         float nearestDist = float.MaxValue;
         foreach (int id in GameManager.Instance.GetRegisteredPlayerIds())
         {
-            if (id >= 100)
-                continue;
             Kart candidate = GameManager.Instance.GetKart(id);
-            if (candidate == null || !GodotObject.IsInstanceValid(candidate))
+            if (candidate == null || !GodotObject.IsInstanceValid(candidate) || candidate.IsAI)
                 continue;
 
             float d = GlobalPosition.DistanceTo(candidate.GlobalPosition);
@@ -150,7 +151,7 @@ public partial class BountyCrate : Area3D
 
     private void OnBodyEntered(Node body)
     {
-        if (_collected || body is not Kart kart || kart.IsAI || kart.OwnerPeerId >= 100)
+        if (_collected || body is not Kart kart || kart.IsAI)
             return;
 
         if (Multiplayer.HasMultiplayerPeer() && !Multiplayer.IsServer())

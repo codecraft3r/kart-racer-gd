@@ -56,6 +56,13 @@ func _run() -> void:
 		return
 
 	_check(shell.find_child("ChopShopButton", true, false) != null, "ChopShopButton present")
+	var economy_failures: PackedStringArray = _probe.call("CheckWorkshopEconomy")
+	for failure in economy_failures:
+		_check(false, failure)
+	var initial := FileAccess.get_file_as_string(records_file_path)
+	_check(not bool(shell.call("TryEquipStartingWeapon", "side_flak")), "cannot equip unowned flak")
+	_check(not bool(shell.call("TryCraftWeapon", "unknown_weapon")), "cannot craft an unknown weapon")
+	_check(FileAccess.get_file_as_string(records_file_path) == initial, "invalid transactions leave profile unchanged")
 	# A directory at the atomic temp path reliably simulates a denied write.
 	var blocked := records_file_path + "." + str(OS.get_process_id()) + ".tmp"
 	var before := FileAccess.get_file_as_string(records_file_path)
@@ -70,6 +77,9 @@ func _run() -> void:
 	_check(bool(shell.call("TryCraftWeapon", "side_flak")), "Craft side_flak Mk.I")
 	_check(bool(shell.call("TryCraftWeapon", "magnet_harpoon")), "Craft magnet_harpoon Mk.I")
 	_check(bool(shell.call("TryCraftWeapon", "oil_slick")), "Upgrade oil_slick Mk.II")
+	var maxed := FileAccess.get_file_as_string(records_file_path)
+	_check(not bool(shell.call("TryCraftWeapon", " oil_slick ")), "whitespace cannot bypass the Mk.II cap")
+	_check(FileAccess.get_file_as_string(records_file_path) == maxed, "maxed craft cannot debit or award resources again")
 	_check(bool(shell.call("TryEquipStartingWeapon", "side_flak")), "Equip side_flak as starting weapon")
 
 	var obs: Dictionary = shell.call("ObserveHarnessState")

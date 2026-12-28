@@ -19,6 +19,7 @@ public partial class MultiplayerManager : Node
     [Export] public string MatchScenePath = "res://default_3d.tscn";
 
     private const int MaxClients = 8;
+    private const int MaxRaidClients = 3; // The host occupies the fourth driver slot.
     private const string DefaultIp = "127.0.0.1";
     private bool _signalsConnected;
     private ConnectionState _state = ConnectionState.Offline;
@@ -26,6 +27,7 @@ public partial class MultiplayerManager : Node
     private int _syncedSeed = 1337;
 
     [Export] public int NetworkPort { get; set; } = 7000;
+    public bool RaidRequested { get; set; }
     public int SyncedSeed => _syncedSeed;
     public ConnectionState State => _state;
 
@@ -80,7 +82,7 @@ public partial class MultiplayerManager : Node
     {
         _syncedSeed = new System.Random().Next(1, 1000000);
         var peer = new ENetMultiplayerPeer();
-        Error err = peer.CreateServer(NetworkPort, MaxClients);
+        Error err = peer.CreateServer(NetworkPort, RaidRequested ? MaxRaidClients : MaxClients);
         if (err != Error.Ok) return err;
 
         Multiplayer.MultiplayerPeer = peer;
@@ -93,6 +95,7 @@ public partial class MultiplayerManager : Node
 
     public Error Join(string address = DefaultIp)
     {
+        RaidRequested = false; // Only the host chooses the match type.
         var peer = new ENetMultiplayerPeer();
         Error err = peer.CreateClient(address, NetworkPort);
         if (err != Error.Ok) return err;
@@ -106,6 +109,7 @@ public partial class MultiplayerManager : Node
 
     public void Disconnect()
     {
+        RaidRequested = false;
         GameManager.Instance?.ResetNetworkSession();
         Multiplayer.MultiplayerPeer = new OfflineMultiplayerPeer();
         GD.Print("Disconnected");
@@ -117,15 +121,16 @@ public partial class MultiplayerManager : Node
         GD.Print($"Peer connected: {id}");
         if (Multiplayer.IsServer())
         {
-            RpcId(id, nameof(SyncSeedRpc), _syncedSeed);
+            RpcId(id, nameof(SyncSeedRpc), _syncedSeed, RaidRequested);
         }
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void SyncSeedRpc(int seed)
+    private void SyncSeedRpc(int seed, bool raid)
     {
         GD.Print($"Received seed from server: {seed}");
         _syncedSeed = seed;
+        RaidRequested = raid;
         LoadMatchScene();
     }
 
@@ -142,6 +147,7 @@ public partial class MultiplayerManager : Node
 
     private void OnConnectionFailed()
     {
+        RaidRequested = false;
         GD.Print("Connection failed");
         Multiplayer.MultiplayerPeer = new OfflineMultiplayerPeer();
         SetState(ConnectionState.Failed, "Connection failed");
@@ -149,9 +155,12 @@ public partial class MultiplayerManager : Node
 
     private void OnServerDisconnected()
     {
+        RaidRequested = false;
         GD.Print("Server disconnected");
-        GameManager.Instance?.ResetNetworkSession();
+        // Install the offline peer before tearing down views/karts: reset touches
+        // RPC and unique-id queries which error against a disconnected ENet peer.
         Multiplayer.MultiplayerPeer = new OfflineMultiplayerPeer();
+        GameManager.Instance?.ResetNetworkSession();
         SetState(ConnectionState.Disconnected, "Server disconnected");
     }
 
@@ -186,6 +195,8 @@ public partial class MultiplayerManager : Node
     private void ApplyCommandLineNetworkMode()
     {
         string[] args = MergeCommandLineArgs();
+        // Match options may follow --host or --server, both of which return early below.
+        RaidRequested = System.Array.Exists(args, arg => arg.Equals("--raid", System.StringComparison.OrdinalIgnoreCase));
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];

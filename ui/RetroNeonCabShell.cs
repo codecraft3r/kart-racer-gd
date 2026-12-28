@@ -74,6 +74,7 @@ public partial class RetroNeonCabShell : CanvasLayer
     private Label _rankLabel;
     private double _playTime;
     private Button _hostButton;
+    private Button _hostRaidButton;
     private Button _joinButton;
     private Label _pauseRivalsLabel;
     private Label _checkpointLabel;
@@ -179,6 +180,9 @@ public partial class RetroNeonCabShell : CanvasLayer
     private Button _crtButton;
     private Button _reducedMotionButton;
     private Button _dailyRunButton;
+    private Button _dailyCityButton;
+    private int _dailyMenuSeed;
+    private int _pendingCitySeed;
     private Label _vehicleLabel;
     private Label _vehicleMasteryLabel;
     private Control _crownCustomization;
@@ -219,6 +223,7 @@ public partial class RetroNeonCabShell : CanvasLayer
     private ShellScreen _previousScreen = ShellScreen.Main;
     private readonly List<System.Action> _modalViewportSyncs = new();
     private int _pixelationFactor;
+    internal bool ShowWaterReflection => !_performanceWorld && _currentScreen == ShellScreen.Gameplay;
     private bool _balancedWorld;
     private bool _performanceWorld;
     private Button _performanceButton;
@@ -258,7 +263,7 @@ public partial class RetroNeonCabShell : CanvasLayer
     private int _cachedTimerSec = int.MinValue;
     private int _cachedRank = int.MinValue;
     private int _cachedRankTotal = int.MinValue;
-    private (GameManager.WeaponClass Class, string Id, int Ammo, int Nitro, bool Armor, bool Radar)? _cachedGear;
+    private (GameManager.WeaponClass Class, string Id, int Ammo, int Reserve, int Nitro, bool Armor, bool Radar)? _cachedGear;
     private EndlessRoadMode.RunState _cachedErState = (EndlessRoadMode.RunState)(-1);
     private Label _floatingCashLabel;
     private float _rewardTime = 1.6f;
@@ -299,7 +304,10 @@ public partial class RetroNeonCabShell : CanvasLayer
         ShowScreen(ShellScreen.Main);
 
         if (_pendingStartRun)
-            CallDeferred(_pendingStartEndless ? nameof(StartEndlessRoad) : nameof(StartRun));
+        {
+            if (_pendingStartEndless) CallDeferred(nameof(StartEndlessRoad));
+            else Callable.From(() => StartCityRun(_pendingCitySeed)).CallDeferred();
+        }
 
         GetViewport().SizeChanged += UpdateCrtTransform;
         GetViewport().SizeChanged += SyncModalViewports;
@@ -429,6 +437,8 @@ public partial class RetroNeonCabShell : CanvasLayer
 
         if (_currentScreen == ShellScreen.Contracts && _displayedDay != DailyContracts.Today)
             RefreshContracts(RunRecordManager.Load());
+        if (_currentScreen == ShellScreen.Main && _dailyMenuSeed != DailyRunSeed())
+            RefreshDailyRunLabel();
         WireModeEvents();
 
         if (_currentScreen == ShellScreen.Gameplay && _rewardTime < 1.6f)
@@ -453,15 +463,22 @@ public partial class RetroNeonCabShell : CanvasLayer
         UpdateGameplayStats(speed);
     }
 
-    public void StartRun()
+    public void StartRun() => StartCityRun(0);
+
+    public void StartDailyCityRun() => StartCityRun(DailyRunSeed());
+
+    private void StartCityRun(int citySeed)
     {
+        if (citySeed > 0 && IsInsideTree() && IsNetworked()) return;
         if (IsShellReady() == false)
         {
             _pendingStartRun = true;
             _pendingStartEndless = false;
+            _pendingCitySeed = citySeed;
             return;
         }
 
+        _pendingCitySeed = 0;
         _pendingStartRun = false;
         _pendingStartEndless = false;
         ResetRidePhoto();
@@ -478,7 +495,8 @@ public partial class RetroNeonCabShell : CanvasLayer
 
         if (!IsNetworked())
         {
-            GameManager.Instance?.StartSoloSession();
+            if (citySeed > 0) GameManager.Instance?.StartDailyCitySession(citySeed);
+            else GameManager.Instance?.StartSoloSession();
         }
         UpdateGameplayStats(GetKartSpeedMetersPerSecond());
     }
@@ -582,7 +600,15 @@ public partial class RetroNeonCabShell : CanvasLayer
         result["drift_meters"] = _driftMeters;
         result["vehicle_option"] = validKart ? kart.VehicleOption : -1;
         result["vehicle_name"] = validKart ? kart.VehicleName : string.Empty;
-        result["seed"] = endless?.RunSeed ?? 0;
+        result["seed"] = endless?.RunSeed ?? GameManager.Instance?.DailyCitySeed ?? 0;
+        result["daily_city"] = GameManager.Instance?.IsDailyCity == true;
+        result["raid"] = taxi?.IsRaid == true;
+        result["raid_wave"] = taxi?.RaidWave ?? 0;
+        result["raid_cash"] = taxi?.RaidCash ?? 0;
+        result["raid_quota"] = taxi?.RaidQuota ?? 0;
+        result["raid_waiting"] = taxi?.RaidWaiting == true;
+        result["raid_pit"] = taxi?.RaidPit == true;
+        result["raid_won"] = taxi?.RaidWon == true;
         var records = RunRecordManager.Load();
         result["dispatch_rank"] = records.DispatchRank;
         result["dispatch_xp"] = records.DispatchXp;
@@ -605,6 +631,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         result["weapon_capacity"] = currentWeapon?.MaxAmmo ?? 0;
         result["weapon_name"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.DisplayName : string.Empty;
         result["weapon_ammo"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.Ammo : 0;
+        result["weapon_reserve"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.Reserve : 0;
         result["weapon_class"] = currentWeapon != null && !currentWeapon.IsDepleted ? (int)currentWeapon.Class : -1;
         result["results_visible"] = _currentScreen == ShellScreen.Results;
         return result;
@@ -625,9 +652,18 @@ public partial class RetroNeonCabShell : CanvasLayer
         if (_dailyRunButton == null)
             return;
 
-        int best = RunRecordManager.GetEndlessBest(DailyRunSeed());
+        _dailyMenuSeed = DailyRunSeed();
+        int best = RunRecordManager.GetEndlessBest(_dailyMenuSeed);
         _dailyRunButton.Text = best > 0 ? $"DAILY ROAD    {best:N0} m" : "DAILY ROAD";
         _dailyRunButton.AddThemeFontSizeOverride("font_size", best > 0 ? 24 : 31);
+        int cityBest = RunRecordManager.GetDailyCityBest(_dailyMenuSeed);
+        var (first, second) = MutatorRules.PickDailyMutators(_dailyMenuSeed);
+        var a = MutatorRules.All[first];
+        var b = MutatorRules.All[second];
+        string headline = cityBest > 0 ? $"DAILY CITY    ${cityBest:N0}" : "DAILY CITY";
+        _dailyCityButton.Text = $"{headline}\n{a.Name} + {b.Name}";
+        _dailyCityButton.AddThemeFontSizeOverride("font_size", 21);
+        _dailyCityButton.TooltipText = $"{a.Description}\n{b.Description}\nNew challenge at midnight UTC";
     }
 
     private void StartEndlessRoad()
@@ -673,7 +709,11 @@ public partial class RetroNeonCabShell : CanvasLayer
         UpdateGameplayStats(0);
     }
 
-    public void HostRush()
+    public void HostRush() => HostMatch(false);
+
+    public void HostRaid() => HostMatch(true);
+
+    private void HostMatch(bool raid)
     {
         if (MultiplayerManager.Instance == null)
         {
@@ -681,8 +721,10 @@ public partial class RetroNeonCabShell : CanvasLayer
             return;
         }
 
+        MultiplayerManager.Instance.RaidRequested = raid;
         Error err = MultiplayerManager.Instance.Host();
-        SetConnectionStatus(err == Error.Ok ? "HOSTING RUSH..." : $"HOST ERROR: {err}", err != Error.Ok);
+        if (err != Error.Ok) MultiplayerManager.Instance.RaidRequested = false;
+        SetConnectionStatus(err == Error.Ok ? (raid ? "HOSTING RAID..." : "HOSTING RUSH...") : $"HOST ERROR: {err}", err != Error.Ok);
     }
 
     public void JoinRush()
@@ -746,17 +788,25 @@ public partial class RetroNeonCabShell : CanvasLayer
 
     public void RestartRun()
     {
+        if (TaxiMode.Instance?.IsRaid == true) return;
         if (OnHighway)
         {
             StartEndlessRoadWithSeed(EndlessRoadMode.Instance.RunSeed);
             return;
         }
+        int citySeed = GameManager.Instance?.DailyCitySeed ?? 0;
         ResetKart();
-        StartRun();
+        StartCityRun(citySeed);
     }
 
     public void AdvanceOrRestartRun()
     {
+        if (TaxiMode.Instance?.IsRaid == true)
+        {
+            ExitToMainMenu();
+            ShowScreen(ShellScreen.Multiplayer);
+            return;
+        }
         if (!IsNetworked() && TaxiMode.Instance?.Phase == TaxiMode.MatchPhase.Intermission)
         {
             ShowScreen(ShellScreen.Gameplay);
@@ -1442,7 +1492,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         ConfigureFullRect(grid);
         screen.AddChild(grid);
 
-        PanelContainer panel = AddScrollablePanel(screen, "MultiplayerPanel", 590.0f, 520.0f);
+        PanelContainer panel = AddScrollablePanel(screen, "MultiplayerPanel", 590.0f, 650.0f);
 
         VBoxContainer stack = new()
         {
@@ -1477,11 +1527,16 @@ public partial class RetroNeonCabShell : CanvasLayer
         _hostButton.Pressed += HostRush;
         row.AddChild(_hostButton);
 
-        _joinButton = MakePixelButton("JOIN RUSH", true, 250.0f, 52.0f);
+        _joinButton = MakePixelButton("JOIN GAME", true, 250.0f, 52.0f);
         _joinButton.Name = "JoinRushButton";
         _joinButton.Pressed += JoinRush;
         row.AddChild(_joinButton);
         stack.AddChild(row);
+        _hostRaidButton = MakePixelButton("HOST RAID  /  RUSH HOUR HEIST", true, 520, 52);
+        _hostRaidButton.Name = "HostRaidButton";
+        _hostRaidButton.Pressed += HostRaid;
+        stack.AddChild(_hostRaidButton);
+        stack.AddChild(MakeLabel("2–4 DRIVERS   •   3 WAVES   •   SHARED QUOTA", _fontBody, 20, FareCyan, HorizontalAlignment.Center));
 
         Button back = MakePixelButton("BACK", false, 520.0f, 48.0f);
         back.Name = "BackToMainButton";
@@ -1560,6 +1615,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         {
             _finishRoad.Visible = OnHighway && EndlessRoadMode.Instance.State is EndlessRoadMode.RunState.Running or EndlessRoadMode.RunState.ImpactRecovery;
             restart.Text = OnHighway ? "RESTART  /  DISCARD" : "RESTART";
+            restart.Visible = TaxiMode.Instance?.IsRaid != true;
         };
 
         Button quit = MakePixelButton("QUIT TO MAIN", false, 412.0f, 44.0f);
@@ -1967,6 +2023,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         bool gameplayActive = screen == ShellScreen.Gameplay;
         if (GetTree() != null)
             GetTree().Paused = !gameplayActive;
+        CombatDirector.Instance?.SetUiBlocking(!gameplayActive);
 
         if (screen == ShellScreen.Main)
         {
@@ -2206,6 +2263,8 @@ public partial class RetroNeonCabShell : CanvasLayer
     {
         if (_hostButton != null)
             _hostButton.Disabled = disabled;
+        if (_hostRaidButton != null)
+            _hostRaidButton.Disabled = disabled;
         if (_joinButton != null)
             _joinButton.Disabled = disabled;
     }
@@ -2220,7 +2279,7 @@ public partial class RetroNeonCabShell : CanvasLayer
 
         if (_countdownLabel != null)
         {
-            bool countingDown = mode?.Phase == TaxiMode.MatchPhase.Countdown;
+            bool countingDown = mode?.Phase == TaxiMode.MatchPhase.Countdown && !mode.RaidWaiting;
             if (countingDown)
             {
                 int cd = Mathf.Max(1, Mathf.CeilToInt((float)mode.CountdownRemaining));
@@ -2236,9 +2295,10 @@ public partial class RetroNeonCabShell : CanvasLayer
             }
         }
 
-        if (_timerLabel != null && mode?.Phase == TaxiMode.MatchPhase.Active)
+        if (_timerLabel != null && mode?.Phase == TaxiMode.MatchPhase.Active && !mode.RaidWaiting && !mode.RaidPit)
             _timerLabel.Text = $"{minutes:00}:{seconds:00}";
 
+        if (mode?.IsRaid == true && mode.Phase != TaxiMode.MatchPhase.Finished) return;
         if ((mode?.Phase == TaxiMode.MatchPhase.Finished || mode?.Phase == TaxiMode.MatchPhase.Intermission) && _currentScreen != ShellScreen.Results)
             ShowResults(winnerPeerId);
     }
@@ -2247,6 +2307,11 @@ public partial class RetroNeonCabShell : CanvasLayer
     {
         TaxiMode mode = TaxiMode.Instance;
         int localPeerId = IsNetworked() ? Multiplayer.GetUniqueId() : 1;
+        if (mode?.IsRaid == true)
+        {
+            ShowRaidResults(mode, localPeerId);
+            return;
+        }
         int score = mode?.GetScore(localPeerId) ?? 0;
         bool shiftCleared = mode?.Phase == TaxiMode.MatchPhase.Intermission;
 
@@ -2306,6 +2371,34 @@ public partial class RetroNeonCabShell : CanvasLayer
         else
             AudioManager.Instance?.PlayLocal(AudioManager.Cue.CollisionHeavy, -4.0f, 0.85f);
 
+        ShowScreen(ShellScreen.Results);
+    }
+
+    private void ShowRaidResults(TaxiMode mode, int localPeerId)
+    {
+        Color accent = mode.RaidWon ? FareYellow : FareRed;
+        _receiptHeading.Text = "RUSH HOUR HEIST";
+        _resultTitleLabel.Text = mode.RaidWon ? "HEIST CLEARED" : "HEIST FAILED";
+        _resultTitleLabel.AddThemeColorOverride("font_color", accent);
+        _resultGradeLabel.Text = $"WAVE {mode.RaidWave} / {RaidRules.RaidWaveCount}";
+        _resultGradeLabel.AddThemeColorOverride("font_color", accent);
+        _resultSummaryLabel.Text = $"TEAM   ${mode.RaidCash:N0} / ${mode.RaidQuota:N0}";
+        _resultStandingsLabel.Text = "DRIVER CONTRIBUTIONS";
+        var standings = new List<KeyValuePair<int, int>>(mode.Scores);
+        standings.Sort((a, b) => a.Value != b.Value ? b.Value.CompareTo(a.Value) : a.Key.CompareTo(b.Key));
+        var lines = new List<string>();
+        foreach (var entry in standings)
+        {
+            string name = entry.Key == localPeerId ? "YOU" : entry.Key == 1 ? "HOST" : $"DRIVER {entry.Key}";
+            lines.Add($"{lines.Count + 1}.   {name}    ${entry.Value:N0}");
+        }
+        _receipt.Text = string.Join("\n", lines);
+        _resultRecordLabel.Text = "";
+        _goal.Text = mode.RaidWon ? "ALL THREE QUOTAS MET" : $"${Math.Max(0, mode.RaidQuota - mode.RaidCash):N0} SHORT OF THE TEAM QUOTA";
+        _resultPrimaryButton.Text = "MULTIPLAYER";
+        _resultHint.Visible = false;
+        ShowRidePhoto(false);
+        RefreshPitStoreButtons();
         ShowScreen(ShellScreen.Results);
     }
 
@@ -2817,8 +2910,8 @@ public partial class RetroNeonCabShell : CanvasLayer
         string glyph = name switch { "TimerPill" => "timer", "ScorePill" => "cash", _ => "" };
         if (glyph.Length > 0)
         {
-            style.ContentMarginLeft = 48;
-            panel.Draw += () => CabGlyphs.Draw(panel, glyph, new Vector2(28, panel.Size.Y * .5f), 24, Hex("ffcf45"));
+            style.ContentMarginLeft = 46;
+            panel.Draw += () => CabGlyphs.Draw(panel, glyph, new Vector2(26, panel.Size.Y * .5f), 22, accentColor);
         }
         panel.AddThemeStyleboxOverride("panel", style);
         if (primary)
@@ -2831,7 +2924,8 @@ public partial class RetroNeonCabShell : CanvasLayer
         {
             label.AddThemeFontOverride("font", _condensed);
             label.AddThemeFontSizeOverride("font_size", name == "StatusPill" ? 24 : secondary ? 24 : 26);
-            label.Modulate = name == "StatusPill" ? Colors.White : new Color(1f, 1f, 1f, 0.92f);
+            label.Modulate = Colors.White;
+            label.AddThemeColorOverride("font_color", name == "StatusPill" ? accentColor : VisualTheme.Cream);
         }
         label.AddThemeColorOverride("font_color", accentColor);
         label.TextOverrunBehavior = primary ? TextServer.OverrunBehavior.NoTrimming : TextServer.OverrunBehavior.TrimEllipsis;
@@ -3184,21 +3278,22 @@ public partial class RetroNeonCabShell : CanvasLayer
 
     private static StyleBoxFlat MakePillStyle(Color accentColor, bool primary = false)
     {
+        // Taxi-cockpit: chamfered-feel ink panel, consistent 2px border, role accent.
         var pill = new StyleBoxFlat
         {
-            BgColor = new Color(primary ? "17102ae8" : "130d22d8"),
-            Skew = new Vector2(.16f, 0),
-            BorderColor = accentColor.Lerp(new Color("ff52a3"), .22f) * new Color(1, 1, 1, primary ? 0.9f : 0.42f),
-            ShadowColor = new Color("10081acc"),
-            ShadowOffset = new Vector2(0, primary ? 3 : 2),
-            ShadowSize = primary ? 3 : 1,
+            BgColor = VisualTheme.InkPanel,
+            Skew = new Vector2(.10f, 0),
+            BorderColor = accentColor * new Color(1, 1, 1, primary ? 0.92f : 0.62f),
+            ShadowColor = new Color(0, 0, 0, 0),
+            ShadowOffset = new Vector2(0, 0),
+            ShadowSize = 0,
             ContentMarginLeft = 14,
             ContentMarginRight = 12,
-            ContentMarginTop = 3,
-            ContentMarginBottom = 3
+            ContentMarginTop = 4,
+            ContentMarginBottom = 4
         };
-        pill.SetBorderWidthAll(primary ? 2 : 1);
-        pill.SetCornerRadiusAll(8);
+        pill.SetBorderWidthAll(2);
+        pill.SetCornerRadiusAll(2);
         return pill;
     }
 

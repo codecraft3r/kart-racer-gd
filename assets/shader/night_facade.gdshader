@@ -1,14 +1,21 @@
 shader_type spatial;
 #include "res://assets/shader/radio.gdshaderinc"
 render_mode unshaded;
+#include "res://assets/shader/coast.gdshaderinc"
 
+#include "res://assets/shader/surface_detail.gdshaderinc"
 uniform vec3 base_tint;
 uniform vec3 accent;
+uniform vec4 hit_local_0 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 hit_local_1 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform float damage_seed = 0.0;
+uniform float damage_visual = 0.0;
 varying vec2 grid;
 varying vec3 window_light;
 varying vec2 shading;
 varying vec3 wall_tint;
 varying flat vec3 facade;
+varying vec3 local_pos;
 
 void vertex() {
 	// Face-local dimensions keep window spacing independent of tower size.
@@ -47,46 +54,7 @@ void vertex() {
 	window_light = mix(accent, vec3(1.0, 0.68, 0.30), smoothstep(0.3, 0.85, seed));
 	window_light = mix(window_light, vec3(1.0, 0.32, 0.66), (1.0 - step(0.22, palette)) * 0.70);
 	shading = vec2(.55 + .45 * abs(NORMAL.z) + .12 * NORMAL.x, 1.0 - abs(NORMAL.y));
-}
-
-vec3 harbor(vec2 p, vec3 view_dir) {
-	// Distant lights stay on their horizon bearings. Break up their
-	// reflections with short world-space ripples and fade subpixel detail.
-	float across = view_dir.z / max(abs(view_dir.x), 0.18);
-	float fade = 1.0 - smoothstep(0.8, 3.4, fwidth(p.x));
-	float cell = floor(p.x * 0.78);
-	float drift = floor(p.y * 0.16);
-	float wave = fract(cell * 0.618 + drift * 0.22);
-	float ripple = fract(cell * 0.37 + drift * 0.57);
-	// Irregular spacing/offset breaks stripe cadence while keeping highlights
-	// anchored to their world-space water cells.
-	float column = across * (6.1 + ripple * 1.5) + (wave - 0.5) * 0.62 * fade + (ripple - 0.5) * 0.28;
-	float cid = floor(column);
-	float tone = fract(cid * 0.376 + floor(p.x * 0.21) * 0.13);
-	float slot = abs(fract(column) - 0.5);
-	float width = 0.045 + 0.085 * (1.0 - fade) + 0.04 * wave;
-	float glint = 1.0 - smoothstep(width, width + 0.16, slot);
-	// Broken world-space segments keep reflections from reading as bars.
-	float seg = fract(cell * 0.19 + cid * 0.43 + drift * 0.09);
-	float broken = smoothstep(0.16, 0.38, seg) * (1.0 - smoothstep(0.82, 0.97, seg));
-	glint *= mix(0.32, broken, fade);
-
-	vec3 pool = mix(vec3(0.018, 0.062, 0.105), vec3(0.072, 0.042, 0.145), smoothstep(-14.0, 46.0, p.x));
-	pool += (vec3(-0.006, 0.012, 0.016)) * (wave - 0.5) * fade;
-
-	vec3 light = mix(vec3(0.10, 0.72, 0.86), vec3(0.94, 0.18, 0.46), step(0.35, tone));
-	light = mix(light, vec3(1.0, 0.58, 0.26), step(0.76, tone));
-	light *= 0.78 + 0.22 * step(0.52, ripple); // separate neighbouring hits
-	float sparkle = glint * (0.08 + fade * (0.16 + 0.62 * wave * (0.55 + 0.45 * broken)));
-
-	// Warm narrow dusk-sun reflection, biased toward the sunlit (-X) bearing.
-	float sun_side = 1.0 - smoothstep(-0.30, 0.10, view_dir.x);
-	float sun_offset = (across - 0.05) * 5.2;
-	float sun_band = exp(-sun_offset * sun_offset);
-	float sun_break = 0.60 + 0.40 * smoothstep(0.20, 0.58, fract(cell * 0.27 + drift * 0.13 + ripple * 0.17));
-	float sun = sun_side * sun_band * (0.085 + 0.17 * fade) * sun_break;
-
-	return pool + light * sparkle + vec3(1.0, 0.50, 0.18) * sun;
+	local_pos = VERTEX;
 }
 
 vec3 building(vec2 uv) {
@@ -111,10 +79,14 @@ vec3 building(vec2 uv) {
 	float corner = min(uv.x, 1. - uv.x);
 	vec3 plaster = wall_tint * shading.x * (.65 - .33 * uv.y - .21 * grooves);
 	plaster += vec3(.009, .029, .102) + rim * vec3(.17, .038, .052) * shading.x;
-	plaster *= 1. - pane.x * pane.y * detail * .37;
+	// The face grid travels with each tower when the highway recentres.
+	float glazing = pane.x * pane.y * detail;
+	plaster *= 1. - glazing * .37;
+	plaster *= mix(1., sample_surface(grid * vec2(1., 1.45)).a, (1. - glazing) * detail * .75);
 	// Reflect a band of sunset in the high glass, broken by the window grid.
 	float reflection = (1. - smoothstep(.0,.28,abs(uv.y - .32 + (uv.x - .5) * .18)));
-	plaster += reflection * vec3(.17,.022,.076) * pane.x * pane.y * detail;
+	plaster *= mix(vec3(1.), sky_light(vec3(0., .18, 0.)), .27);
+	plaster += reflection * sky_light(vec3(0.)) * vec3(.17,.07,.19) * pane.x * pane.y * detail;
 	// Occasional occupied rooms glow warm against cool neon trim. Reuse
 	// the stable occupancy hash and fade the variation at distance.
 	vec3 lamp = mix(window_light, vec3(1.,.57,.16), step(.84,room) * .91);
@@ -128,19 +100,59 @@ vec3 building(vec2 uv) {
 	return mix(plaster + lights, window_light * .94 + vec3(.08,.02,.08), facade.z);
 }
 
+float hash13n(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+float noise3n(vec3 p){
+	vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	float n000 = hash13n(i + vec3(0.0,0.0,0.0)); float n100 = hash13n(i + vec3(1.0,0.0,0.0));
+	float n010 = hash13n(i + vec3(0.0,1.0,0.0)); float n110 = hash13n(i + vec3(1.0,1.0,0.0));
+	float n001 = hash13n(i + vec3(0.0,0.0,1.0)); float n101 = hash13n(i + vec3(1.0,0.0,1.0));
+	float n011 = hash13n(i + vec3(0.0,1.0,1.0)); float n111 = hash13n(i + vec3(1.0,1.0,1.0));
+	float nx00 = mix(n000,n100,f.x); float nx10 = mix(n010,n110,f.x);
+	float nx01 = mix(n001,n101,f.x); float nx11 = mix(n011,n111,f.x);
+	return mix(mix(nx00,nx10,f.y), mix(nx01,nx11,f.y), f.z);
+}
+vec3 apply_hit_damage_n(vec3 base, vec3 lp, vec4 hit, float seed, float dmg) {
+	if (hit.w <= 0.001) return base;
+	vec3 d = lp - hit.xyz;
+	float nd = length(d) / max(hit.w, 0.001);
+	float falloff = 1.0 - smoothstep(0.0, 1.0, nd);
+	if (falloff <= 0.001) return base;
+	float ang = atan(d.y, d.x + d.z * 0.35);
+	float rays = abs(sin(ang * 7.0 + seed * 2.3 + noise3n(lp * 2.5 + vec3(seed)) * 2.0));
+	float rays2 = abs(sin(ang * 13.0 - seed * 1.7 + lp.y * 0.8));
+	float crack = (smoothstep(0.92,0.995,rays)*0.7 + smoothstep(0.95,0.998,rays2)*0.5) * smoothstep(0.08,0.95,nd) * (1.0 - smoothstep(0.75,1.0,nd));
+	float edge = smoothstep(0.72,0.90,nd) * (1.0 - smoothstep(0.90,1.05,nd));
+	float n = noise3n(lp * 4.0 + vec3(seed * 3.1));
+	float n2 = noise3n(lp * 11.0 - vec3(seed * 1.3));
+	vec3 soot = mix(base, vec3(0.08,0.07,0.08), 0.78);
+	soot = mix(soot, vec3(0.18,0.12,0.10), n2 * 0.25);
+	vec3 outc = mix(base, soot, clamp(falloff * (0.75 + dmg * 0.35), 0.0, 0.95));
+	outc *= mix(1.0, 0.35, falloff * (0.55 + 0.45 * n) * 0.55);
+	outc = mix(outc, vec3(0.04,0.035,0.04), clamp(crack * (0.7 + dmg * 0.4), 0.0, 0.9));
+	outc += mix(vec3(1.0,0.72,0.45), vec3(0.75,0.88,0.95), 0.25) * edge * (0.35 + 0.35 * n2) * (0.6 + dmg * 0.5);
+	return outc;
+}
+
 void fragment() {
+	vec3 col;
 	if (abs(facade.z - 0.5) < 0.1) {
-		// North and south banks use the other axis for their light streaks.
 		vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
-		bool across_z = facade.y > .5;
-		ALBEDO = harbor(across_z ? grid.yx : grid, across_z ? eye.zyx : eye);
+		col = tidal_water(grid, eye, SCREEN_UV, TIME * motion, .88);
 	} else if (abs(facade.z - 0.25) < 0.1) {
-		ALBEDO = wall_tint * (0.81 + 0.19 * NORMAL.y);
+		col = wall_tint * (0.81 + 0.19 * NORMAL.y);
 	} else if (abs(facade.z - 0.75) < 0.1) {
 		float flute = 1.0 - smoothstep(0.09, 0.18, abs(fract(UV.x * 3.0) - 0.5));
 		float cap = step(UV.y, 0.095);
-		ALBEDO = wall_tint + window_light * (0.18 + 0.64 * max(flute, cap));
+		col = wall_tint + window_light * (0.18 + 0.64 * max(flute, cap));
 	} else {
-		ALBEDO = building(UV);
+		col = building(UV);
 	}
+	float dmg = clamp(damage_visual + (hit_local_0.w > 0.001 ? 0.25 : 0.0) + (hit_local_1.w > 0.001 ? 0.15 : 0.0), 0.0, 1.0);
+	col = apply_hit_damage_n(col, local_pos, hit_local_0, damage_seed, dmg);
+	col = apply_hit_damage_n(col, local_pos, hit_local_1, damage_seed + 17.3, dmg);
+	ALBEDO = clamp(col, vec3(0.0), vec3(2.0));
 }

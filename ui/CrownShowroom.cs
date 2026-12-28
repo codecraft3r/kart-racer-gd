@@ -93,7 +93,7 @@ public partial class CrownShowroom : SubViewportContainer
             AmbientLightSource = Environment.AmbientSource.Color,
             AmbientLightColor = new Color(0.62f, 0.68f, 0.76f),
             AmbientLightEnergy = 1.05f,
-            TonemapMode = Environment.ToneMapper.Filmic,
+            TonemapMode = Environment.ToneMapper.Aces,
             GlowEnabled = true,
             GlowIntensity = 0.20f,
             GlowStrength = 0.28f

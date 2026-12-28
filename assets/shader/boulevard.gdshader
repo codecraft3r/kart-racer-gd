@@ -1,6 +1,5 @@
 shader_type spatial;
-render_mode specular_disabled;
-
+#include "res://assets/shader/radio.gdshaderinc"
 #include "res://assets/shader/wet_surface.gdshaderinc"
 
 uniform float intersection_surface = 0.0;
@@ -45,7 +44,7 @@ void fragment() {
 	float polish = clamp(1.0 - wear, .74, 1.0);
 
 	vec3 bounce = neon * curb * .92 + pools.rgb * .40;
-	float shade = pools.a * top;
+	float shade = pools.a * top * (.16 + .84 * daylight);
 	// One aggregate sample in wet_surface already drives the grain; keep the
 	// tarmac base analytic so this pass adds only the basin lookup.
 	vec3 base = vec3(.057, .061, .113);
@@ -53,11 +52,16 @@ void fragment() {
 	// Tire rubber darkens the surface slightly; puddles remain in wet_surface.
 	base *= mix(1.0, .86, wear);
 
+	vec4 finish;
+	vec3 reflected = wet_surface(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish, 0., finish);
 	ALBEDO = base;
-	SPECULAR = 0.;
-	ROUGHNESS = 1.;
-	vec3 reflected = wet_surface(world_pos, world_pos - CAMERA_POSITION_WORLD, bounce, shade, polish);
+	NORMAL = ground_normal(NORMAL, mat3(VIEW_MATRIX), finish.xy, .36 * top);
+	ROUGHNESS = finish.z;
+	SPECULAR = mix(.24, .13, finish.z);
+	AO = finish.w;
 	vec3 markings = neon * (curb * .085 + line * .46);
 	vec3 street = pools.rgb * (.040 + .015 * (1.0 - daylight));
+	street += pools.rgb * ptx_tint.rgb * (.09 * ptx_music.w + .06 * ptx_music.x);
+	reflected *= 1. + .2 * ptx_music.z;
 	EMISSION = min((reflected + markings + street) * top, vec3(2.0));
 }

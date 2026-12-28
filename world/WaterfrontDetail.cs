@@ -25,7 +25,8 @@ internal static class WaterfrontDetail
         {
             float y = 3.39f - .33f * Mathf.Sin((i % 10 + .5f) * Mathf.Pi / 10);
             Box(lanterns, 7, y, i + .5f, .045f, .045f, 1.04f, iron);
-            Color cloth = i % 3 == 0 ? lamp : vermilion;
+            // Half alpha tags two-sided fabric in the opaque vertex-color batch.
+            Color cloth = new(i % 3 == 0 ? lamp : vermilion, .5f);
             Box(lanterns, 7, y - .36f, i + .5f, .045f, .36f, .46f, cloth);
             Box(lanterns, 7, y - .49f, i + .5f, .045f, .13f, .23f, cloth);
         }
@@ -68,6 +69,7 @@ internal static class WaterfrontDetail
         {
             var node = new MeshInstance3D {
                 Name = name, Position = position, Rotation = Vector3.Up * yaw,
+                Layers = 1u | WaterReflection.Layer,
                 Mesh = kit.Commit(name), MaterialOverride = material, VisibilityRangeEnd = 135,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             };

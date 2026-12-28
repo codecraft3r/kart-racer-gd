@@ -3,24 +3,61 @@ using Godot;
 internal sealed class CabDamage
 {
     public int Missing { get; private set; }
+    public int LooseDoors { get; private set; }
+    private const int DoorBits = (1 << 5) | (1 << 6);
+    private const int BreakStress = 100;
     public Vector4 Dents { get; private set; } // X front, Y back, Z negative-X, W positive-X
+
+    /// <summary>
+    /// Weapon-driven staged state. It is reset with the panels so RestoreCab,
+    /// repair, respawn and shift reset all return to the intact stage.
+    /// </summary>
+    public VehicleDestruction Destruction { get; } = new();
+
+    /// <summary>
+    /// Increments whenever the cab is restored. Kart uses it to discard a weapon
+    /// event that raced a wreck respawn inside the same damage call.
+    /// </summary>
+    public int Generation { get; private set; }
 
     // Stress accumulators per part id (1..11). Index 0 unused.
     private readonly byte[] _stress = new byte[12];
 
     public void Reset()
     {
-        Missing = 0;
+        Missing = LooseDoors = 0;
         Dents = default;
         System.Array.Clear(_stress);
+        Destruction.Reset();
+        Generation++;
     }
 
-    internal void Restore(int missing, Vector4 dents)
+    /// <summary>
+    /// Applies a destruction event's part/dent deltas to the existing panel mask.
+    /// Returns only the parts that were actually newly lost.
+    /// </summary>
+    public int ApplyWeaponDamage(int lostMask, Vector4 dentDelta)
+    {
+        int before = Missing;
+        Missing = (Missing | lostMask) & 0xFFE;
+        Dents = new Vector4(
+            Clamp01(Dents.X + dentDelta.X),
+            Clamp01(Dents.Y + dentDelta.Y),
+            Clamp01(Dents.Z + dentDelta.Z),
+            Clamp01(Dents.W + dentDelta.W));
+        return Missing & ~before;
+    }
+
+    internal void Restore(int missing, Vector4 dents, int looseDoors)
     {
         // Keep only known part bits (1..11).
         Missing = missing & 0xFFE;
+        LooseDoors = looseDoors & DoorBits & ~Missing;
         Dents = new Vector4(Clamp01(dents.X), Clamp01(dents.Y), Clamp01(dents.Z), Clamp01(dents.W));
         System.Array.Clear(_stress);
+        // A repair sync restores the visual to clean; the staged readout follows.
+        if (Missing == 0 && Dents == Vector4.Zero)
+            Destruction.Reset();
     }
 
     public int Hit(Vector3 localContact, float speed, bool roofFitted = true)
@@ -133,17 +170,22 @@ internal sealed class CabDamage
             return 0;
 
         float raw = (speed - startSpeed) * factor;
-        int add = raw >= 100.0f ? 100 : (int)raw;
+        int add = raw >= BreakStress ? BreakStress : (int)raw;
         if (add < 1)
             add = 1;
         int stress = _stress[partId] + add;
-        if (stress >= 100)
+        // Go3D's two-stage door failure, using accumulated impact stress.
+        // One severe blow can shear the hinge without an intermediate frame.
+        if (stress >= BreakStress)
         {
             _stress[partId] = 255;
+            LooseDoors &= ~bit;
             Missing |= bit;
             return bit;
         }
 
+        if ((bit & DoorBits) != 0 && stress >= BreakStress / 2)
+            LooseDoors |= bit;
         _stress[partId] = (byte)stress;
         return 0;
     }

@@ -11,6 +11,29 @@ public partial class HarnessProbe : Node
 {
     public const string DefaultSetupMode = "fixture";
 
+    public Godot.Collections.Dictionary BossShiftRules(int seed, int shift)
+    {
+        var boss = RaidRules.GetEvent(RaidRules.SelectBossEvent(seed, shift));
+        return new Godot.Collections.Dictionary
+        {
+            ["active"] = RaidRules.IsBossShift(shift),
+            ["id"] = boss.Id,
+            ["hp"] = boss.BossHp,
+            ["quota"] = boss.QuotaMultiplier,
+            ["reward"] = boss.RewardMultiplier
+        };
+    }
+
+    public int[] RaidWaveQuotas(int players)
+    {
+        var quotas = new int[RaidRules.RaidWaveCount];
+        for (int wave = 1; wave <= quotas.Length; wave++)
+            quotas[wave - 1] = RaidRules.RaidQuotaForWave(wave, players);
+        return quotas;
+    }
+
+    public string DailyCityModifiers(int seed) => MutatorRules.DailyMutatorsJson(seed);
+
     public Vector2[] RadarSegment(Vector2 a, Vector2 b, float radius)
         => StreetRadar.TryClipSegment(a, b, radius, out var start, out var end)
             ? new[] { start, end } : Array.Empty<Vector2>();
@@ -384,6 +407,33 @@ public partial class HarnessProbe : Node
         result["weapon_max_ammo"] = weapon?.MaxAmmo ?? 0;
         result["weapon_ammo"] = weapon?.Ammo ?? 0;
         result["weapon_class"] = weapon == null ? -1 : (int)weapon.Class;
+        return result;
+    }
+
+    /// <summary>Enable or disable PerfProbe measurement for rendered stress scripts.</summary>
+    public void SetPerfProbeEnabled(bool enabled) => PerfProbe.Enabled = enabled;
+
+    public void ResetPerfProbe() => PerfProbe.Reset();
+
+    /// <summary>Snapshots active hotspot counters for JSON summaries in GDScript probes.</summary>
+    public Godot.Collections.Array<Godot.Collections.Dictionary> CapturePerfHotspots()
+    {
+        var result = new Godot.Collections.Array<Godot.Collections.Dictionary>();
+        IReadOnlyList<PerfProbeSnapshot> snapshots = PerfProbe.Capture();
+        for (int i = 0; i < snapshots.Count; i++)
+        {
+            PerfProbeSnapshot snapshot = snapshots[i];
+            if (snapshot.Calls <= 0)
+                continue;
+            var row = new Godot.Collections.Dictionary();
+            row["hotspot"] = snapshot.Hotspot.ToString();
+            row["calls"] = snapshot.Calls;
+            row["total_ms"] = Math.Round(snapshot.TotalMilliseconds, 3);
+            row["max_ms"] = Math.Round(snapshot.MaxMilliseconds, 3);
+            row["avg_ms"] = Math.Round(snapshot.TotalMilliseconds / snapshot.Calls, 4);
+            row["allocated_bytes"] = snapshot.AllocatedBytes;
+            result.Add(row);
+        }
         return result;
     }
 

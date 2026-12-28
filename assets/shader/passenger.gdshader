@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_back;
+#include "res://assets/shader/daylight.gdshaderinc"
 
 // Skeletal-style swing driven per passenger (set once per frame, no per-frame allocations).
 // limb id is encoded in UV.y: 0=static, 1=left leg, 2=right leg, 3=left arm, 4=right arm.
@@ -45,7 +46,7 @@ void fragment() {
 	vec3 base_col = COLOR.rgb;
 
 	// Sunset key over a cool fill, matched to the cab's dusk read.
-	vec3 sun_dir = normalize(vec3(-0.41, 0.77, 0.48));
+	vec3 sun_dir = key_direction_world();
 	float sun = clamp(dot(n, sun_dir), 0.0, 1.0);
 	float up = clamp(0.5 + 0.5 * n.y, 0.0, 1.0);
 	vec3 key = vec3(1.04, 0.96, 0.86);
@@ -70,7 +71,9 @@ void fragment() {
 
 	vec3 col = base_col * mix(shadow_tint, lit, shade) * ao;
 	// A small warm edge and a touch of lift on dark accessories preserves read.
-	col += vec3(0.16, 0.09, 0.05) * rim;
+	vec3 ambient = sky_light(vec3(0., .18, 0.));
+	col *= mix(vec3(1.), ambient, .22);
+	col += ambient * rim * .20;
 	col += base_col * dark_detail * (0.05 * up);
 
 	ALBEDO = clamp(col, vec3(0.0), vec3(1.0));

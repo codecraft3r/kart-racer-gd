@@ -77,8 +77,22 @@ func _run() -> void:
 		_exercise_option(kart_a, option_index)
 		await process_frame
 
+	_apply_local_impact(kart_a, LEFT_SIDE_LOCAL, 14.0)
+	var body := kart_a.get_node("VisualContainer/VehicleOptionVisual") as MeshInstance3D
+	var first: Vector2 = body.material_override.get_shader_parameter("door_swing")
+	for tick in 5:
+		await process_frame
+	var later: Vector2 = body.material_override.get_shader_parameter("door_swing")
+	_check(later.x > 0.0 and later.x <= 1.18 and later.y == 0.0, "Only the damaged door opens within its hinge limits")
+	if is_equal_approx(first.x, .36):
+		_check(later.x == first.x, "Reduced Motion holds the loose door still")
+	else:
+		_check(later.x != first.x, "Loose door swings on its hinge")
+	_check(kart_b.call("GetLooseDoors") == 0, "Hinge state belongs to one car")
+
 	# Focused scenario checks on a known option.
 	kart_a.call("SetVehicleOption", 0)
+	_check(kart_a.call("GetLooseDoors") == 0, "Changing vehicles resets hinge state")
 	kart_a.call("RestoreCab")
 	await process_frame
 	_check(int(kart_a.call("GetMissingPanels")) == 0, "Option 0 reset before scenario checks")
@@ -159,6 +173,35 @@ func _exercise_option(kart: Node3D, option_index: int) -> void:
 	_check(mask == 0, "Option %d restores to clean mask" % option_index)
 	var dents := _as_vector4(kart.call("GetCabDents"))
 	_check(_is_vector4(dents), "Option %d reports dents as Vector4" % option_index)
+
+	# Two 13 m/s hits accumulate 60 stress, opening just one latch.
+	var body := kart.get_node("VisualContainer/VehicleOptionVisual") as MeshInstance3D
+	var finish := body.material_override as ShaderMaterial
+	var mount: Vector2 = body.mesh.get_meta("door_mount")
+	_check(mount.x > .6 and mount.y > .4 and finish.get_shader_parameter("door_mount") == mount,
+		"Option %d uses its own front door seam" % option_index)
+	_apply_local_impact(kart, RIGHT_SIDE_LOCAL, 13.0)
+	_check(kart.call("GetLooseDoors") == 0, "A first moderate hit leaves the latch closed")
+	_apply_local_impact(kart, RIGHT_SIDE_LOCAL, 13.0)
+	var swing: Vector2 = finish.get_shader_parameter("door_swing")
+	_check(kart.call("GetLooseDoors") == BIT_DOOR_POS_X and swing.x == 0.0 and swing.y > 0.0,
+		"Option %d opens only the hit door at half stress" % option_index)
+	_check((int(kart.call("GetMissingPanels")) & BIT_DOOR_POS_X) == 0, "Loose door remains attached")
+	_apply_local_impact(kart, LEFT_SIDE_LOCAL, 14.0)
+	_check(kart.call("GetLooseDoors") == (BIT_DOOR_POS_X | BIT_DOOR_NEG_X), "Door hinges fail independently")
+	_apply_local_impact(kart, RIGHT_SIDE_LOCAL, 14.0)
+	_check(kart.call("GetLooseDoors") == BIT_DOOR_NEG_X and (int(kart.call("GetMissingPanels")) & BIT_DOOR_POS_X) != 0,
+		"The second threshold tears off only the overloaded door")
+	var fragment := body.mesh.get_meta("part_6") as Mesh
+	var detached := false
+	for piece: MeshInstance3D in kart.get_node("CabDebris").get_children():
+		if piece.visible and piece.mesh == fragment:
+			var relative := body.global_transform.affine_inverse() * piece.global_transform
+			detached = relative.basis.z.x < -.05 and piece.material_override.get_shader_parameter("door_swing") == Vector2.ZERO
+	_check(detached, "Released door inherits the open pose exactly once")
+	kart.call("RestoreCab")
+	_check(kart.call("GetLooseDoors") == 0 and finish.get_shader_parameter("door_swing") == Vector2.ZERO,
+		"Repair relatches both doors and resets the hinge pose")
 
 	# Hard front impact at the spec nose point.
 	_apply_local_impact(kart, NOSE_LOCAL, HARD_SPEED)
