@@ -8,6 +8,18 @@ internal sealed class CabDamage
     private const int BreakStress = 100;
     public Vector4 Dents { get; private set; } // X front, Y back, Z negative-X, W positive-X
 
+    /// <summary>
+    /// Weapon-driven staged state. It is reset with the panels so RestoreCab,
+    /// repair, respawn and shift reset all return to the intact stage.
+    /// </summary>
+    public VehicleDestruction Destruction { get; } = new();
+
+    /// <summary>
+    /// Increments whenever the cab is restored. Kart uses it to discard a weapon
+    /// event that raced a wreck respawn inside the same damage call.
+    /// </summary>
+    public int Generation { get; private set; }
+
     // Stress accumulators per part id (1..11). Index 0 unused.
     private readonly byte[] _stress = new byte[12];
 
@@ -16,6 +28,24 @@ internal sealed class CabDamage
         Missing = LooseDoors = 0;
         Dents = default;
         System.Array.Clear(_stress);
+        Destruction.Reset();
+        Generation++;
+    }
+
+    /// <summary>
+    /// Applies a destruction event's part/dent deltas to the existing panel mask.
+    /// Returns only the parts that were actually newly lost.
+    /// </summary>
+    public int ApplyWeaponDamage(int lostMask, Vector4 dentDelta)
+    {
+        int before = Missing;
+        Missing = (Missing | lostMask) & 0xFFE;
+        Dents = new Vector4(
+            Clamp01(Dents.X + dentDelta.X),
+            Clamp01(Dents.Y + dentDelta.Y),
+            Clamp01(Dents.Z + dentDelta.Z),
+            Clamp01(Dents.W + dentDelta.W));
+        return Missing & ~before;
     }
 
     internal void Restore(int missing, Vector4 dents, int looseDoors)
@@ -25,6 +55,9 @@ internal sealed class CabDamage
         LooseDoors = looseDoors & DoorBits & ~Missing;
         Dents = new Vector4(Clamp01(dents.X), Clamp01(dents.Y), Clamp01(dents.Z), Clamp01(dents.W));
         System.Array.Clear(_stress);
+        // A repair sync restores the visual to clean; the staged readout follows.
+        if (Missing == 0 && Dents == Vector4.Zero)
+            Destruction.Reset();
     }
 
     public int Hit(Vector3 localContact, float speed, bool roofFitted = true)

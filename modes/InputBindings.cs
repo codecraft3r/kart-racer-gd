@@ -1,4 +1,5 @@
 using Godot;
+using System;
 
 /// <summary>
 /// Player-editable keyboard bindings, stored in the same config file as the other
@@ -24,6 +25,10 @@ public static class InputBindings
         new("drift", "DRIFT", Key.Space),
         new("boost", "BOOST", Key.Shift),
         new("fire_weapon", "FIRE WEAPON", Key.F),
+        new("aim_weapon", "AIM / GUN OUT", Key.Q),
+        new("leave_vehicle", "EXIT / ENTER CAB", Key.E),
+        new("reload_weapon", "RELOAD WEAPON", Key.R),
+        new("use_gadget", "USE CAB GADGET", Key.G),
         new("radio_prev", "PREVIOUS STATION", Key.Bracketleft),
         new("radio_next", "NEXT STATION", Key.Bracketright)
     };
@@ -51,13 +56,16 @@ public static class InputBindings
     public static string DescribeAction(string action)
     {
         Key key = GetBoundKey(action);
-        return key switch
+        if (key == Key.None)
+            return "UNBOUND";
+
+        string label = key switch
         {
-            Key.None => "UNBOUND",
             Key.Bracketleft => "[",
             Key.Bracketright => "]",
             _ => OS.GetKeycodeString(key).ToUpperInvariant()
         };
+        return string.Equals(action, "aim_weapon", StringComparison.Ordinal) ? label + " / RMB" : label;
     }
 
     /// <summary>
@@ -68,6 +76,7 @@ public static class InputBindings
     {
         var config = new ConfigFile();
         bool loaded = config.Load(ResolvedSettingsPath) == Error.Ok;
+        EnsureAimAxisActions();
 
         foreach (Binding binding in Bindings)
         {
@@ -76,6 +85,8 @@ public static class InputBindings
                 key = (Key)config.GetValue(Section, binding.Action, (int)binding.DefaultKey).AsInt32();
 
             ApplyKey(binding.Action, key);
+            EnsureAuxMouseBinding(binding.Action);
+            EnsureCombatJoypadBindings(binding.Action);
         }
     }
 
@@ -122,8 +133,13 @@ public static class InputBindings
 
     public static void ResetToDefaults()
     {
+        EnsureAimAxisActions();
         foreach (Binding binding in Bindings)
+        {
             ApplyKey(binding.Action, binding.DefaultKey);
+            EnsureAuxMouseBinding(binding.Action);
+            EnsureCombatJoypadBindings(binding.Action);
+        }
 
         Save();
     }
@@ -142,5 +158,108 @@ public static class InputBindings
 
         if (key != Key.None)
             InputMap.ActionAddEvent(action, new InputEventKey { PhysicalKeycode = key });
+    }
+
+    private static void EnsureAuxMouseBinding(string action)
+    {
+        if (!InputMap.HasAction(action))
+            return;
+
+        MouseButton wanted = action switch
+        {
+            "aim_weapon" => MouseButton.Right,
+            "fire_weapon" => MouseButton.Left,
+            _ => MouseButton.None
+        };
+        if (wanted == MouseButton.None)
+            return;
+
+        foreach (InputEvent existing in InputMap.ActionGetEvents(action))
+        {
+            if (existing is InputEventMouseButton mouse && mouse.ButtonIndex == wanted)
+                return;
+        }
+
+        InputMap.ActionAddEvent(action, new InputEventMouseButton { ButtonIndex = wanted });
+    }
+
+    /// <summary>
+    /// Combat actions are created with keyboard bindings at runtime, so their pad
+    /// defaults have to be installed here as well. Rebinding a key only replaces
+    /// InputEventKey entries and leaves these controller events intact.
+    /// </summary>
+    private static void EnsureCombatJoypadBindings(string action)
+    {
+        if (!InputMap.HasAction(action))
+            return;
+
+        switch (action)
+        {
+            case "aim_left":
+                EnsureJoypadAxis(action, JoyAxis.RightX, -1.0f);
+                break;
+            case "aim_right":
+                EnsureJoypadAxis(action, JoyAxis.RightX, 1.0f);
+                break;
+            case "aim_up":
+                EnsureJoypadAxis(action, JoyAxis.RightY, -1.0f);
+                break;
+            case "aim_down":
+                EnsureJoypadAxis(action, JoyAxis.RightY, 1.0f);
+                break;
+            case "aim_weapon":
+                EnsureJoypadAxis(action, JoyAxis.TriggerLeft, 1.0f);
+                break;
+            case "fire_weapon":
+                EnsureJoypadAxis(action, JoyAxis.TriggerRight, 1.0f);
+                break;
+            case "reload_weapon":
+                EnsureJoypadButton(action, JoyButton.X);
+                break;
+            case "use_gadget":
+                EnsureJoypadButton(action, JoyButton.RightShoulder);
+                break;
+            case "leave_vehicle":
+                EnsureJoypadButton(action, JoyButton.Y);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Right-stick aim actions are intentionally controller-only; keyboard and mouse
+    /// aiming stays event-driven on the existing capture path. Called before the binding
+    /// loop so the actions exist even when a player has saved custom keyboard bindings.
+    /// </summary>
+    private static void EnsureAimAxisActions()
+    {
+        foreach (string action in new[] { "aim_left", "aim_right", "aim_up", "aim_down" })
+        {
+            if (!InputMap.HasAction(action))
+                InputMap.AddAction(action, 0.18f);
+            EnsureCombatJoypadBindings(action);
+        }
+    }
+
+    private static void EnsureJoypadAxis(string action, JoyAxis axis, float axisValue)
+    {
+        foreach (InputEvent existing in InputMap.ActionGetEvents(action))
+        {
+            if (existing is InputEventJoypadMotion motion
+                && motion.Axis == axis && Mathf.IsEqualApprox(motion.AxisValue, axisValue))
+                return;
+        }
+
+        InputMap.ActionAddEvent(action, new InputEventJoypadMotion { Axis = axis, AxisValue = axisValue });
+    }
+
+    private static void EnsureJoypadButton(string action, JoyButton button)
+    {
+        foreach (InputEvent existing in InputMap.ActionGetEvents(action))
+        {
+            if (existing is InputEventJoypadButton padButton && padButton.ButtonIndex == button)
+                return;
+        }
+
+        InputMap.ActionAddEvent(action, new InputEventJoypadButton { ButtonIndex = button });
     }
 }

@@ -161,6 +161,10 @@ public partial class TrackBuilder
         // OpenCities footprints, rooftop parts and landmark models replace the
         // procedural kit boxes. The old multi-mesh path remains below as a
         // resilient fallback when the baked OpenCities files are unavailable.
+        Dictionary<(int X, int Z, int Model), List<int>> buildingIndexGroups = null;
+        Dictionary<(int X, int Z, int Model), MultiMeshInstance3D> detailedBatches = null;
+        Dictionary<(int X, int Z), MultiMeshInstance3D> proxyBatches = null;
+        Dictionary<(int X, int Z), List<int>> proxyGroups = null;
         if (openCities != null)
         {
             AddOpenCitiesBuildings(openCities);
@@ -173,22 +177,31 @@ public partial class TrackBuilder
         // a detailed set and a matching cheap far proxy; the two sets swap at
         // the same distance and no chunk is ever absent from the skyline.
         var buildingGroups = new Dictionary<(int X, int Z, int Model), List<Transform3D>>();
-        foreach (VancouverMap.Building building in _vancouverMap.Buildings)
+        buildingIndexGroups = new Dictionary<(int X, int Z, int Model), List<int>>();
+        for (int buildingIndex = 0; buildingIndex < _vancouverMap.Buildings.Count; buildingIndex++)
         {
+            VancouverMap.Building building = _vancouverMap.Buildings[buildingIndex];
             int model = Mathf.Clamp(building.Model, 0, _buildingMeshes.Length - 1);
             int cx = Mathf.FloorToInt((building.Position.X + MaxHalfX) / VancouverMap.GridChunkMeters);
             int cz = Mathf.FloorToInt((building.Position.Y + MaxHalfZ) / VancouverMap.GridChunkMeters);
             var key = (cx, cz, model);
             if (!buildingGroups.TryGetValue(key, out List<Transform3D> group))
+            {
                 buildingGroups[key] = group = new List<Transform3D>();
+                buildingIndexGroups[key] = new List<int>();
+            }
             group.Add(new Transform3D(new Basis(Vector3.Up, building.Yaw),
                 new Vector3(building.Position.X, 0f, building.Position.Y)));
+            buildingIndexGroups[key].Add(buildingIndex);
         }
+        detailedBatches = new Dictionary<(int X, int Z, int Model), MultiMeshInstance3D>();
         foreach (var entry in buildingGroups)
         {
             var key = entry.Key;
             AddOpenWorldBatch($"CityBlock{key.Model:00}_{key.X:00}_{key.Z:00}", entry.Value,
                 _facadeFinish, _buildingMeshes[key.Model], 420f);
+            if (GetChild(GetChildCount() - 1) is MultiMeshInstance3D detailed)
+                detailedBatches[key] = detailed;
         }
 
         // Twelve-triangle distant proxies, one MultiMesh per cell. They carry
@@ -201,7 +214,7 @@ public partial class TrackBuilder
             new(.58f,.84f,.80f), new(.88f,.58f,.66f), new(.86f,.68f,.54f), new(.70f,.64f,.87f),
             new(.56f,.82f,.80f), new(.88f,.58f,.68f), new(.86f,.66f,.52f), new(.68f,.62f,.86f)
         };
-        var proxyGroups = new Dictionary<(int X, int Z), List<int>>();
+        proxyGroups = new Dictionary<(int X, int Z), List<int>>();
         for (int i = 0; i < _vancouverMap.Buildings.Count; i++)
         {
             VancouverMap.Building b = _vancouverMap.Buildings[i];
@@ -218,6 +231,7 @@ public partial class TrackBuilder
             VertexColorUseAsAlbedo = true,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled
         };
+        proxyBatches = new Dictionary<(int X, int Z), MultiMeshInstance3D>();
         foreach (var entry in proxyGroups)
         {
             var key = entry.Key;
@@ -237,7 +251,7 @@ public partial class TrackBuilder
                 proxy.SetInstanceTransform(j, new Transform3D(basis, new Vector3(b.Position.X, height * 0.5f, b.Position.Y)));
                 proxy.SetInstanceColor(j, proxyColours[model]);
             }
-            AddChild(new MultiMeshInstance3D
+            var proxyNode = new MultiMeshInstance3D
             {
                 Name = $"VancouverFarBuildings_{key.X:00}_{key.Z:00}",
                 Multimesh = proxy,
@@ -247,7 +261,9 @@ public partial class TrackBuilder
                 VisibilityRangeBeginMargin = 60f,
                 VisibilityRangeEnd = 2800f,
                 VisibilityRangeEndMargin = 260f
-            });
+            };
+            AddChild(proxyNode);
+            proxyBatches[key] = proxyNode;
         }
         }
 
@@ -380,6 +396,8 @@ public partial class TrackBuilder
             AlbedoColor = Colors.White
         };
 
+        var landmarkNodes = new List<MeshInstance3D>(_vancouverMap.Landmarks.Count);
+        var landmarkAabbs = new List<Aabb>(_vancouverMap.Landmarks.Count);
         foreach (VancouverMap.Landmark landmark in _vancouverMap.Landmarks)
         {
             // Canada Place, BC Place and Science World now come from the
@@ -387,15 +405,20 @@ public partial class TrackBuilder
             // for cameras/minimap lookup without drawing a duplicate mesh.
             bool bakedByOpenCities = openCities != null &&
                 (landmark.Kind == "canada_place" || landmark.Kind == "bc_place" || landmark.Kind == "science_world");
-            AddChild(new MeshInstance3D
+            ArrayMesh proceduralMesh = VancouverLandmarks.Build(landmark.Kind);
+            Aabb bounds = proceduralMesh.GetAabb();
+            var node = new MeshInstance3D
             {
                 Name = $"Landmark_{landmark.Kind}",
-                Mesh = bakedByOpenCities ? null : VancouverLandmarks.Build(landmark.Kind),
+                Mesh = bakedByOpenCities ? null : proceduralMesh,
                 MaterialOverride = bakedByOpenCities ? null : _landmarkMaterial,
                 Position = new Vector3(landmark.Position.X, 0f, landmark.Position.Y),
                 Rotation = Vector3.Up * landmark.Yaw,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
+            };
+            AddChild(node);
+            landmarkNodes.Add(node);
+            landmarkAabbs.Add(bounds);
         }
 
         for (int i = 0; i < _vancouverMap.RepairBays.Count; i++)
@@ -414,6 +437,7 @@ public partial class TrackBuilder
             AddChild(shop);
         }
         GenerateVancouverStreetSigns();
+        ForegroundFraming.AddVancouver(this, _vancouverMap);
 
         VancouverStreetDetail.Result streetDetail = VancouverStreetDetail.Build(this, _vancouverMap, _vancouverMap.RepairBays);
         _vancouverStreetDetailMaterial = streetDetail.Material;
@@ -425,9 +449,16 @@ public partial class TrackBuilder
         GD.Print($"TrackBuilder: Vancouver street detail: {streetDetail.TriangleCount} tris ({streetDetail.CurbTriangleCount} curb + {streetDetail.CrosswalkTriangleCount} crosswalk), {streetDetail.DrawCalls} draw calls, {streetDetail.MaterialCount} material, nodes [{string.Join(", ", streetDetail.NodeNames)}], crosswalk intersections {streetDetail.CrosswalkIntersectionCount}/{_vancouverMap.Intersections.Count}, bars {streetDetail.CrosswalkBarCount}, skipped {streetDetail.SkippedIntersections}, repair-bay gaps {streetDetail.RepairBayGapSkips}.");
 
         var collisionTriangles = new List<Vector3>((openCities?.CabWalls.Length / 4 ?? _vancouverMap.Buildings.Count * 4) * 6 + _vancouverMap.Boundary.Count * 6);
-        _vancouverMap.AppendCollisionTriangles(collisionTriangles, openCities);
+        List<VancouverMap.BuildingCollisionInfo> collisionInfos = openCities == null
+            ? new List<VancouverMap.BuildingCollisionInfo>(_vancouverMap.Buildings.Count)
+            : null;
+        if (collisionInfos != null)
+            _vancouverMap.AppendCollisionTriangles(collisionTriangles, collisionInfos);
+        else
+            _vancouverMap.AppendCollisionTriangles(collisionTriangles, openCities);
         var collisionShape = new ConcavePolygonShape3D { BackfaceCollision = true };
-        collisionShape.SetFaces(collisionTriangles.ToArray());
+        Vector3[] collisionFaces = collisionTriangles.ToArray();
+        collisionShape.SetFaces(collisionFaces);
         var collisionBody = new StaticBody3D
         {
             Name = "VancouverCollision",
@@ -436,6 +467,72 @@ public partial class TrackBuilder
         };
         collisionBody.AddChild(new CollisionShape3D { Name = "IslandGeometry", Shape = collisionShape });
         AddChild(collisionBody);
+
+        _cityBlockDestruction?.QueueFree();
+        _cityBlockDestruction = null;
+        if (openCities == null && collisionInfos != null)
+        {
+            _cityBlockDestruction = new CityBlockDestruction { Name = "CityBlockDestruction" };
+            AddChild(_cityBlockDestruction);
+            _cityBlockDestruction.Configure(collisionBody, collisionShape, collisionFaces, collisionInfos,
+                _vancouverMap.Buildings, this);
+            _cityBlockDestruction.AssignDamageRootIds(900000);
+            if (detailedBatches != null && buildingIndexGroups != null)
+            {
+                foreach (var entry in detailedBatches)
+                    if (buildingIndexGroups.TryGetValue(entry.Key, out List<int> indices))
+                        _cityBlockDestruction.RegisterDetailedGroup(entry.Key.Model, entry.Value, indices);
+            }
+            if (proxyBatches != null && proxyGroups != null)
+            {
+                foreach (var entry in proxyBatches)
+                    if (proxyGroups.TryGetValue(entry.Key, out List<int> indices))
+                        _cityBlockDestruction.RegisterProxyGroup(entry.Value, indices);
+            }
+            _cityBlockDestruction.SetStageBatchMaterial(_facadeFinish);
+        }
+
+        // Landmark collision is a separate body so city and landmark resolvers can both run.
+        var landmarkCollisionFaces = new Vector3[_vancouverMap.Landmarks.Count * LandmarkDestruction.CollisionVertexCount];
+        for (int i = 0; i < _vancouverMap.Landmarks.Count; i++)
+        {
+            VancouverMap.Landmark lm = _vancouverMap.Landmarks[i];
+            Aabb aabb = i < landmarkAabbs.Count ? landmarkAabbs[i] : default;
+            Vector3 size = aabb.Size;
+            Vector3 center = aabb.Position + size * 0.5f;
+            float halfX = Mathf.Max(0.5f, size.X * 0.5f + 0.15f);
+            float halfZ = Mathf.Max(0.5f, size.Z * 0.5f + 0.15f);
+            float fullHeight = Mathf.Max(1.0f, aabb.Position.Y + size.Y);
+            Vector3 worldCenter = LandmarkDestruction.LocalToWorld(new Vector3(lm.Position.X, 0f, lm.Position.Y), lm.Yaw, center);
+            LandmarkDestruction.BuildBoxWalls(landmarkCollisionFaces, i * LandmarkDestruction.CollisionVertexCount, worldCenter, lm.Yaw, halfX, halfZ, fullHeight);
+        }
+        var landmarkCollisionShape = new ConcavePolygonShape3D { BackfaceCollision = true };
+        landmarkCollisionShape.SetFaces(landmarkCollisionFaces);
+        var landmarkCollisionBody = new StaticBody3D
+        {
+            Name = "LandmarkCollision",
+            CollisionLayer = 1,
+            CollisionMask = 0
+        };
+        landmarkCollisionBody.AddChild(new CollisionShape3D { Name = "LandmarkGeometry", Shape = landmarkCollisionShape });
+        AddChild(landmarkCollisionBody);
+
+        _landmarkDestruction?.QueueFree();
+        _landmarkDestruction = new LandmarkDestruction { Name = "LandmarkDestruction" };
+        AddChild(_landmarkDestruction);
+        _landmarkDestruction.Configure(landmarkCollisionBody, landmarkCollisionShape, landmarkCollisionFaces, this);
+        for (int i = 0; i < _vancouverMap.Landmarks.Count; i++)
+        {
+            VancouverMap.Landmark lm = _vancouverMap.Landmarks[i];
+            _landmarkDestruction.AddLandmark(i, lm.Kind, new Vector3(lm.Position.X, 0f, lm.Position.Y), lm.Yaw,
+                i < landmarkAabbs.Count ? landmarkAabbs[i] : default,
+                i < landmarkNodes.Count ? landmarkNodes[i] : null);
+        }
+        _landmarkDestruction.AssignDamageRootIds(950000);
+        _landmarkDestruction.SetStageBatchMaterial(_landmarkMaterial);
+        _stagePrewarmPending = true;
+        ProcessMode = ProcessModeEnum.Always;
+        SetPhysicsProcess(true);
 
         if (GetParent()?.GetNodeOrNull<Node3D>("Kart") is { } kart)
             kart.GlobalTransform = _vancouverMap.GetSpawnTransform();

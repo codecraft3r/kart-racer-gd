@@ -6,9 +6,116 @@ using System.Collections.Generic;
 public partial class CrownVictoriaVisual
 {
     private readonly HashSet<RigidBody3D> _glassFragments = new();
+    private readonly VehicleDestruction _weaponDestruction = new();
     private int _damageGeneration;
     private const int MaxGlassFragments = 24;
     private static PackedScene _shardScene;
+
+    /// <summary>Weapon-driven staged state for this Crown receiver.</summary>
+    public VehicleDestructionStage WeaponDestructionStage => _weaponDestruction.Stage;
+    public int WeaponCumulativeDamage => _weaponDestruction.CumulativeVisualDamage;
+    public int WeaponDetachedPartCount => _debris.Count + _pendingDetach.Count + _brokenGlass.Count;
+    public int WeaponDentCount => _dents.Count;
+    public bool IsWeaponPartGone(string id) =>
+        _brokenGlass.Contains(id) || _debris.ContainsKey(id) || _pendingDetach.Contains(id);
+
+    /// <summary>
+    /// Applies one already-applied weapon hit to the existing Crown parts. It reuses
+    /// the same detach/glass/dent paths as ramming; shock advances no visuals.
+    /// </summary>
+    public VehicleDamageEvent ApplyWeaponDamage(Vector3 worldPoint, int damage, DamageType type,
+        int remainingHull = 0, int maxHull = 0)
+    {
+        if (_model == null || damage <= 0 || !worldPoint.IsFinite())
+            return default;
+
+        Vector3 local = _model.ToLocal(worldPoint);
+        VehicleDamageEvent damageEvent = _weaponDestruction.Apply(new VehicleDamageInput
+        {
+            LocalImpactPoint = local,
+            Type = type,
+            AppliedDamage = damage,
+            RemainingHull = remainingHull,
+            MaxHull = maxHull
+        });
+        if (!damageEvent.Accepted || damageEvent.StunnedOnly)
+            return damageEvent;
+
+        Vector3 away = _kart != null
+            ? (worldPoint - _kart.GlobalPosition)
+            : _model.GlobalBasis.Z;
+        away.Y = Mathf.Max(0.15f, away.Y);
+        away = away.LengthSquared() > 0.0001f ? away.Normalized() : Vector3.Up;
+        float speed = Mathf.Clamp(damage * 1.4f, 8.0f, 34.0f);
+
+        Vector4 delta = damageEvent.DentDelta;
+        if (delta.X > 0.0f) AddDent("Dent_Front", delta.X);
+        if (delta.Y > 0.0f) AddDent("Dent_Rear", delta.Y);
+        if (delta.Z > 0.0f) AddDent("Dent_Right", delta.Z);
+        if (delta.W > 0.0f) AddDent("Dent_Left", delta.W);
+        if (damageEvent.Zone == VehicleImpactZone.Roof)
+            AddDent("Dent_Roof", Mathf.Clamp(damage / 180.0f, 0.02f, 0.18f));
+
+        ApplyWeaponParts(damageEvent.NewParts, local, away, speed);
+        return damageEvent;
+    }
+
+    private void ApplyWeaponParts(VehicleDamagePart parts, Vector3 local, Vector3 away, float speed)
+    {
+        if (parts == VehicleDamagePart.None)
+            return;
+
+        for (int partIndex = 1; partIndex <= 11; partIndex++)
+        {
+            var flag = (VehicleDamagePart)(1 << partIndex);
+            if ((parts & flag) == 0)
+                continue;
+            string id = MapWeaponPartToCrownPart(flag, local);
+            if (id.Length == 0 || !_parts.TryGetValue(id, out Node3D part))
+                continue;
+
+            if (id.StartsWith("Glass", System.StringComparison.Ordinal))
+            {
+                BreakGlass(id, away, speed);
+                continue;
+            }
+
+            if (id == "RoofSign" && _kart != null && !_kart.CrownRoofSignVisible)
+                continue;
+
+            if (_kart == null)
+                part.Visible = false;
+            else
+                QueueDetach(id, away, speed);
+
+            if (id == "Bumper_Front")
+                BreakFittedLamp(true, local.X);
+            else if (id == "Bumper_Rear")
+                BreakFittedLamp(false, local.X);
+        }
+    }
+
+    /// <summary>Maps a shared cab part bit onto the Crown GLB part names.</summary>
+    public static string MapWeaponPartToCrownPart(VehicleDamagePart part, Vector3 local)
+    {
+        bool front = local.Z >= 0.0f;
+        return part switch
+        {
+            VehicleDamagePart.FrontBumper => "Bumper_Front",
+            VehicleDamagePart.RearBumper => "Bumper_Rear",
+            VehicleDamagePart.Hood => "Hood",
+            VehicleDamagePart.Trunk => "Trunk",
+            // The GLB wrapper swaps source left/right: -X is the right side.
+            VehicleDamagePart.LeftDoor => front ? "Door_FR" : "Door_RR",
+            VehicleDamagePart.RightDoor => front ? "Door_FL" : "Door_RL",
+            VehicleDamagePart.RoofSign => "RoofSign",
+            VehicleDamagePart.Windshield => "Glass_Windshield",
+            VehicleDamagePart.RearGlass => "Glass_Rear",
+            VehicleDamagePart.LeftGlass => front ? "Glass_FR" : "Glass_RR",
+            VehicleDamagePart.RightGlass => front ? "Glass_FL" : "Glass_RL",
+            _ => string.Empty
+        };
+    }
 
     public void ApplyImpact(Vector3 worldPoint, float impactSpeed)
     {
@@ -88,6 +195,8 @@ public partial class CrownVictoriaVisual
     {
         if (!_brokenGlass.Add(id) || !_parts.TryGetValue(id, out Node3D pane)) return;
         pane.Visible = false;
+        // Showroom/standalone crowns have no kart to host fragments.
+        if (_kart == null) return;
         int generation = _damageGeneration;
         Callable.From(() =>
         {
@@ -98,7 +207,7 @@ public partial class CrownVictoriaVisual
 
     private void SpawnGlassFragments(string id, Vector3 away, float speed)
     {
-        if (_glassFragments.Count >= MaxGlassFragments || !_kart.IsInsideTree()) return;
+        if (_glassFragments.Count >= MaxGlassFragments || _kart == null || !_kart.IsInsideTree()) return;
         // These fragments use the same GLB origin as the intact car. Take only
         // the hit pane, and release the unused template before the next frame.
         _shardScene ??= GD.Load<PackedScene>("res://assets/crown-victoria/taxi_glass_debris.scn");
@@ -192,6 +301,7 @@ public partial class CrownVictoriaVisual
     public void ResetDamage()
     {
         _damageGeneration++;
+        _weaponDestruction.Reset();
         foreach (var (id, body) in _debris)
         {
             if (GodotObject.IsInstanceValid(body) && _parts.TryGetValue(id, out Node3D part) &&

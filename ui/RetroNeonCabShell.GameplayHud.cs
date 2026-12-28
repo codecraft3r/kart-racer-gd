@@ -841,13 +841,13 @@ public partial class RetroNeonCabShell
         int nitro = armed ? 0 : game?.GetNitrousCharges(peerId) ?? 0;
         bool armor = !armed && game?.HasArmorPlating(peerId) == true;
         bool radar = !armed && game?.HasFareRadar(peerId) == true;
-        var gear = (weapon?.Class ?? default, weapon?.WeaponId, weapon?.Ammo ?? 0, nitro, armor, radar);
+        var gear = (weapon?.Class ?? default, weapon?.WeaponId, weapon?.Ammo ?? 0, weapon?.Reserve ?? 0, nitro, armor, radar);
         if (_cachedGear == gear) return;
         _cachedGear = gear;
         _weaponLabel.GetParent<Control>().Visible = armed || nitro > 0 || armor || radar;
         if (armed)
         {
-            _weaponLabel.Text = $"{weapon.DisplayName} [{weapon.Ammo}]";
+            _weaponLabel.Text = weapon.Reserve > 0 ? $"{weapon.DisplayName} [{weapon.Ammo}/{weapon.Reserve}]" : $"{weapon.DisplayName} [{weapon.Ammo}]";
             _weaponLabel.AddThemeColorOverride("font_color", weapon.Class switch
             {
                 GameManager.WeaponClass.Rocket => Hex("ff007f"),

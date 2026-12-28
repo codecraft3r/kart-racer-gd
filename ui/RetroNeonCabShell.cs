@@ -263,7 +263,7 @@ public partial class RetroNeonCabShell : CanvasLayer
     private int _cachedTimerSec = int.MinValue;
     private int _cachedRank = int.MinValue;
     private int _cachedRankTotal = int.MinValue;
-    private (GameManager.WeaponClass Class, string Id, int Ammo, int Nitro, bool Armor, bool Radar)? _cachedGear;
+    private (GameManager.WeaponClass Class, string Id, int Ammo, int Reserve, int Nitro, bool Armor, bool Radar)? _cachedGear;
     private EndlessRoadMode.RunState _cachedErState = (EndlessRoadMode.RunState)(-1);
     private Label _floatingCashLabel;
     private float _rewardTime = 1.6f;
@@ -631,6 +631,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         result["weapon_capacity"] = currentWeapon?.MaxAmmo ?? 0;
         result["weapon_name"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.DisplayName : string.Empty;
         result["weapon_ammo"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.Ammo : 0;
+        result["weapon_reserve"] = currentWeapon != null && !currentWeapon.IsDepleted ? currentWeapon.Reserve : 0;
         result["weapon_class"] = currentWeapon != null && !currentWeapon.IsDepleted ? (int)currentWeapon.Class : -1;
         result["results_visible"] = _currentScreen == ShellScreen.Results;
         return result;
@@ -2022,6 +2023,7 @@ public partial class RetroNeonCabShell : CanvasLayer
         bool gameplayActive = screen == ShellScreen.Gameplay;
         if (GetTree() != null)
             GetTree().Paused = !gameplayActive;
+        CombatDirector.Instance?.SetUiBlocking(!gameplayActive);
 
         if (screen == ShellScreen.Main)
         {
@@ -2908,8 +2910,8 @@ public partial class RetroNeonCabShell : CanvasLayer
         string glyph = name switch { "TimerPill" => "timer", "ScorePill" => "cash", _ => "" };
         if (glyph.Length > 0)
         {
-            style.ContentMarginLeft = 48;
-            panel.Draw += () => CabGlyphs.Draw(panel, glyph, new Vector2(28, panel.Size.Y * .5f), 24, Hex("ffcf45"));
+            style.ContentMarginLeft = 46;
+            panel.Draw += () => CabGlyphs.Draw(panel, glyph, new Vector2(26, panel.Size.Y * .5f), 22, accentColor);
         }
         panel.AddThemeStyleboxOverride("panel", style);
         if (primary)
@@ -2922,7 +2924,8 @@ public partial class RetroNeonCabShell : CanvasLayer
         {
             label.AddThemeFontOverride("font", _condensed);
             label.AddThemeFontSizeOverride("font_size", name == "StatusPill" ? 24 : secondary ? 24 : 26);
-            label.Modulate = name == "StatusPill" ? Colors.White : new Color(1f, 1f, 1f, 0.92f);
+            label.Modulate = Colors.White;
+            label.AddThemeColorOverride("font_color", name == "StatusPill" ? accentColor : VisualTheme.Cream);
         }
         label.AddThemeColorOverride("font_color", accentColor);
         label.TextOverrunBehavior = primary ? TextServer.OverrunBehavior.NoTrimming : TextServer.OverrunBehavior.TrimEllipsis;
@@ -3275,21 +3278,22 @@ public partial class RetroNeonCabShell : CanvasLayer
 
     private static StyleBoxFlat MakePillStyle(Color accentColor, bool primary = false)
     {
+        // Taxi-cockpit: chamfered-feel ink panel, consistent 2px border, role accent.
         var pill = new StyleBoxFlat
         {
-            BgColor = new Color(primary ? "17102ae8" : "130d22d8"),
-            Skew = new Vector2(.16f, 0),
-            BorderColor = accentColor.Lerp(new Color("ff52a3"), .22f) * new Color(1, 1, 1, primary ? 0.9f : 0.42f),
-            ShadowColor = new Color("10081acc"),
-            ShadowOffset = new Vector2(0, primary ? 3 : 2),
-            ShadowSize = primary ? 3 : 1,
+            BgColor = VisualTheme.InkPanel,
+            Skew = new Vector2(.10f, 0),
+            BorderColor = accentColor * new Color(1, 1, 1, primary ? 0.92f : 0.62f),
+            ShadowColor = new Color(0, 0, 0, 0),
+            ShadowOffset = new Vector2(0, 0),
+            ShadowSize = 0,
             ContentMarginLeft = 14,
             ContentMarginRight = 12,
-            ContentMarginTop = 3,
-            ContentMarginBottom = 3
+            ContentMarginTop = 4,
+            ContentMarginBottom = 4
         };
-        pill.SetBorderWidthAll(primary ? 2 : 1);
-        pill.SetCornerRadiusAll(8);
+        pill.SetBorderWidthAll(2);
+        pill.SetCornerRadiusAll(2);
         return pill;
     }
 

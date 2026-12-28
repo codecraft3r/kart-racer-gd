@@ -84,6 +84,11 @@ public partial class TrackBuilder : Node3D
     private readonly List<Footprint> _repairShopFootprints = new();
     private readonly List<Footprint> _occupiedCurbs = new();
     private bool _buildingCapacityWarningEmitted;
+    private CityBlockDestruction _cityBlockDestruction;
+    private LandmarkDestruction _landmarkDestruction;
+    private const int CityStagePrewarmPerTick = 2;
+    private const int LandmarkStagePrewarmPerTick = 1;
+    private bool _stagePrewarmPending;
 
     private readonly struct SceneMeshTransform
     {
@@ -179,6 +184,8 @@ public partial class TrackBuilder : Node3D
     public Vector3[] GetIntersectionPositionsArray() => _intersectionPositions.ToArray();
     internal IReadOnlyList<VancouverMap.Road> VancouverRoadsMap => _vancouverMap?.Roads;
     public IReadOnlyList<RepairShop> RepairShops => _repairShops;
+    public CityBlockDestruction CityBlockDestruction => _cityBlockDestruction;
+    public LandmarkDestruction LandmarkDestruction => _landmarkDestruction;
     public float MaxHalfX { get; private set; } = 120.0f;
     public float MaxHalfZ { get; private set; } = 80.0f;
 
@@ -195,6 +202,7 @@ public partial class TrackBuilder : Node3D
         RenderingServer.GlobalShaderParameterSet("ptx_contact_y", active ? .008f : .092f);
         Visible = !active;
         ProcessMode = active ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+        _landmarkDestruction?.SetEndlessPresentation(active);
         if (GetNodeOrNull<CsgBox3D>("../Ground") is { } ground)
         {
             ground.Visible = !active;
@@ -206,6 +214,20 @@ public partial class TrackBuilder : Node3D
 
     public override void _ExitTree()
     {
+        if (_cityBlockDestruction != null && GodotObject.IsInstanceValid(_cityBlockDestruction))
+        {
+            _cityBlockDestruction.QueueFree();
+            _cityBlockDestruction = null;
+        }
+        if (_landmarkDestruction != null && GodotObject.IsInstanceValid(_landmarkDestruction))
+        {
+            _landmarkDestruction.QueueFree();
+            _landmarkDestruction = null;
+        }
+        _stagePrewarmPending = false;
+        SetPhysicsProcess(false);
+        CityBlockStageKit.ReleaseCaches();
+        LandmarkStageKit.ReleaseCaches();
         foreach (MultiMeshInstance3D batchNode in _instancedBatchNodes)
         {
             if (!GodotObject.IsInstanceValid(batchNode))
@@ -281,6 +303,7 @@ public partial class TrackBuilder : Node3D
         lighting.Finish(this, _roadMaterial, _intersectionMaterial);
         GenerateCornerBeacons();
         GenerateTaxiStands();
+        ForegroundFraming.AddDefaultCity(this, _intersectionPositions, CityMinX(), CityMaxX(), CityMinZ(), CityMaxZ(), TrackWidth);
         FlushInstancedBatches();
         FlushSceneMeshBatches();
         GenerateNeonLandmarks();
@@ -297,6 +320,40 @@ public partial class TrackBuilder : Node3D
         _decorationMeshes = new ArrayMesh[CityRooftopKit.VariantCount];
         for (int i = 0; i < _decorationMeshes.Length; ++i)
             _decorationMeshes[i] = CityRooftopKit.Build(i);
+    }
+
+    /// <summary>
+    /// Builds the staged destruction mesh cache a little at a time during initial
+    /// scene setup/countdown so the first real blast does not pay the full ~8 ms
+    /// one-time generation cost inside gameplay. Only cache entries are warmed;
+    /// MultiMesh stage batches and nodes stay lazy.
+    /// </summary>
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!_stagePrewarmPending)
+        {
+            SetPhysicsProcess(false);
+            ProcessMode = ProcessModeEnum.Inherit;
+            return;
+        }
+
+        bool cityDone = _cityBlockDestruction == null || !GodotObject.IsInstanceValid(_cityBlockDestruction)
+            || _cityBlockDestruction.IsStageMeshCacheWarmed();
+        bool landmarkDone = _landmarkDestruction == null || !GodotObject.IsInstanceValid(_landmarkDestruction)
+            || _landmarkDestruction.IsStageMeshCacheWarmed();
+
+        if (!cityDone)
+            _cityBlockDestruction.PrewarmStageMeshes(CityStagePrewarmPerTick);
+        if (!landmarkDone)
+            _landmarkDestruction.PrewarmStageMeshes(LandmarkStagePrewarmPerTick);
+
+        if ((cityDone || _cityBlockDestruction.IsStageMeshCacheWarmed())
+            && (landmarkDone || _landmarkDestruction.IsStageMeshCacheWarmed()))
+        {
+            _stagePrewarmPending = false;
+            SetPhysicsProcess(false);
+            ProcessMode = ProcessModeEnum.Inherit;
+        }
     }
 
     private Node3D CreateKitInstance(ArrayMesh mesh)

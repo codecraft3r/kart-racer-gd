@@ -7,27 +7,46 @@ using Godot;
 /// it back, so the combat loop keeps a steady, readable supply without
 /// littering the streets with pickups.
 /// </summary>
-public partial class BumperCrate : Area3D
+public partial class BumperCrate : Area3D, IDamageReceiver
 {
     public const float RespawnSeconds = 10.0f;
     public static readonly Color CrateColor = new(0.10f, 0.92f, 1.0f, 1.0f);
 
     private Node3D _visual;
+    private CollisionShape3D _hitShape;
     private float _respawnTimer;
     private bool _collected;
+    private int _health = 18;
+    private int _damageRootId = -1;
+    private ContactShadow _contactShadow;
 
     public bool IsAvailable => !_collected;
+    public int DamageRootId => _damageRootId;
 
     public override void _Ready()
     {
+        AddToGroup("combat_pickups");
         Monitoring = true;
-        Monitorable = false;
+        SetDeferred(Area3D.PropertyName.Monitorable, false);
         CollisionLayer = 0;
         CollisionMask = 1;
 
         var shape = new CollisionShape3D { Name = "CollisionShape" };
         shape.Shape = new BoxShape3D { Size = new Vector3(2.4f, 2.4f, 2.4f) };
         AddChild(shape);
+
+        _damageRootId = -Mathf.Abs((int)(GetInstanceId() & 0x7fffffff));
+        if (_damageRootId == 0 || _damageRootId == -1)
+            _damageRootId = -900001;
+        var hitBody = new StaticBody3D { Name = "BumperHitbox", CollisionLayer = 1, CollisionMask = 0 };
+        _hitShape = new CollisionShape3D
+        {
+            Name = "BumperHitShape",
+            Shape = new BoxShape3D { Size = new Vector3(1.9f, 1.9f, 1.9f) },
+            Position = Vector3.Up * 1.0f
+        };
+        hitBody.AddChild(_hitShape);
+        AddChild(hitBody);
 
         _visual = new Node3D { Name = "Visual" };
         AddChild(_visual);
@@ -59,6 +78,10 @@ public partial class BumperCrate : Area3D
         });
 
         BodyEntered += OnBodyEntered;
+
+        _contactShadow = ContactShadow.Create(1.0f, 0.9f);
+        AddChild(_contactShadow);
+        _contactShadow.SnapToFlat(GlobalPosition);
     }
 
     public override void _Process(double delta)
@@ -67,7 +90,10 @@ public partial class BumperCrate : Area3D
             _visual.RotateY((float)delta * 1.4f);
 
         if (!_collected)
+        {
+            _contactShadow?.SnapToFlat(GlobalPosition);
             return;
+        }
 
         _respawnTimer -= (float)delta;
         if (_respawnTimer <= 0.0f)
@@ -94,9 +120,39 @@ public partial class BumperCrate : Area3D
     private void SetCollected(bool collected)
     {
         _collected = collected;
+        if (!collected)
+            _health = 18;
         _respawnTimer = collected ? RespawnSeconds : 0.0f;
         SetDeferred(PropertyName.Monitoring, !collected);
+        if (_hitShape != null)
+            _hitShape.SetDeferred(CollisionShape3D.PropertyName.Disabled, collected);
         if (_visual != null)
             _visual.Visible = !collected;
+        if (_contactShadow != null)
+        {
+            if (collected) _contactShadow.HideShadow();
+            else _contactShadow.SnapToFlat(GlobalPosition);
+        }
+    }
+
+    public DamageResult ApplyDamage(in HitInfo hit)
+    {
+        if (_collected || _health <= 0 || hit.Damage <= 0)
+            return DamageResult.Ignored(DamageRootId, hit.PartId, CombatSurface.SheetMetal);
+        if (Multiplayer.HasMultiplayerPeer() && !Multiplayer.IsServer())
+            return DamageResult.Rejected(DamageRootId, hit.PartId, CombatSurface.SheetMetal);
+        DestructibleProfile profile = DestructibleProfile.Get("crate");
+        float multiplier = profile != null ? profile.EffectiveMultiplier(hit.Type) : 1.0f;
+        int scaled = Mathf.RoundToInt(hit.Damage * multiplier);
+        if (scaled <= 0)
+            return DamageResult.Rejected(DamageRootId, hit.PartId, CombatSurface.SheetMetal);
+        _health = Mathf.Max(0, _health - scaled);
+        bool destroyed = _health <= 0;
+        if (destroyed)
+        {
+            AudioManager.Instance?.PlayWorld(AudioManager.Cue.CollisionMedium, GlobalPosition, 0.2f, 1.25f, 70.0f);
+            SetCollected(true);
+        }
+        return new DamageResult(true, false, destroyed, scaled, _health, DamageRootId, hit.PartId, CombatSurface.SheetMetal);
     }
 }

@@ -157,8 +157,10 @@ public partial class MultiplayerManager : Node
     {
         RaidRequested = false;
         GD.Print("Server disconnected");
-        GameManager.Instance?.ResetNetworkSession();
+        // Install the offline peer before tearing down views/karts: reset touches
+        // RPC and unique-id queries which error against a disconnected ENet peer.
         Multiplayer.MultiplayerPeer = new OfflineMultiplayerPeer();
+        GameManager.Instance?.ResetNetworkSession();
         SetState(ConnectionState.Disconnected, "Server disconnected");
     }
 

@@ -43,7 +43,7 @@ public partial class PickupZone : Area3D
     {
         // 1. Setup Area3D collision layers/monitoring
         Monitoring = true;
-        Monitorable = false;
+        SetDeferred(Area3D.PropertyName.Monitorable, false);
         CollisionLayer = 0; // Don't block anything
         CollisionMask = 1;  // Detect karts (Layer 1)
 

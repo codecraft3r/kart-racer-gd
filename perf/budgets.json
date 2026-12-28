@@ -4,14 +4,26 @@
     "After batching the Neon Cab, observed maxima were 1183 (solo-default),",
     "1357 (visual-worst) and 1221 (endless-road) on 2026-12-13. Leave room for",
     "vehicle choice, temporary effects and variation in streamed chunks.",
+    "2026-12-23 weapon-system round: lazy driver/projectile construction keeps",
+    "ordinary driving lean, but 12 authored street breakables (including T3",
+    "storefront/facade pieces) and destructible pickup hitboxes raised the",
+    "visual-worst p99 to 1,701 (baseline 1,585 on this checkout) and solo-default",
+    "to 1,557 (baseline 1,441). Endless Road still passes at 1,439/1,450.",
+    "Matched city runs at 1280x720 stayed under 60 Hz p95 with zero added draw",
+    "calls, so the two city structural ceilings are raised deliberately to",
+    "1,600 (solo) and 1,750 (visual-worst) with headroom for combat streaming.",
+    "Final round baseline at 60903f7 measured endless-road p99 1,450; the",
+    "integrated tree measured 1,460 on two runs. The five destructible pickup",
+    "hitbox pairs account for the ten nodes, so endless-road moves to 1,470",
+    "with a small margin; endless-six stays at 1,500.",
     "The fixed grid in perf/neon_cab_grid.gd isolates vehicle draw calls.",
     "Gameplay draw calls and timings vary with camera position and system load.",
     "Update a ceiling deliberately, in the same change that justifies the new cost."
   ],
   "scenarios": {
-    "solo-default": { "node_count_max": 1400 },
-    "visual-worst": { "node_count_max": 1650 },
-    "endless-road": { "node_count_max": 1450 },
+    "solo-default": { "node_count_max": 1600 },
+    "visual-worst": { "node_count_max": 1750 },
+    "endless-road": { "node_count_max": 1470 },
     "endless-six": { "node_count_max": 1500 }
   }
 }

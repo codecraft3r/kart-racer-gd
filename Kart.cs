@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-public partial class Kart : RigidBody3D
+public partial class Kart : RigidBody3D, IDamageReceiver
 {
     public enum DriftPhase { None, Initiate, Holding }
     public enum ImpactSeverity { Glance, Bump, Crash }
@@ -174,7 +174,43 @@ public partial class Kart : RigidBody3D
     public RivalArchetypeRules.RivalArchetype RivalArchetype { get; set; } = RivalArchetypeRules.RivalArchetype.Hustler;
     public float ArchetypeSpeedScale { get; set; } = 1.0f;
     public float ArchetypeRamDamageMultiplier { get; set; } = 1.0f;
+    public int DamageRootId => OwnerPeerId;
+    public StanceController CombatStance { get; set; }
     public float EmpSlowTimer { get; private set; }
+
+    /// <summary>Read-only staged cab destruction exposed for the HUD and probes.</summary>
+    public VehicleDestructionStage VehicleDestructionStage => _panels.Destruction.Stage;
+    public int CumulativeVisualDamage => _panels.Destruction.CumulativeVisualDamage;
+    public VehicleDamageEvent LastVehicleDamageEvent { get; private set; }
+    public VehicleDestructionSnapshot DestructionSnapshot => _panels.Destruction.Snapshot;
+
+    /// <summary>
+    /// Hull fraction against the highest health this receiver was seen with since
+    /// the last run reset. GameManager owns health; this is only a visual driver.
+    /// </summary>
+    public float HullFraction
+    {
+        get
+        {
+            int ceiling = Mathf.Max(
+                _destructionHullCeiling,
+                GameManager.Instance?.GetPlayerMaxHealth(OwnerPeerId) ?? 100);
+            if (ceiling <= 0)
+                return 1.0f;
+            int health = GameManager.Instance?.GetPlayerHealth(OwnerPeerId) ?? ceiling;
+            return Mathf.Clamp(health / (float)ceiling, 0.0f, 1.0f);
+        }
+    }
+
+    public int GetVehicleDestructionStage() => (int)_panels.Destruction.Stage;
+    public int GetCumulativeVisualDamage() => _panels.Destruction.CumulativeVisualDamage;
+    public Vector4 GetDestructionDents() => _panels.Destruction.Dents;
+    public int GetDestructionLostParts() => (int)_panels.Destruction.LostParts;
+    public float GetHullFraction() => HullFraction;
+
+    private int _destructionHullCeiling;
+    private bool _destructionHullKnown;
+
     private float _driftCapacitorSeconds = 0.0f;
     private float _cityNearMissCooldown = 0.0f;
     private float _airtimeAccumulator = 0.0f;
@@ -182,6 +218,9 @@ public partial class Kart : RigidBody3D
     private ulong _lastCollisionAudioMs;
     private ulong _lastPanicWarningMs;
     private Node3D _passengerCabinVisual;
+    private ContactShadow _contactShadow;
+    private Vector3 _groundContactPoint;
+    private bool _hasGroundContactPoint;
 
     private const float InputDeadzone = 0.05f;
 
@@ -212,6 +251,8 @@ public partial class Kart : RigidBody3D
         EnsureLocalPlayerFeatures();
         ApplyVehicleStats();
         ApplyVehicleVisual();
+        _contactShadow = ContactShadow.Create(1.45f, 0.95f);
+        AddChild(_contactShadow);
     }
 
     public override void _Process(double delta)
@@ -247,6 +288,7 @@ public partial class Kart : RigidBody3D
                 passenger.Brace(dispatch.RequestState == "OFFERED" ? -AngularVelocity.Y * .08f : 0);
         }
         if (_panels.LooseDoors != 0) StepDoorHinges((float)delta);
+        UpdateContactShadow();
 
         if (IsLocalPlayer && ActivePassenger.HasValue && PanicMeter >= 75.0f)
         {
@@ -274,7 +316,13 @@ public partial class Kart : RigidBody3D
         // fire_weapon is registered by InputBindings, so the raw F/E fallback is no longer
         // needed and no longer overrides a rebound key.
         else if (@event.IsActionPressed("fire_weapon"))
-            FireWeapon();
+        {
+            // In solo/host play CombatDirector polls the held Fire action so the
+            // stance controller can choose quick-fire vs sustained Gun-Out. Keep
+            // the original event path for connected clients and legacy modes.
+            if (CombatDirector.Instance == null || !CombatDirector.Instance.HandlesLocalWeaponInput(OwnerPeerId))
+                FireWeapon();
+        }
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, CallLocal = false, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
@@ -300,9 +348,19 @@ public partial class Kart : RigidBody3D
         _lastValidInputAtMs = Time.GetTicksMsec();
         if (ControlsEnabled)
         {
-            _forwardInput = Mathf.Clamp(forward, -1.0f, 1.0f);
-            _steeringInput = Mathf.Clamp(steer, -1.0f, 1.0f);
-            _handbrakeInput = handbrake;
+            if (CombatStance is { BlocksDriveInput: true })
+            {
+                // Street/return/knockdown holds the cab: a client cannot drive it.
+                _forwardInput = 0.0f;
+                _steeringInput = 0.0f;
+                _handbrakeInput = false;
+            }
+            else
+            {
+                _forwardInput = Mathf.Clamp(forward, -1.0f, 1.0f);
+                _steeringInput = Mathf.Clamp(steer, -1.0f, 1.0f);
+                _handbrakeInput = handbrake;
+            }
         }
     }
 
@@ -728,6 +786,9 @@ public partial class Kart : RigidBody3D
     public void ResetForRun(Transform3D spawnTransform)
     {
         RestoreCab();
+        _destructionHullCeiling = 0;
+        _destructionHullKnown = false;
+        LastVehicleDamageEvent = default;
         _previousApproachVelocity = _approachVelocity = Vector3.Zero;
         _visualDriftYaw = 0.0f;
         _visualImpactJolt = 0.0f;
@@ -761,6 +822,9 @@ public partial class Kart : RigidBody3D
         _groundGraceTimer = 0.0f;
         _groundNormal = Vector3.Up;
         _isGrounded = false;
+        _hasGroundContactPoint = false;
+        _groundContactPoint = Vector3.Zero;
+        _contactShadow?.HideShadow();
         PlantWheels(Basis.Identity, Vector3.Up);
         _driftTimer = 0.0f;
         DriftAmount = 0.0f;
@@ -798,6 +862,15 @@ public partial class Kart : RigidBody3D
         _forwardInput = Mathf.Abs(forwardAxis) > InputDeadzone ? forwardAxis : (_forwardTapTimer > 0.0f ? _forwardTapInput : 0.0f);
         _steeringInput = Mathf.Abs(steeringAxis2) > InputDeadzone ? steeringAxis2 : (_steeringTapTimer > 0.0f ? _steeringTapInput : 0.0f);
 
+        if (CombatStance is { BlocksDriveInput: true })
+        {
+            _forwardInput = 0.0f;
+            _steeringInput = 0.0f;
+            _handbrakeInput = false;
+            _brakeHeld = false;
+            return;
+        }
+
         _handbrakeInput = Input.IsActionPressed(DriftAction);
         if (Input.IsActionJustPressed(BoostAction) || Input.IsActionPressed(BoostAction))
         {
@@ -813,6 +886,13 @@ public partial class Kart : RigidBody3D
 
         _forwardInput = Mathf.Clamp(_forwardInput, -1.0f, 1.0f);
         _steeringInput = Mathf.Clamp(_steeringInput, -1.0f, 1.0f);
+        if (CombatStance != null)
+        {
+            _forwardInput *= CombatStance.ThrottleScale;
+            _steeringInput *= CombatStance.SteeringAuthorityScale;
+            if (CombatStance.WantsGunOut)
+                _handbrakeInput = false;
+        }
         _brakeHeld = _forwardInput < -InputDeadzone;
     }
 
@@ -918,10 +998,28 @@ public partial class Kart : RigidBody3D
         return blended.LengthSquared() > 1e-8f ? blended.Normalized() : current;
     }
 
+    private void UpdateContactShadow()
+    {
+        if (_contactShadow == null) return;
+        if (!IsVisibleInTree() || !_hasGroundContactPoint)
+        {
+            _contactShadow.HideShadow();
+            return;
+        }
+        float height = (GlobalPosition - _groundContactPoint).Dot(_groundNormal);
+        if (height > 2.2f)
+        {
+            _contactShadow.HideShadow();
+            return;
+        }
+        _contactShadow.SnapTo(_groundContactPoint, _groundNormal);
+    }
+
     private void UpdateGroundContact(float delta)
     {
         using var perf = PerfProbe.Measure(PerfHotspot.KartGroundRaycasts);
         Vector3 normalSum = Vector3.Zero;
+        Vector3 pointSum = Vector3.Zero;
         int contactCount = 0;
         bool centerContact = false;
 
@@ -933,11 +1031,13 @@ public partial class Kart : RigidBody3D
             if (!ray.IsColliding())
                 continue;
 
-            float hitDistance = ray.GlobalPosition.DistanceTo(ray.GetCollisionPoint());
+            Vector3 hitPoint = ray.GetCollisionPoint();
+            float hitDistance = ray.GlobalPosition.DistanceTo(hitPoint);
             if (hitDistance > GroundContactDistance)
                 continue;
 
             normalSum += ray.GetCollisionNormal();
+            pointSum += hitPoint;
             contactCount++;
             centerContact |= i == 0;
         }
@@ -948,10 +1048,14 @@ public partial class Kart : RigidBody3D
             _groundGraceTimer = GroundGraceTime;
             float normalBlend = 1.0f - Mathf.Exp(-GroundNormalSmoothing * delta);
             _groundNormal = BlendGroundNormal(_groundNormal, normalSum, normalBlend);
+            _groundContactPoint = pointSum / contactCount;
+            _hasGroundContactPoint = true;
         }
         else
         {
             _groundGraceTimer = Mathf.Max(0.0f, _groundGraceTimer - delta);
+            if (_groundGraceTimer <= 0.0f)
+                _hasGroundContactPoint = false;
         }
 
         _isGrounded = hasStableContact || _groundGraceTimer > 0.0f;
@@ -1459,6 +1563,14 @@ public partial class Kart : RigidBody3D
         if (!ControlsEnabled || (UseLocalInput == false && IsLocalPlayer == false && IsOffline() == false))
             return;
 
+        if (IsOffline() && !IsConnectedClient() && CombatDirector.Instance != null && CombatDirector.Instance.TryFireDirect(this))
+            return;
+
+        // Live multiplayer handhelds resolve through the combat bridge. The bridge
+        // validates ownership and, on a client, sends intent instead of firing.
+        if (CombatDirector.Instance != null && CombatDirector.Instance.TryHandleNetworkFire(this))
+            return;
+
         // A client only signals intent. Ammo, damage, and projectile spawning belong to the
         // server, so a client cannot spend ammo it does not own or invent a hit.
         if (IsConnectedClient())
@@ -1470,9 +1582,109 @@ public partial class Kart : RigidBody3D
         ExecuteShot();
     }
 
+    /// <summary>
+    /// Shared combat receivers, pooled projectiles, and blast queries deliver vehicle
+    /// damage here. Existing GameManager rules still own armor, health, wreck credit,
+    /// passenger panic-side events, and respawn; this adapter only reports the result.
+    /// </summary>
+    public DamageResult ApplyDamage(in HitInfo hit)
+    {
+        if (OwnerPeerId <= 0 || hit.Damage <= 0 || GameManager.Instance == null)
+            return DamageResult.Ignored(DamageRootId, hit.PartId, CombatSurface.VehicleHull);
+
+        int before = GameManager.Instance.GetPlayerHealth(OwnerPeerId);
+        if (before <= 0)
+            return new DamageResult(false, false, true, 0, 0, DamageRootId, hit.PartId, CombatSurface.VehicleHull);
+
+        int attackerId = hit.SourcePeerId > 0 ? hit.SourcePeerId : hit.SourceActorId;
+        if (hit.Type == DamageType.Explosive && attackerId != OwnerPeerId
+            && GameManager.Instance.TryConsumeAutoFlare(OwnerPeerId))
+        {
+            AudioManager.Instance?.PlayWorld(AudioManager.Cue.Warning, GlobalPosition, 1.0f, 1.25f, 80.0f);
+            TriggerSpeechBubble("AUTO-FLARE!");
+            return DamageResult.Rejected(DamageRootId, hit.PartId, CombatSurface.VehicleHull);
+        }
+
+        // Use the authored hull maximum (not the first weapon-damaged sample) so
+        // ram/fall damage taken earlier never shrinks the staged-destruction scale.
+        _destructionHullCeiling = Mathf.Max(Mathf.Max(_destructionHullCeiling, before),
+            GameManager.Instance.GetPlayerMaxHealth(OwnerPeerId));
+        _destructionHullKnown = true;
+        int cabGeneration = _panels.Generation;
+        GameManager.Instance.ApplyVehicleDamageFrom(OwnerPeerId, hit.Damage, attackerId);
+
+        if (hit.Impulse > 0.0f && hit.Direction.LengthSquared() > 0.0001f)
+            ApplyCentralImpulse(hit.Direction.Normalized() * hit.Impulse * Mass);
+        if (hit.Type == DamageType.Explosive && ActivePassenger.HasValue && OwnerPeerId != attackerId)
+            SetPanic(PanicMeter + 15.0f);
+        if (hit.Type == DamageType.Shock && OwnerPeerId != attackerId)
+            ApplyStun(2.2f);
+
+        int after = GameManager.Instance.GetPlayerHealth(OwnerPeerId);
+        int applied = Mathf.Min(hit.Damage, before);
+        bool destroyed = before - hit.Damage <= 0;
+        int remaining = destroyed ? 0 : Mathf.Max(0, after);
+        if (!destroyed && after < before)
+            applied = before - after;
+
+        // Visual/part state only follows damage that really reduced this hull and
+        // did not race a wreck respawn (which restores the cab inside the call).
+        int visualDamage = Mathf.Max(0, before - after);
+        bool selfHit = hit.SourcePeerId == OwnerPeerId || hit.SourceActorId == OwnerPeerId;
+        if (visualDamage > 0 && !selfHit && cabGeneration == _panels.Generation)
+            ApplyWeaponDestruction(hit, visualDamage, after);
+
+        return new DamageResult(true, false, destroyed, applied, remaining, DamageRootId, hit.PartId, CombatSurface.VehicleHull);
+    }
+
+    /// <summary>
+    /// Feeds one applied weapon hit into the shared staged state and the existing
+    /// cab panel/debris visuals. It never changes health, impulse, panic or stun.
+    /// </summary>
+    private void ApplyWeaponDestruction(in HitInfo hit, int appliedDamage, int remainingHull)
+    {
+        if (_finish == null)
+            return;
+
+        // Blast hits report the target origin as ImpactPoint; project the contact
+        // back along the blast direction to the hull side facing the explosion so
+        // rear/side/roof hits localize like direct hits.
+        Vector3 contactWorld = hit.ImpactPoint;
+        if (hit.FromBlast && hit.Direction.LengthSquared() > 0.0001f)
+            contactWorld -= hit.Direction.Normalized() * 1.35f;
+        Vector3 contact = ToLocal(contactWorld);
+        VehicleDamageEvent damage = _panels.Destruction.Apply(new VehicleDamageInput
+        {
+            LocalImpactPoint = contact,
+            Type = hit.Type,
+            AppliedDamage = appliedDamage,
+            RemainingHull = remainingHull,
+            MaxHull = _destructionHullCeiling
+        });
+        LastVehicleDamageEvent = damage;
+        if (!damage.Accepted || damage.StunnedOnly)
+            return;
+
+        int lost = _panels.ApplyWeaponDamage((int)damage.NewParts, damage.DentDelta);
+        RefreshPanels();
+
+        // Stage 3 adds no smoke/steam node: existing wreck effects own that presentation.
+        float debrisSpeed = Mathf.Clamp(appliedDamage * 1.2f, 6.0f, 30.0f);
+        if (lost != 0)
+            ThrowPanels(lost, contact, debrisSpeed);
+        if (!IsOffline())
+            GameManager.Instance?.SendToDrivers(this, nameof(SyncCabDamageRpc),
+                _panels.Missing, _panels.Dents, contact, debrisSpeed);
+    }
+
     public void TriggerGunnerShot()
     {
-        if (ControlsEnabled)
+        if (!ControlsEnabled)
+            return;
+        // Live play never resolves a shot on a client; the bridge owns it.
+        if (CombatDirector.Instance != null && CombatDirector.Instance.TryHandleNetworkFire(this))
+            return;
+        if (!IsOffline() || CombatDirector.Instance == null || !CombatDirector.Instance.TryFireDirect(this))
             ExecuteShot();
     }
 
@@ -1504,6 +1716,20 @@ public partial class Kart : RigidBody3D
         var weapon = GameManager.Instance?.GetPlayerWeapon(OwnerPeerId);
         if (weapon == null || weapon.IsDepleted)
             return;
+
+        // The legacy RPC firing path predates magazines. On networked peers it
+        // still consumes one Ammo per shot, so top it up from Reserve before the
+        // rate/branch checks rather than letting a canonical 1+2 RPG or a crafted
+        // special run negative when Reserve is present.
+        if (weapon.Ammo <= 0)
+        {
+            int cap = Mathf.Max(1, weapon.MaxAmmo);
+            int moved = Mathf.Min(cap, weapon.Reserve);
+            if (moved <= 0)
+                return;
+            weapon.Ammo = moved;
+            weapon.Reserve -= moved;
+        }
 
         // One rate limit for both input and replay-style request spam.
         ulong now = Time.GetTicksMsec();

@@ -25,8 +25,11 @@ public partial class BountyCrate : Area3D
 
     public override void _Ready()
     {
+        // Rival wrecks spawn a bounty inside a RigidBody body_entered signal;
+        // Area3D rejects immediate monitorable changes during an in/out signal.
+        // Monitoring defaults to true, but defer the monitorable flip safely.
         Monitoring = true;
-        Monitorable = false;
+        SetDeferred(Area3D.PropertyName.Monitorable, false);
         CollisionLayer = 0;
         CollisionMask = 1;
 

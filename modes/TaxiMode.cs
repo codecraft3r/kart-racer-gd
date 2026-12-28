@@ -609,10 +609,25 @@ public partial class TaxiMode : Node3D
             bool spawnRingwayExtra = !spawnBaseline && ringwayPermit && district == (int)DistrictRules.DistrictId.Ringway && extraRingwayRockets < 2;
             if (spawnBaseline || spawnRingwayExtra)
             {
+                bool offlinePickups = !Multiplayer.HasMultiplayerPeer() || Multiplayer.MultiplayerPeer is OfflineMultiplayerPeer;
+                string pickupId = spawnRingwayExtra
+                    ? WeaponCatalog.ProblemRpg
+                    : (count % 3) switch
+                    {
+                        0 => WeaponCatalog.ProblemRpg,
+                        1 => WeaponCatalog.RattleMg,
+                        // Pinball needs the new lobbed projectile pool; the legacy
+                        // networked path falls back to the assault behaviour.
+                        _ => offlinePickups ? WeaponCatalog.PinballGl : WeaponCatalog.ProblemRpg
+                    };
+                GameManager.WeaponClass pickupClass = pickupId == WeaponCatalog.ProblemRpg
+                    ? GameManager.WeaponClass.Rocket
+                    : GameManager.WeaponClass.Assault;
                 var weapon = new WeaponPickup
                 {
                     Name = $"WeaponPickup_{count + extraRingwayRockets}",
-                    WeaponType = (spawnRingwayExtra || count % 2 == 0) ? GameManager.WeaponClass.Rocket : GameManager.WeaponClass.Assault,
+                    WeaponType = pickupClass,
+                    WeaponId = pickupId,
                     Position = pos + Vector3.Up * 0.1f
                 };
                 AddChild(weapon);

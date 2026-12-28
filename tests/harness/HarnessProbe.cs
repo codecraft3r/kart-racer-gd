@@ -410,6 +410,33 @@ public partial class HarnessProbe : Node
         return result;
     }
 
+    /// <summary>Enable or disable PerfProbe measurement for rendered stress scripts.</summary>
+    public void SetPerfProbeEnabled(bool enabled) => PerfProbe.Enabled = enabled;
+
+    public void ResetPerfProbe() => PerfProbe.Reset();
+
+    /// <summary>Snapshots active hotspot counters for JSON summaries in GDScript probes.</summary>
+    public Godot.Collections.Array<Godot.Collections.Dictionary> CapturePerfHotspots()
+    {
+        var result = new Godot.Collections.Array<Godot.Collections.Dictionary>();
+        IReadOnlyList<PerfProbeSnapshot> snapshots = PerfProbe.Capture();
+        for (int i = 0; i < snapshots.Count; i++)
+        {
+            PerfProbeSnapshot snapshot = snapshots[i];
+            if (snapshot.Calls <= 0)
+                continue;
+            var row = new Godot.Collections.Dictionary();
+            row["hotspot"] = snapshot.Hotspot.ToString();
+            row["calls"] = snapshot.Calls;
+            row["total_ms"] = Math.Round(snapshot.TotalMilliseconds, 3);
+            row["max_ms"] = Math.Round(snapshot.MaxMilliseconds, 3);
+            row["avg_ms"] = Math.Round(snapshot.TotalMilliseconds / snapshot.Calls, 4);
+            row["allocated_bytes"] = snapshot.AllocatedBytes;
+            result.Add(row);
+        }
+        return result;
+    }
+
     private static T FindNode<T>(Node scene, string name) where T : Node
     {
         if (scene == null)
